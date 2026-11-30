@@ -2,8 +2,12 @@ import { randomBytes } from 'node:crypto';
 import { sql } from './db';
 import { SITE_URL } from './site';
 import { parseLocalTime, wallTimeToUtc } from './local-time';
+import { bookingsBetween, displayStatus } from './rehearsal/decisions';
 
-// Booking calendar as an iCalendar feed for Apple Calendar & co. See
+// The master calendar (/admin/calendar) as an iCalendar feed for Apple
+// Calendar & co: shows, Booking's day titles/notepads and open dates,
+// rehearsals and blocks. It began as the Booking feed, so the token table and
+// URL keep the booking name (existing subscriptions keep working). See
 // scripts/migrations/105_booking_calendar_feed.sql for the token model.
 
 const TIME_ZONE = 'America/Chicago';
@@ -109,6 +113,15 @@ interface FeedDay {
   notepad: string;
 }
 
+interface FeedRehearsal {
+  id: number;
+  bandName: string;
+  start: Date;
+  end: Date;
+  pending: boolean;
+  conflict: boolean;
+}
+
 interface FeedBlock {
   id: number;
   start: Date;
@@ -152,6 +165,38 @@ function dayEvent(day: FeedDay, stamp: string): string[] {
   return lines;
 }
 
+// "Open for a show" (marked available in Booking). Doesn't mark you busy.
+function openEvent(date: string, stamp: string): string[] {
+  return [
+    'BEGIN:VEVENT',
+    `UID:open-${date}@thebirdhaus.org`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART;VALUE=DATE:${dateValue(date)}`,
+    `DTEND;VALUE=DATE:${dateValue(nextDay(date))}`,
+    'SUMMARY:Open for a show',
+    'TRANSP:TRANSPARENT',
+    `URL:${SITE_URL}/admin/booking?date=${date}`,
+    'END:VEVENT',
+  ];
+}
+
+// Pending and confirmed rehearsal bookings, as the master Calendar shows them.
+// Band names only: gear, rates and payment stay in the Rehearsal feed.
+function rehearsalEvent(r: FeedRehearsal, stamp: string): string[] {
+  const prefix = `${r.conflict ? '⚠ ' : ''}${r.pending ? 'Pending r' : 'R'}ehearsal`;
+  return [
+    'BEGIN:VEVENT',
+    `UID:rehearsal-${r.id}-master@thebirdhaus.org`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART:${utcStamp(r.start)}`,
+    `DTEND:${utcStamp(r.end)}`,
+    `SUMMARY:${escapeText(`${prefix}: ${r.bandName}`)}`,
+    `STATUS:${r.pending ? 'TENTATIVE' : 'CONFIRMED'}`,
+    `URL:${SITE_URL}/admin/calendar?day=${chicagoDateOf(r.start)}`,
+    'END:VEVENT',
+  ];
+}
+
 // A block from the master Calendar. Whole Chicago days go out as all-day
 // events; anything else as timed.
 function blockEvent(block: FeedBlock, stamp: string): string[] {
@@ -180,11 +225,12 @@ export async function buildBookingFeed(today: string): Promise<string> {
   const [y, m, d] = today.split('-').map(Number);
   const since = new Date(Date.UTC(y, m - 1, d - PAST_DAYS)).toISOString().slice(0, 10);
 
-  const [shows, days, blocks] = await Promise.all([
+  const now = new Date();
+  const [shows, days, open, rehearsals, blocks] = await Promise.all([
     sql<FeedShow[]>`
       select id, title, date::text as date, announced, doors_time, show_time
       from shows
-      where date >= ${since}
+      where status = 'scheduled' and date >= ${since}
       order by date asc
     `,
     sql<FeedDay[]>`
@@ -193,6 +239,12 @@ export async function buildBookingFeed(today: string): Promise<string> {
       where date >= ${since} and (title <> '' or notepad <> '')
       order by date asc
     `,
+    sql<{ date: string }[]>`
+      select date::text as date from available_dates
+      where date >= ${since}
+      order by date asc
+    `,
+    bookingsBetween(wallTimeToUtc(since, 0, 0, TIME_ZONE), new Date(Date.UTC(y + 5, m - 1, d))),
     sql<FeedBlock[]>`
       select id::int as id, starts_at as start, ends_at as "end", note
       from rehearsal_blackouts
@@ -205,15 +257,25 @@ export async function buildBookingFeed(today: string): Promise<string> {
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//the BIRDHAUS//Booking//EN',
+    'PRODID:-//the BIRDHAUS//Calendar//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    'X-WR-CALNAME:Birdhaus Booking',
+    'X-WR-CALNAME:Birdhaus Calendar',
     `X-WR-TIMEZONE:${TIME_ZONE}`,
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H',
     'X-PUBLISHED-TTL:PT1H',
     ...shows.flatMap((show) => showEvent({ ...show, id: Number(show.id) }, stamp)),
     ...days.flatMap((day) => dayEvent(day, stamp)),
+    ...open.map((o) => o.date).filter((date) => !shows.some((s) => s.date === date)).flatMap((date) => openEvent(date, stamp)),
+    ...rehearsals
+      .map((b) => ({ b, shown: displayStatus(b, now) }))
+      .filter(({ shown }) => shown === 'confirmed' || shown === 'pending')
+      .flatMap(({ b, shown }) =>
+        rehearsalEvent(
+          { id: b.id, bandName: b.bandName, start: b.startsAt, end: b.endsAt, pending: shown === 'pending', conflict: b.conflict },
+          stamp,
+        ),
+      ),
     ...blocks.flatMap((block) => blockEvent(block, stamp)),
     'END:VCALENDAR',
   ];

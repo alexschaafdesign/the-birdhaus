@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import { buttonClassName } from '@/components/admin/ui';
 
-// Subscribe-in-Apple-Calendar control for the booking toolbar. The URL is a
-// secret (see lib/booking-feed.ts), so it stays tucked behind a toggle.
+// Subscribe-in-Apple-Calendar control for the master Calendar feed, on both
+// the Calendar and Booking pages (same feed, same link). The URL is a secret
+// (see lib/booking-feed.ts), so it stays tucked behind a toggle.
 export default function CalendarSubscribe({ initialUrl }: { initialUrl: string }) {
   const [url, setUrl] = useState(initialUrl);
   const [open, setOpen] = useState(false);
@@ -49,7 +50,8 @@ export default function CalendarSubscribe({ initialUrl }: { initialUrl: string }
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-[min(22rem,calc(100vw-2rem))] space-y-3  border border-surface-ink bg-surface-paper p-4 text-body-3 ">
           <p className="text-surface-ink/80">
-            Shows and day titles/notes, refreshed hourly. Anyone with this link can see them — keep it private.
+            Everything on the master Calendar — shows, booking notes and open dates, rehearsals, blocks — refreshed
+            hourly. Anyone with this link can see it, so keep it private.
           </p>
           <a
             href={webcalUrl}

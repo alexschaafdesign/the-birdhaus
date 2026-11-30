@@ -7,6 +7,8 @@ import { timeRange } from '@/lib/rehearsal/format';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 import BlockEditor from '@/components/admin/calendar/BlockEditor';
+import CalendarSubscribe from '@/components/admin/booking/CalendarSubscribe';
+import { feedUrl, getOrCreateFeedToken } from '@/lib/booking-feed';
 
 export const dynamic = 'force-dynamic';
 
@@ -87,7 +89,7 @@ export default async function MasterCalendarPage({
   const spanStart = startOfChicagoDay(first);
   const spanEnd = startOfChicagoDay(addDays(last, 1));
 
-  const [shows, plans, available, blackouts, rehearsals] = await Promise.all([
+  const [shows, plans, available, blackouts, rehearsals, feedToken] = await Promise.all([
     sql<{ id: number; date: string; title: string; announced: boolean }[]>`
       select id::int as id, date::text as date, title, announced from shows
       where status = 'scheduled' and date between ${first}::date and ${last}::date
@@ -103,6 +105,7 @@ export default async function MasterCalendarPage({
     `,
     listBlackouts(spanStart, spanEnd),
     bookingsBetween(spanStart, spanEnd),
+    getOrCreateFeedToken(),
   ]);
 
   const today = chicagoDate(now);
@@ -188,6 +191,7 @@ export default async function MasterCalendarPage({
             {LAYER_LABELS[l]}
           </Link>
         ))}
+        <CalendarSubscribe initialUrl={feedUrl(feedToken)} />
       </div>
 
       <ul className="text-data-caption-13 flex flex-wrap items-center gap-x-5 gap-y-2">
