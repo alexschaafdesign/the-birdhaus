@@ -3,6 +3,7 @@ import { sql } from '@/lib/db';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
 import { addDays, chicagoDate, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
 import { listBlackouts } from '@/lib/rehearsal/blackouts';
+import { listHolds } from '@/lib/rehearsal/holds';
 import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { listBands } from '@/lib/rehearsal/bands';
@@ -56,7 +57,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
   const spanEnd = startOfChicagoDay(addDays(last, 1));
 
   const settings = await getRehearsalSettings();
-  const [{ availability }, shows, blackouts, bookings, bands] = await Promise.all([
+  const [{ availability }, shows, blackouts, bookings, bands, holds] = await Promise.all([
     loadAvailability({ fromDate: first, now }),
     sql<{ date: string; title: string }[]>`
       select date::text as date, title from shows
@@ -65,6 +66,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
     listBlackouts(spanStart, spanEnd),
     bookingsBetween(spanStart, spanEnd),
     listBands(),
+    listHolds(spanStart, spanEnd),
   ]);
 
   // Open stretches per day, as bands see them (slivers shorter than the
@@ -96,6 +98,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
           label: c!.start.getTime() === from.getTime() && c!.end.getTime() === to.getTime() ? 'all day' : timeRange(c!.start, c!.end),
         })),
       bookings: bookings.filter((b) => chicagoDate(b.startsAt) === d),
+      holds: holds.filter((h) => chicagoDate(h.start) === d),
       open: openByDay.get(d) ?? [],
     };
   });
@@ -125,6 +128,12 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
           conflict: b.conflict,
           started: b.startsAt <= now,
           cancelLabel: `${b.bandName}, ${sessionLabel(b.startsAt, b.endsAt)}`,
+        })),
+        holds: drawer.holds.map((h) => ({
+          id: h.id,
+          label: `${timeRange(h.start, h.end)} (${lengthLabel(h.start, h.end)}) ${h.bandName}`,
+          note: h.note,
+          removeLabel: `${h.bandName}, ${sessionLabel(h.start, h.end)}`,
         })),
       }
     : null;
@@ -195,6 +204,17 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
                   <p key={i} className="truncate text-surface-ink/80" title={b.note}>
                     ■ {b.label}{b.note ? ` · ${b.note}` : ''}
                   </p>
+                ))}
+                {d.holds.map((h) => (
+                  <Link
+                    key={`h${h.id}`}
+                    href={dayHref(d.date)}
+                    scroll={false}
+                    title={`Not signed up${h.note ? ` · ${h.note}` : ''}`}
+                    className="bg-surface-paper border-surface-ink block truncate border px-1 py-0.5 underline-offset-2 hover:underline"
+                  >
+                    {timeRange(h.start, h.end)} ({lengthLabel(h.start, h.end)}) {h.bandName}
+                  </Link>
                 ))}
                 {d.bookings.map((b) => {
                   const status = displayStatus(b, now);

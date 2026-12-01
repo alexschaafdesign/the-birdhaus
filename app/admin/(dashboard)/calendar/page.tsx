@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { addDays, chicagoDate, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
 import { listBlackouts } from '@/lib/rehearsal/blackouts';
+import { listHolds } from '@/lib/rehearsal/holds';
 import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
 import { timeRange } from '@/lib/rehearsal/format';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
@@ -89,7 +90,7 @@ export default async function MasterCalendarPage({
   const spanStart = startOfChicagoDay(first);
   const spanEnd = startOfChicagoDay(addDays(last, 1));
 
-  const [shows, plans, available, blackouts, rehearsals, feedToken] = await Promise.all([
+  const [shows, plans, available, blackouts, rehearsals, holds, feedToken] = await Promise.all([
     sql<{ id: number; date: string; title: string; announced: boolean }[]>`
       select id::int as id, date::text as date, title, announced from shows
       where status = 'scheduled' and date between ${first}::date and ${last}::date
@@ -105,6 +106,7 @@ export default async function MasterCalendarPage({
     `,
     listBlackouts(spanStart, spanEnd),
     bookingsBetween(spanStart, spanEnd),
+    listHolds(spanStart, spanEnd),
     getOrCreateFeedToken(),
   ]);
 
@@ -141,7 +143,9 @@ export default async function MasterCalendarPage({
     else if (blocks.some((b) => b.allDay)) verdict = { kind: 'blocked', label: 'Blocked' };
     else if (availableSet.has(d)) verdict = { kind: 'open', label: 'Open for a show' };
 
-    return { date: d, verdict, shows: dayShows, plan, blocks, rehearsals: dayRehearsals };
+    const dayHolds = holds.filter((h) => chicagoDate(h.start) === d);
+
+    return { date: d, verdict, shows: dayShows, plan, blocks, rehearsals: dayRehearsals, holds: dayHolds };
   });
 
   const qs = (over: Record<string, string | null>) => {
@@ -264,6 +268,12 @@ export default async function MasterCalendarPage({
                       {b.conflict ? '⚠ ' : ''}{timeRange(b.startsAt, b.endsAt)} {b.bandName}
                     </p>
                   ))}
+                {on('rehearsal') &&
+                  d.holds.map((h) => (
+                    <p key={`h${h.id}`} className="bg-surface-paper border-surface-ink truncate border px-1 py-0.5" title="Not signed up">
+                      {timeRange(h.start, h.end)} {h.bandName}
+                    </p>
+                  ))}
               </Link>
             );
           })}
@@ -340,7 +350,13 @@ export default async function MasterCalendarPage({
                   </Link>
                 </p>
               ))}
-              {drawer.rehearsals.length === 0 && <p className="text-surface-ink/60">No bookings</p>}
+              {drawer.holds.map((h) => (
+                <p key={`h${h.id}`}>
+                  {timeRange(h.start, h.end)} {h.bandName} · not signed up
+                  {h.note && <span className="text-surface-ink/60"> · {h.note}</span>}
+                </p>
+              ))}
+              {drawer.rehearsals.length === 0 && drawer.holds.length === 0 && <p className="text-surface-ink/60">No bookings</p>}
               <p>
                 <Link href={`/admin/rehearsal/calendar?month=${drawer.date.slice(0, 7)}&day=${drawer.date}`} className={ADMIN_TYPE.link}>
                   Add a rehearsal

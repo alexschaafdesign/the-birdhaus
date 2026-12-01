@@ -9,8 +9,10 @@ import CancelBooking from './CancelBooking';
 
 // The Rehearsal calendar's day drawer: what's on the day, its open stretches,
 // and "Add a rehearsal" (a band + time, confirmed straight away: future ones
-// can email the band, past ones are a record and can be marked paid). Blocks
-// show here read-only; they're added and removed on the master Calendar.
+// can email the band, past ones are a record and can be marked paid). A band
+// that isn't signed up can be typed in by name instead: that saves a hold
+// (lib/rehearsal/holds.ts), which closes the time with no email or payment.
+// Blocks show here read-only; they're added and removed on the master Calendar.
 
 export interface DrawerDay {
   date: string; // YYYY-MM-DD
@@ -19,7 +21,11 @@ export interface DrawerDay {
   shows: string[];
   blocks: Array<{ id: number; label: string; note: string; multiDay: boolean }>;
   bookings: Array<{ id: number; bandId: number; label: string; status: string; conflict: boolean; started: boolean; cancelLabel: string }>;
+  holds: Array<{ id: number; label: string; note: string; removeLabel: string }>;
 }
+
+// The band picker's "type a name" choice.
+const TYPED = 'typed';
 
 const label = FORM.label;
 const input = `${FIELD_INLINE} disabled:opacity-40`;
@@ -56,6 +62,7 @@ export default function CalendarDayDrawer({
   const router = useRouter();
   // Add a rehearsal
   const [bandId, setBandId] = useState('');
+  const [typedName, setTypedName] = useState('');
   const [rFrom, setRFrom] = useState('18:00');
   const [rTo, setRTo] = useState('21:00');
   const [rNote, setRNote] = useState('');
@@ -63,12 +70,49 @@ export default function CalendarDayDrawer({
   const [paid, setPaid] = useState('');
   const [adding, setAdding] = useState(false);
   const [addMsg, setAddMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const bandName = bands.find((b) => String(b.id) === bandId)?.name;
+  const [removing, setRemoving] = useState<number | null>(null);
+  const typed = bandId === TYPED;
+  const bandName = typed ? typedName.trim() : bands.find((b) => String(b.id) === bandId)?.name;
+
+  async function addHold(when: string) {
+    if (!bandName) return setAddMsg({ ok: false, text: 'Type the band’s name.' });
+    if (!confirm(`Add ${bandName}, ${day.title} ${when}? (Not signed up: no email, no payment.)`)) return;
+    setAdding(true);
+    setAddMsg(null);
+    try {
+      const res = await fetch('/api/admin/rehearsal/holds', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bandName, date: day.date, from: rFrom, to: rTo, note: rNote }),
+      });
+      const d = await res.json().catch(() => null);
+      if (!res.ok) return setAddMsg({ ok: false, text: d?.error ?? "Didn't save." });
+      setAddMsg({ ok: true, text: `Added ${bandName}.` });
+      setTypedName('');
+      setRNote('');
+      router.refresh();
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function removeHold(h: DrawerDay['holds'][number]) {
+    if (!confirm(`Remove ${h.removeLabel}? This frees the slot.`)) return;
+    setRemoving(h.id);
+    try {
+      const res = await fetch(`/api/admin/rehearsal/holds/${h.id}`, { method: 'DELETE' });
+      if (!res.ok) alert("Didn't remove it.");
+      router.refresh();
+    } finally {
+      setRemoving(null);
+    }
+  }
 
   async function addRehearsal(e: React.FormEvent) {
     e.preventDefault();
     if (!bandId) return setAddMsg({ ok: false, text: 'Pick a band.' });
     const when = `${clock(rFrom)}–${rTo === '00:00' ? 'midnight' : clock(rTo)}`;
+    if (typed) return addHold(when);
     const emailing = sendEmail && !past;
     if (!confirm(`Add ${bandName}, ${day.title} ${when}${emailing ? ` and email ${bandName} the confirmation` : ''}?`)) return;
     setAdding(true);
@@ -122,6 +166,30 @@ export default function CalendarDayDrawer({
           </ul>
         )}
 
+        {day.holds.length > 0 && (
+          <div className="space-y-1">
+            <span className={label}>Not signed up</span>
+            <ul className="space-y-1">
+              {day.holds.map((h) => (
+                <li key={h.id} className="flex flex-wrap items-baseline gap-x-3">
+                  <span>
+                    {h.label}
+                    {h.note && <span className="text-surface-ink/60"> · {h.note}</span>}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={removing === h.id}
+                    onClick={() => removeHold(h)}
+                    className={`text-data-caption-13 ${ADMIN_TYPE.link} hover:text-accent-red disabled:opacity-40`}
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
         {day.bookings.length > 0 && (
           <div className="space-y-1">
             <span className={label}>Bookings</span>
@@ -169,7 +237,19 @@ export default function CalendarDayDrawer({
                 {b.name}
               </option>
             ))}
+            <option value={TYPED}>Not signed up — type a name…</option>
           </select>
+          {typed && (
+            <input
+              aria-label="Band name"
+              placeholder="Band name"
+              maxLength={200}
+              autoFocus
+              value={typedName}
+              onChange={(e) => setTypedName(e.target.value)}
+              className={`${input} w-full`}
+            />
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <select aria-label="Start" value={rFrom} onChange={(e) => setRFrom(e.target.value)} className={input}>
               {TIMES.map((t) => (
@@ -194,17 +274,21 @@ export default function CalendarDayDrawer({
             onChange={(e) => setRNote(e.target.value)}
             className={`${input} w-full`}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-surface-ink/70">Payment</span>
-            <select aria-label="Payment" value={paid} onChange={(e) => setPaid(e.target.value)} className={input}>
-              {PAID.map(([v, t]) => (
-                <option key={v} value={v}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-          {past ? (
+          {typed ? (
+            <p className="text-surface-ink/60">Holds the time on the calendar only: no email, no payment, not added to Bands.</p>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-surface-ink/70">Payment</span>
+              <select aria-label="Payment" value={paid} onChange={(e) => setPaid(e.target.value)} className={input}>
+                {PAID.map(([v, t]) => (
+                  <option key={v} value={v}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {typed ? null : past ? (
             <p className="text-surface-ink/60">A past session: saved as a record, no email.</p>
           ) : (
             <label className="flex cursor-pointer items-center gap-2">

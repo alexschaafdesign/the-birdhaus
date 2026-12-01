@@ -19,7 +19,8 @@ import {
 // read from the existing shows table, unchanged (any status but cancelled /
 // postponed, announced or not); blocks from rehearsal_blackouts, the master
 // Calendar's blocks (Booking's old Not-available days were folded into them by
-// migration 122). Calendar feeds are no longer read: the engine's
+// migration 122) — plus rehearsal holds (lib/rehearsal/holds.ts), which close
+// time the same way. Calendar feeds are no longer read: the engine's
 // `unavailableDays` and `busy` inputs stay in its signature but are always empty.
 
 const NO_BUSY = { intervals: [], checked: true };
@@ -60,6 +61,9 @@ export async function loadAvailability(
     sql<Array<{ start: Date; end: Date }>>`
       select starts_at as start, ends_at as "end"
       from rehearsal_blackouts
+      where ends_at > ${spanStart} and starts_at < ${spanEnd}
+      union all
+      select starts_at, ends_at from rehearsal_holds
       where ends_at > ${spanStart} and starts_at < ${spanEnd}
     `,
     sql<
@@ -122,6 +126,9 @@ export async function clashesFor(
     `,
     sql<Array<{ start: Date; end: Date }>>`
       select starts_at as start, ends_at as "end" from rehearsal_blackouts
+      where ends_at > ${spanStart} and starts_at < ${spanEnd}
+      union all
+      select starts_at, ends_at from rehearsal_holds
       where ends_at > ${spanStart} and starts_at < ${spanEnd}
     `,
   ]);

@@ -3,6 +3,7 @@ import { sql } from './db';
 import { SITE_URL } from './site';
 import { parseLocalTime, wallTimeToUtc } from './local-time';
 import { bookingsBetween, displayStatus } from './rehearsal/decisions';
+import { listHolds, type Hold } from './rehearsal/holds';
 
 // The master calendar (/admin/calendar) as an iCalendar feed for Apple
 // Calendar & co: shows, Booking's day titles/notepads and open dates,
@@ -197,6 +198,22 @@ function rehearsalEvent(r: FeedRehearsal, stamp: string): string[] {
   ];
 }
 
+// A rehearsal for a band that isn't signed up (lib/rehearsal/holds.ts).
+function holdEvent(h: Hold, stamp: string): string[] {
+  return [
+    'BEGIN:VEVENT',
+    `UID:rehearsal-hold-${h.id}@thebirdhaus.org`,
+    `DTSTAMP:${stamp}`,
+    `DTSTART:${utcStamp(h.start)}`,
+    `DTEND:${utcStamp(h.end)}`,
+    `SUMMARY:${escapeText(`Rehearsal: ${h.bandName}`)}`,
+    ...(h.note ? [`DESCRIPTION:${escapeText(h.note)}`] : []),
+    'STATUS:CONFIRMED',
+    `URL:${SITE_URL}/admin/calendar?day=${chicagoDateOf(h.start)}`,
+    'END:VEVENT',
+  ];
+}
+
 // A block from the master Calendar. Whole Chicago days go out as all-day
 // events; anything else as timed.
 function blockEvent(block: FeedBlock, stamp: string): string[] {
@@ -226,7 +243,7 @@ export async function buildBookingFeed(today: string): Promise<string> {
   const since = new Date(Date.UTC(y, m - 1, d - PAST_DAYS)).toISOString().slice(0, 10);
 
   const now = new Date();
-  const [shows, days, open, rehearsals, blocks] = await Promise.all([
+  const [shows, days, open, rehearsals, blocks, holds] = await Promise.all([
     sql<FeedShow[]>`
       select id, title, date::text as date, announced, doors_time, show_time
       from shows
@@ -251,6 +268,7 @@ export async function buildBookingFeed(today: string): Promise<string> {
       where ends_at >= ${since}::date
       order by starts_at asc
     `,
+    listHolds(wallTimeToUtc(since, 0, 0, TIME_ZONE), new Date(Date.UTC(y + 5, m - 1, d))),
   ]);
 
   const stamp = utcStamp(new Date());
@@ -276,6 +294,7 @@ export async function buildBookingFeed(today: string): Promise<string> {
           stamp,
         ),
       ),
+    ...holds.flatMap((h) => holdEvent(h, stamp)),
     ...blocks.flatMap((block) => blockEvent(block, stamp)),
     'END:VCALENDAR',
   ];
