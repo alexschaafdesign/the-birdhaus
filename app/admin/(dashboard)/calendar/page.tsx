@@ -143,9 +143,13 @@ export default async function MasterCalendarPage({
     else if (blocks.some((b) => b.allDay)) verdict = { kind: 'blocked', label: 'Blocked' };
     else if (availableSet.has(d)) verdict = { kind: 'open', label: 'Open for a show' };
 
-    const dayHolds = holds.filter((h) => chicagoDate(h.start) === d);
+    // Bookings and not-signed-up holds, one list in time order.
+    const slots = [
+      ...dayRehearsals.map((b) => ({ at: b.startsAt.getTime(), booking: b, hold: null })),
+      ...holds.filter((h) => chicagoDate(h.start) === d).map((h) => ({ at: h.start.getTime(), booking: null, hold: h })),
+    ].sort((x, y) => x.at - y.at);
 
-    return { date: d, verdict, shows: dayShows, plan, blocks, rehearsals: dayRehearsals, holds: dayHolds };
+    return { date: d, verdict, shows: dayShows, plan, blocks, slots };
   });
 
   const qs = (over: Record<string, string | null>) => {
@@ -254,7 +258,12 @@ export default async function MasterCalendarPage({
                     </p>
                   ))}
                 {on('rehearsal') &&
-                  d.rehearsals.map((b) => (
+                  d.slots.map(({ booking: b, hold: h }) =>
+                    h ? (
+                      <p key={`h${h.id}`} className="bg-surface-paper border-surface-ink truncate border px-1 py-0.5" title="Not signed up">
+                        {timeRange(h.start, h.end)} {h.bandName}
+                      </p>
+                    ) : b ? (
                     <p
                       key={b.id}
                       className={`bg-surface-paper truncate px-1 py-0.5 ${
@@ -267,13 +276,8 @@ export default async function MasterCalendarPage({
                     >
                       {b.conflict ? '⚠ ' : ''}{timeRange(b.startsAt, b.endsAt)} {b.bandName}
                     </p>
-                  ))}
-                {on('rehearsal') &&
-                  d.holds.map((h) => (
-                    <p key={`h${h.id}`} className="bg-surface-paper border-surface-ink truncate border px-1 py-0.5" title="Not signed up">
-                      {timeRange(h.start, h.end)} {h.bandName}
-                    </p>
-                  ))}
+                    ) : null,
+                  )}
               </Link>
             );
           })}
@@ -340,7 +344,13 @@ export default async function MasterCalendarPage({
 
             <section className="space-y-1">
               <span className={FORM.label}>Rehearsal</span>
-              {drawer.rehearsals.map((b) => (
+              {drawer.slots.map(({ booking: b, hold: h }) =>
+                h ? (
+                  <p key={`h${h.id}`}>
+                    {timeRange(h.start, h.end)} {h.bandName} · not signed up
+                    {h.note && <span className="text-surface-ink/60"> · {h.note}</span>}
+                  </p>
+                ) : b ? (
                 <p key={b.id}>
                   <Link
                     href={`/admin/rehearsal/bands/${b.bandId}`}
@@ -349,14 +359,9 @@ export default async function MasterCalendarPage({
                     {b.conflict ? '⚠ ' : ''}{timeRange(b.startsAt, b.endsAt)} {b.bandName} · {b.shown}
                   </Link>
                 </p>
-              ))}
-              {drawer.holds.map((h) => (
-                <p key={`h${h.id}`}>
-                  {timeRange(h.start, h.end)} {h.bandName} · not signed up
-                  {h.note && <span className="text-surface-ink/60"> · {h.note}</span>}
-                </p>
-              ))}
-              {drawer.rehearsals.length === 0 && drawer.holds.length === 0 && <p className="text-surface-ink/60">No bookings</p>}
+                ) : null,
+              )}
+              {drawer.slots.length === 0 && <p className="text-surface-ink/60">No bookings</p>}
               <p>
                 <Link href={`/admin/rehearsal/calendar?month=${drawer.date.slice(0, 7)}&day=${drawer.date}`} className={ADMIN_TYPE.link}>
                   Add a rehearsal

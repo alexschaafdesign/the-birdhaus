@@ -205,40 +205,48 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
                     ■ {b.label}{b.note ? ` · ${b.note}` : ''}
                   </p>
                 ))}
-                {d.holds.map((h) => (
-                  <Link
-                    key={`h${h.id}`}
-                    href={dayHref(d.date)}
-                    scroll={false}
-                    title={`Not signed up${h.note ? ` · ${h.note}` : ''}`}
-                    className="bg-surface-paper border-surface-ink block truncate border px-1 py-0.5 underline-offset-2 hover:underline"
-                  >
-                    {timeRange(h.start, h.end)} ({lengthLabel(h.start, h.end)}) {h.bandName}
-                  </Link>
-                ))}
-                {d.bookings.map((b) => {
-                  const status = displayStatus(b, now);
-                  return (
-                    <Link
-                      key={b.id}
-                      href={`/admin/rehearsal/bands/${b.bandId}`}
-                      title={`${b.catalogueId} · ${[b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ') || 'no gear'}`}
-                      className={`bg-surface-paper block truncate px-1 py-0.5 underline-offset-2 hover:underline ${
-                        b.conflict
-                          ? 'border-accent-red text-accent-red border-2 font-bold'
-                          : status === 'confirmed'
-                            ? 'border-surface-ink border'
-                            : 'border-surface-ink border border-dashed'
-                      }`}
-                    >
-                      {b.conflict ? '⚠ ' : ''}
-                      {timeRange(b.startsAt, b.endsAt)} ({lengthLabel(b.startsAt, b.endsAt)}) {b.bandName}
-                      {b.gearNeeded.length > 0 && (
-                        <span className="block truncate text-data-label-10-small opacity-70">{b.gearNeeded.join(', ')}</span>
-                      )}
-                    </Link>
-                  );
-                })}
+                {[
+                  ...d.holds.map((h) => ({ at: h.start.getTime(), hold: h, booking: null })),
+                  ...d.bookings.map((b) => ({ at: b.startsAt.getTime(), hold: null, booking: b })),
+                ]
+                  .sort((x, y) => x.at - y.at)
+                  .map(({ hold: h, booking: b }) => {
+                    if (h) {
+                      return (
+                        <Link
+                          key={`h${h.id}`}
+                          href={dayHref(d.date)}
+                          scroll={false}
+                          title={`Not signed up${h.note ? ` · ${h.note}` : ''}`}
+                          className="bg-surface-paper border-surface-ink block truncate border px-1 py-0.5 underline-offset-2 hover:underline"
+                        >
+                          {timeRange(h.start, h.end)} ({lengthLabel(h.start, h.end)}) {h.bandName}
+                        </Link>
+                      );
+                    }
+                    if (!b) return null;
+                    const status = displayStatus(b, now);
+                    return (
+                      <Link
+                        key={b.id}
+                        href={`/admin/rehearsal/bands/${b.bandId}`}
+                        title={`${b.catalogueId} · ${[b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ') || 'no gear'}`}
+                        className={`bg-surface-paper block truncate px-1 py-0.5 underline-offset-2 hover:underline ${
+                          b.conflict
+                            ? 'border-accent-red text-accent-red border-2 font-bold'
+                            : status === 'confirmed'
+                              ? 'border-surface-ink border'
+                              : 'border-surface-ink border border-dashed'
+                        }`}
+                      >
+                        {b.conflict ? '⚠ ' : ''}
+                        {timeRange(b.startsAt, b.endsAt)} ({lengthLabel(b.startsAt, b.endsAt)}) {b.bandName}
+                        {b.gearNeeded.length > 0 && (
+                          <span className="block truncate text-data-label-10-small opacity-70">{b.gearNeeded.join(', ')}</span>
+                        )}
+                      </Link>
+                    );
+                  })}
               </div>
             );
           })}
