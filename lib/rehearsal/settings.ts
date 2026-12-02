@@ -36,6 +36,8 @@ export interface RehearsalSettings {
   photoUrls: string[];
   paymentsEnabled: boolean; // off = no prices, totals, Venmo or paid/outstanding anywhere
   publicFactsLine: string;
+  publicHeadline: string; // '' = the page's built-in headline
+  publicWhy: string; // "why here" points, one per line; '' = built-in
   reminderEmailsEnabled: boolean;
   lapsedEmailsEnabled: boolean;
   // Flexible hours (118): edited through Booking hours, not the main form.
@@ -120,6 +122,8 @@ export async function getRehearsalSettings(): Promise<RehearsalSettings> {
       photo_urls as "photoUrls",
       payments_enabled as "paymentsEnabled",
       public_facts_line as "publicFactsLine",
+      public_headline as "publicHeadline",
+      public_why as "publicWhy",
       reminder_emails_enabled as "reminderEmailsEnabled",
       lapsed_emails_enabled as "lapsedEmailsEnabled",
       start_step_minutes as "startStepMinutes",
@@ -278,6 +282,10 @@ export function validateSettingsInput(
   }
   const facts = text(b.publicFactsLine, 'Facts line', 300);
   if (typeof facts !== 'string') return { ok: false, error: facts.error };
+  const headline = text(b.publicHeadline, 'Headline', 200);
+  if (typeof headline !== 'string') return { ok: false, error: headline.error };
+  const why = text(b.publicWhy, 'Why here', 5000);
+  if (typeof why !== 'string') return { ok: false, error: why.error };
   if (!Array.isArray(b.photoUrls) || b.photoUrls.length > 12) return { ok: false, error: 'Up to 12 photos.' };
   const photoUrls: string[] = [];
   for (const u of b.photoUrls as unknown[]) {
@@ -318,6 +326,8 @@ export function validateSettingsInput(
       photoUrls,
       paymentsEnabled: b.paymentsEnabled as boolean,
       publicFactsLine: facts,
+      publicHeadline: headline,
+      publicWhy: why,
       reminderEmailsEnabled: b.reminderEmailsEnabled as boolean,
       lapsedEmailsEnabled: b.lapsedEmailsEnabled as boolean,
     },
@@ -410,6 +420,8 @@ export async function updateRehearsalSettings(v: CoreSettings): Promise<Rehearsa
       photo_urls = ${v.photoUrls}::text[],
       payments_enabled = ${v.paymentsEnabled},
       public_facts_line = ${v.publicFactsLine},
+      public_headline = ${v.publicHeadline},
+      public_why = ${v.publicWhy},
       reminder_emails_enabled = ${v.reminderEmailsEnabled},
       lapsed_emails_enabled = ${v.lapsedEmailsEnabled},
       updated_at = now()

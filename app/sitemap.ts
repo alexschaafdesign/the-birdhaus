@@ -3,13 +3,16 @@ import { getAllShows, getTodayCentral } from '@/lib/shows';
 import { getAllBands } from '@/lib/bands';
 import { getPublicPhotographers, photographerSlug } from '@/lib/photographers';
 import { SITE_URL } from '@/lib/site';
+import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 
 export const dynamic = 'force-dynamic';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   // Never lists /song-club, /w or the vanity paths (they 308 to Songhaus), or
   // /videos (it redirects to /archive).
-  const staticPaths = ['', '/archive', '/bands', '/contact'];
+  // /rehearsal only while its public page is switched on (otherwise it 404s).
+  const { publicPageEnabled } = await getRehearsalSettings();
+  const staticPaths = ['', '/archive', '/bands', '/contact', ...(publicPageEnabled ? ['/rehearsal'] : [])];
   const staticEntries: MetadataRoute.Sitemap = staticPaths.map((path) => ({
     url: `${SITE_URL}${path}`,
     changeFrequency: 'weekly',

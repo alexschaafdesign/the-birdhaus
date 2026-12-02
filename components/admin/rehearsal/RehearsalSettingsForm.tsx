@@ -295,6 +295,8 @@ export default function RehearsalSettingsForm({ initial }: { initial: RehearsalS
             publicPageEnabled: s.publicPageEnabled,
             publicIntro: s.publicIntro,
             publicFactsLine: s.publicFactsLine,
+            publicHeadline: s.publicHeadline,
+            publicWhy: s.publicWhy,
             houseRules: s.houseRules,
             photoUrls: s.photoUrls,
           }}

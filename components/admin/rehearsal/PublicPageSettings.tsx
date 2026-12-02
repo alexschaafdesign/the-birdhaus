@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { FORM } from '@/components/night/form';
+import { DEFAULT_HEADLINE, DEFAULT_INTRO, DEFAULT_WHY } from '@/lib/rehearsal/public-copy';
 
 // The public /rehearsal page's switch, copy and photos, inside the rehearsal
 // Settings form (saved with it). Photos upload to R2 ('rehearsal' folder).
@@ -14,6 +15,8 @@ export interface PublicPageValue {
   publicPageEnabled: boolean;
   publicIntro: string;
   publicFactsLine: string;
+  publicHeadline: string;
+  publicWhy: string;
   houseRules: string;
   photoUrls: string[];
 }
@@ -72,9 +75,40 @@ export default function PublicPageSettings({
       </label>
       <label className="block space-y-1.5">
         <span className={label}>
-          Intro <span className={hint}>(the pitch at the top; blank lines make paragraphs)</span>
+          Headline <span className={hint}>(the big line at the top; blank = the one shown here)</span>
         </span>
-        <textarea value={value.publicIntro} onChange={(e) => onChange({ publicIntro: e.target.value })} className={area} />
+        <input
+          value={value.publicHeadline}
+          maxLength={200}
+          placeholder={DEFAULT_HEADLINE}
+          onChange={(e) => onChange({ publicHeadline: e.target.value })}
+          className={FORM.field}
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className={label}>
+          Intro <span className={hint}>(under the headline; blank lines make paragraphs; blank = the text shown here)</span>
+        </span>
+        <textarea
+          value={value.publicIntro}
+          placeholder={DEFAULT_INTRO}
+          onChange={(e) => onChange({ publicIntro: e.target.value })}
+          className={area}
+        />
+      </label>
+      <label className="block space-y-1.5">
+        <span className={label}>
+          Why here{' '}
+          <span className={hint}>
+            (one point per line, &ldquo;Heading — detail&rdquo;; blank = the points shown here)
+          </span>
+        </span>
+        <textarea
+          value={value.publicWhy}
+          placeholder={DEFAULT_WHY}
+          onChange={(e) => onChange({ publicWhy: e.target.value })}
+          className={`${area} min-h-40`}
+        />
       </label>
       <label className="block space-y-1.5">
         <span className={label}>

@@ -3,38 +3,35 @@ import Image from 'next/image';
 import { notFound } from 'next/navigation';
 import { SiteFrame } from '@/components/night/SiteFrame';
 import { SectionHeader } from '@/components/ui/SectionHeader';
+import { buttonClassName } from '@/components/ui/Button';
 import InterestForm from '@/components/rehearsal/InterestForm';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { rateCardLines } from '@/lib/rehearsal/estimate';
+import { DEFAULT_HEADLINE, DEFAULT_INTRO, DEFAULT_WHY, paragraphs, whyPoints } from '@/lib/rehearsal/public-copy';
 import { isAdminSession } from '@/lib/admin-session';
 
 export const dynamic = 'force-dynamic';
 
-// The public rehearsal-space page: the pitch, photos, gear, prices, how it
-// works, house rules and the "I'm interested" form. No calendar, no
-// availability, no address (PRODUCT.md: the address stays private). Hidden
-// (404) until switched on in Settings; signed-in admins can preview it.
+// The public rehearsal-space page: a pitch for the room as the alternative to
+// corporate rental spaces. Headline, photos, why here, gear, how it works,
+// rates, house rules and the "I'm interested" form. Still gated: no calendar,
+// no availability, no address (PRODUCT.md: the address stays private); bands
+// get a booking link only after Alex says yes. Copy comes from Settings, with
+// built-in defaults (lib/rehearsal/public-copy.ts). Hidden (404) until
+// switched on in Settings; signed-in admins can preview it.
 
 export const metadata: Metadata = {
   title: 'Rehearsal space',
   description:
-    'Rehearse at the Birdhaus: a DIY basement room with a backline in South Minneapolis, booked by private invitation.',
+    'Rent the Birdhaus basement for band practice: a real room with a backline in South Minneapolis, run by musicians. Book once or every week, no lockout lease.',
   alternates: { canonical: '/rehearsal' },
 };
-
-const DEFAULT_INTRO =
-  'The Birdhaus basement doubles as a rehearsal room: a real room with a backline, in South Minneapolis.\n\nIt’s booked by invitation. Tell me about your band below, and if it’s a fit I’ll send you a link to see open times and book.';
-
-function paragraphs(text: string) {
-  return text
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-}
 
 function money(cents: number) {
   return `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
 }
+
+const bullet = <span aria-hidden className="text-accent-red">■</span>;
 
 export default async function RehearsalPage() {
   const [s, isAdmin] = await Promise.all([getRehearsalSettings(), isAdminSession()]);
@@ -49,6 +46,7 @@ export default async function RehearsalPage() {
     .split('\n')
     .map((r) => r.replace(/^[-•*]\s*/, '').trim())
     .filter(Boolean);
+  const why = whyPoints(s.publicWhy || DEFAULT_WHY);
   const steps = [
     'Tell me about your band with the form below.',
     'If it’s a fit, I’ll email you a private link to book.',
@@ -59,8 +57,6 @@ export default async function RehearsalPage() {
 
   return (
     <SiteFrame stats={null}>
-      <h1 className="sr-only">Rehearsal space</h1>
-
       {!s.publicPageEnabled && (
         <p role="status" className="border-accent-red text-accent-red text-body-3 border-2 p-3 leading-normal">
           Hidden: only signed-in admins can see this page. Turn it on in Admin → Rehearsal → Settings. The form won’t
@@ -68,21 +64,31 @@ export default async function RehearsalPage() {
         </p>
       )}
 
-      <section aria-labelledby="space" className="flex w-full max-w-5xl flex-col gap-4">
-        <SectionHeader id="space" label="Rehearsal space" rule="m" />
+      <section aria-labelledby="space" className="flex w-full max-w-5xl flex-col gap-5">
+        <SectionHeader id="space-label" label="Rehearsal space" rule="m" />
+        <h1 id="space" className="text-display-2 text-text-primary max-w-4xl leading-[0.95] text-balance uppercase">
+          {s.publicHeadline || DEFAULT_HEADLINE}
+        </h1>
         <div className="text-body-2 flex max-w-3xl flex-col gap-3 leading-normal">
           {paragraphs(s.publicIntro || DEFAULT_INTRO).map((p) => (
             <p key={p}>{p}</p>
           ))}
         </div>
-        <p className="text-data-overline-11 text-accent-red flex flex-wrap gap-x-3 gap-y-1 font-bold tracking-[--spacing(0.625)] uppercase">
-          {facts.map((f, i) => (
-            <span key={f}>
-              {i > 0 && <span aria-hidden className="text-surface-ink/40 mr-3">·</span>}
-              {f}
-            </span>
-          ))}
-        </p>
+        {facts.length > 0 && (
+          <p className="text-data-overline-11 text-accent-red flex flex-wrap gap-x-3 gap-y-1 font-bold tracking-[--spacing(0.625)] uppercase">
+            {facts.map((f, i) => (
+              <span key={f}>
+                {i > 0 && <span aria-hidden className="text-surface-ink/40 mr-3">·</span>}
+                {f}
+              </span>
+            ))}
+          </p>
+        )}
+        <div>
+          <a href="#interest" className={buttonClassName('primary', 'm')}>
+            Ask about booking ↓
+          </a>
+        </div>
       </section>
 
       {s.photoUrls.length > 0 && (
@@ -102,6 +108,25 @@ export default async function RehearsalPage() {
         </section>
       )}
 
+      {why.length > 0 && (
+        <section aria-labelledby="why" className="flex w-full max-w-5xl flex-col gap-4">
+          <SectionHeader id="why" label="Why practice here" />
+          <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
+            {why.map((w, i) => (
+              <li key={w.heading} className="flex gap-3">
+                <span className="text-data-caption-13 text-accent-red w-5 shrink-0 pt-0.5 font-bold">
+                  {String(i + 1).padStart(2, '0')}
+                </span>
+                <div className="flex flex-col gap-1">
+                  <h3 className="text-body-2 font-bold leading-snug">{w.heading}</h3>
+                  {w.detail && <p className="text-body-3 leading-normal opacity-80">{w.detail}</p>}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <div className="grid w-full max-w-5xl gap-10 lg:grid-cols-2">
         {s.gearOptions.length > 0 && (
           <section aria-labelledby="gear" className="flex flex-col gap-3">
@@ -109,7 +134,7 @@ export default async function RehearsalPage() {
             <ul className="text-body-3 flex flex-col gap-1 leading-normal">
               {s.gearOptions.map((g) => (
                 <li key={g} className="flex gap-2">
-                  <span aria-hidden className="text-accent-red">■</span>
+                  {bullet}
                   {g}
                 </li>
               ))}
@@ -137,7 +162,7 @@ export default async function RehearsalPage() {
           <ul className="text-body-3 flex flex-wrap gap-x-8 gap-y-1 leading-normal">
             {rateCardLines(s).map((line) => (
               <li key={line} className="flex gap-2">
-                <span aria-hidden className="text-accent-red">■</span>
+                {bullet}
                 {line}
               </li>
             ))}
@@ -155,7 +180,7 @@ export default async function RehearsalPage() {
           <ul className="text-body-3 grid gap-x-10 gap-y-1 leading-normal sm:grid-cols-2">
             {rules.map((r) => (
               <li key={r} className="flex gap-2">
-                <span aria-hidden className="text-accent-red">■</span>
+                {bullet}
                 {r}
               </li>
             ))}
