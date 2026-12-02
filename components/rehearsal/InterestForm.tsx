@@ -7,18 +7,12 @@ import { FORM } from '@/components/night/form';
 // leads just come in without it. Flip to bring it back.
 const SHOW_GENRE = false;
 
-// "I'm interested" form on /rehearsal. Kept short: "How many people" and
-// "Days / times that work" are gone (still optional server-side, so old
-// leads keep them); the schedule question rides in `notes` and is required. Posts to /api/rehearsal/interest.
-// `website` is a honeypot: off-screen, out of the tab order, hidden from
-// screen readers; people never fill it.
-
-const FREQUENCIES: Array<[string, string]> = [
-  ['one_time', 'One time'],
-  ['weekly', 'Weekly'],
-  ['biweekly', 'Every other week'],
-  ['now_and_then', 'Now and then'],
-];
+// "I'm interested" form on /rehearsal. Posts to /api/rehearsal/interest.
+// Kept short: "How many people", "Days / times that work" and "How often"
+// are gone (optional server-side, so older leads keep them); the schedule
+// question rides in `notes` and is required. `website` is a honeypot:
+// off-screen, out of the tab order, hidden from screen readers; people
+// never fill it.
 
 type Fields = {
   name: string;
@@ -26,7 +20,6 @@ type Fields = {
   email: string;
   phone: string;
   genreLinks: string;
-  frequency: string;
   notes: string;
   website: string;
 };
@@ -37,7 +30,6 @@ const EMPTY: Fields = {
   email: '',
   phone: '',
   genreLinks: '',
-  frequency: '',
   notes: '',
   website: '',
 };
@@ -135,26 +127,6 @@ export default function InterestForm() {
           {fieldError('phone')}
         </div>
       </div>
-
-      <fieldset {...(error?.field === 'frequency' ? { 'aria-describedby': 'frequency-error' } : {})}>
-        <legend className={FORM.label}>How often</legend>
-        <div className="text-body-3 flex flex-wrap gap-x-6 gap-y-2">
-          {FREQUENCIES.map(([value, text]) => (
-            <label key={value} className="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name="frequency"
-                value={value}
-                checked={f.frequency === value}
-                onChange={set('frequency')}
-                className="accent-accent-red size-4"
-              />
-              {text}
-            </label>
-          ))}
-        </div>
-        {fieldError('frequency')}
-      </fieldset>
 
       {SHOW_GENRE && (
         <div>

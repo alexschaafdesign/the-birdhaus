@@ -48,7 +48,7 @@ export async function listLeads(): Promise<Lead[]> {
 export function leadSummary(l: Pick<Lead, 'people' | 'genreLinks' | 'frequency' | 'preferredTimes' | 'notes'>): string {
   return [
     l.people ? `${l.people} people` : '',
-    `Frequency: ${FREQUENCY_LABEL[l.frequency as Frequency] ?? l.frequency}`,
+    l.frequency ? `Frequency: ${FREQUENCY_LABEL[l.frequency as Frequency] ?? l.frequency}` : '',
     l.preferredTimes ? `Prefers: ${l.preferredTimes}` : '',
     l.genreLinks ? `Genre/links: ${l.genreLinks}` : '',
     l.notes ? `Notes: ${l.notes}` : '',

@@ -27,6 +27,13 @@ test('people and phone are optional', () => {
   assert.ok(r.ok && 'value' in r && r.value.people === null && r.value.phone === '');
 });
 
+test('how often is optional now, but must be a known value if sent', () => {
+  const r = parseLead({ ...ok, frequency: undefined });
+  assert.ok(r.ok && 'value' in r && r.value.frequency === null);
+  const blank = parseLead({ ...ok, frequency: '' });
+  assert.ok(blank.ok && 'value' in blank && blank.value.frequency === null);
+});
+
 test('the honeypot marks spam without an error', () => {
   assert.deepEqual(parseLead({ ...ok, website: 'http://spam.example' }), { ok: true, spam: true });
 });

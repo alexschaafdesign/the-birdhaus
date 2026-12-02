@@ -94,7 +94,8 @@ export default function RehearsalLeads({ leads }: { leads: LeadRow[] }) {
             <p className="text-surface-ink/70">
               <a href={`mailto:${l.email}`} className={ADMIN_TYPE.link}>{l.email}</a>
               {l.phone ? ` · ${l.phone}` : ''}
-              {l.people ? ` · ${l.people} people` : ''} · {l.frequency}
+              {l.people ? ` · ${l.people} people` : ''}
+              {l.frequency ? ` · ${l.frequency}` : ''}
             </p>
             {l.preferredTimes && <p><span className="text-surface-ink/60">Prefers:</span> {l.preferredTimes}</p>}
             {l.genreLinks && <p className="break-words"><span className="text-surface-ink/60">Genre / links:</span> {l.genreLinks}</p>}

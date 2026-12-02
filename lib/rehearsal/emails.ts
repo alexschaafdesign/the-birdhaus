@@ -812,7 +812,7 @@ export async function sendLeadEmails(leadId: number): Promise<void> {
     ['Email', esc(l.email)],
     ...(l.phone ? [['Phone', esc(l.phone)] as [string, string]] : []),
     ...(l.people ? [['People', String(l.people)] as [string, string]] : []),
-    ['How often', esc(FREQUENCY_LABEL[l.frequency] ?? l.frequency)],
+    ...(l.frequency ? [['How often', esc(FREQUENCY_LABEL[l.frequency] ?? l.frequency)] as [string, string]] : []),
     ...(l.preferredTimes ? [['Prefers', esc(l.preferredTimes)] as [string, string]] : []),
     ...(l.genreLinks ? [['Genre / links', esc(l.genreLinks)] as [string, string]] : []),
   ];

@@ -176,7 +176,7 @@ export default async function RehearsalPage() {
       <section aria-labelledby="interest" className="flex w-full max-w-2xl flex-col gap-4">
         <SectionHeader id="interest" label="I’m interested" />
         <p className="text-body-3 leading-normal">
-          Tell me a bit about your band. I read every one, and if it’s a fit I’ll send you a link to book.
+          Hit me up if you’re interested in booking either a one-off or a recurring slot. I’ll get back to you asap!
         </p>
         <InterestForm />
       </section>

@@ -27,7 +27,7 @@ export default async function RehearsalLeadsPage() {
           email: l.email,
           phone: l.phone,
           people: l.people,
-          frequency: FREQUENCY_LABEL[l.frequency] ?? l.frequency,
+          frequency: l.frequency ? (FREQUENCY_LABEL[l.frequency] ?? l.frequency) : '',
           preferredTimes: l.preferredTimes,
           genreLinks: l.genreLinks,
           notes: l.notes,
