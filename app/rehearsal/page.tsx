@@ -13,7 +13,7 @@ import { isAdminSession } from '@/lib/admin-session';
 export const dynamic = 'force-dynamic';
 
 // The public rehearsal-space page: a pitch for the room as the alternative to
-// corporate rental spaces. Headline, photos, why here, gear, how it works,
+// corporate rental spaces. Headline, photos, why here, how it works,
 // rates, house rules and the "I'm interested" form. Still gated: no calendar,
 // no availability, no address (PRODUCT.md: the address stays private); bands
 // get a booking link only after Alex says yes. Copy comes from Settings, with
@@ -127,34 +127,19 @@ export default async function RehearsalPage() {
         </section>
       )}
 
-      <div className="grid w-full max-w-5xl gap-10 lg:grid-cols-2">
-        {s.gearOptions.length > 0 && (
-          <section aria-labelledby="gear" className="flex flex-col gap-3">
-            <SectionHeader id="gear" label="In the room" />
-            <ul className="text-body-3 flex flex-col gap-1 leading-normal">
-              {s.gearOptions.map((g) => (
-                <li key={g} className="flex gap-2">
-                  {bullet}
-                  {g}
-                </li>
-              ))}
-            </ul>
-            <p className="text-body-3 leading-normal opacity-70">Bring your own instruments; tell us what you’ll need when you book.</p>
-          </section>
-        )}
-
-        <section aria-labelledby="how" className="flex flex-col gap-3">
-          <SectionHeader id="how" label="How it works" />
-          <ol className="text-body-3 flex flex-col gap-2 leading-normal">
-            {steps.map((step, i) => (
-              <li key={step} className="flex gap-3">
-                <span className="text-data-caption-13 text-accent-red w-5 shrink-0 font-bold">{String(i + 1).padStart(2, '0')}</span>
-                {step}
-              </li>
-            ))}
-          </ol>
-        </section>
-      </div>
+      {/* The house gear list ("In the room") is left off the public page on
+          purpose; bands still pick gear from it when they book. */}
+      <section aria-labelledby="how" className="flex w-full max-w-5xl flex-col gap-3">
+        <SectionHeader id="how" label="How it works" />
+        <ol className="text-body-3 flex max-w-3xl flex-col gap-2 leading-normal">
+          {steps.map((step, i) => (
+            <li key={step} className="flex gap-3">
+              <span className="text-data-caption-13 text-accent-red w-5 shrink-0 font-bold">{String(i + 1).padStart(2, '0')}</span>
+              {step}
+            </li>
+          ))}
+        </ol>
+      </section>
 
       {!s.paymentsEnabled && (
         <section aria-labelledby="rates" className="flex w-full max-w-5xl flex-col gap-3">
