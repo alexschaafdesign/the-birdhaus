@@ -11,7 +11,7 @@ const ok = {
   genreLinks: 'garage pop · bandcamp.com/cowbells',
   frequency: 'weekly',
   preferredTimes: 'weeknights after 6',
-  notes: '',
+  notes: 'Weekly, weeknights after 6',
 };
 
 test('a good lead is trimmed and typed', () => {
@@ -42,4 +42,6 @@ test('required fields and limits', () => {
   assert.equal(field({ ...ok, people: '0' }), 'people');
   assert.equal(field({ ...ok, people: '2.5' }), 'people');
   assert.equal(field({ ...ok, notes: 'x'.repeat(5001) }), 'notes');
+  assert.equal(field({ ...ok, notes: '   ' }), 'notes');
+  assert.equal(field({ ...ok, notes: undefined }), 'notes');
 });

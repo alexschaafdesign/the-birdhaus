@@ -7,7 +7,9 @@ import { FORM } from '@/components/night/form';
 // leads just come in without it. Flip to bring it back.
 const SHOW_GENRE = false;
 
-// "I'm interested" form on /rehearsal. Posts to /api/rehearsal/interest.
+// "I'm interested" form on /rehearsal. Kept short: "How many people" and
+// "Days / times that work" are gone (still optional server-side, so old
+// leads keep them); the schedule question rides in `notes` and is required. Posts to /api/rehearsal/interest.
 // `website` is a honeypot: off-screen, out of the tab order, hidden from
 // screen readers; people never fill it.
 
@@ -23,10 +25,8 @@ type Fields = {
   project: string;
   email: string;
   phone: string;
-  people: string;
   genreLinks: string;
   frequency: string;
-  preferredTimes: string;
   notes: string;
   website: string;
 };
@@ -36,10 +36,8 @@ const EMPTY: Fields = {
   project: '',
   email: '',
   phone: '',
-  people: '',
   genreLinks: '',
   frequency: '',
-  preferredTimes: '',
   notes: '',
   website: '',
 };
@@ -136,37 +134,6 @@ export default function InterestForm() {
           <input id="ri-phone" type="tel" autoComplete="tel" value={f.phone} onChange={set('phone')} className={field('phone')} {...aria('phone')} />
           {fieldError('phone')}
         </div>
-        <div>
-          <label htmlFor="ri-people" className={FORM.label}>
-            How many people
-          </label>
-          <input
-            id="ri-people"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={50}
-            value={f.people}
-            onChange={set('people')}
-            className={field('people')}
-            {...aria('people')}
-          />
-          {fieldError('people')}
-        </div>
-        <div>
-          <label htmlFor="ri-times" className={FORM.label}>
-            Days / times that work
-          </label>
-          <input
-            id="ri-times"
-            value={f.preferredTimes}
-            onChange={set('preferredTimes')}
-            placeholder="Weeknights after 6, Sunday afternoons"
-            className={field('preferredTimes')}
-            {...aria('preferredTimes')}
-          />
-          {fieldError('preferredTimes')}
-        </div>
       </div>
 
       <fieldset {...(error?.field === 'frequency' ? { 'aria-describedby': 'frequency-error' } : {})}>
@@ -208,9 +175,9 @@ export default function InterestForm() {
       )}
       <div>
         <label htmlFor="ri-notes" className={FORM.label}>
-          Anything else <span className="font-normal normal-case opacity-70">(optional)</span>
+          What kind of schedule are you looking for?
         </label>
-        <textarea id="ri-notes" rows={3} value={f.notes} onChange={set('notes')} className={field('notes')} {...aria('notes')} />
+        <textarea id="ri-notes" required rows={3} value={f.notes} onChange={set('notes')} className={field('notes')} {...aria('notes')} />
         {fieldError('notes')}
       </div>
 

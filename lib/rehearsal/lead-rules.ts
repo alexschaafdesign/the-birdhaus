@@ -60,6 +60,8 @@ export function parseLead(body: unknown): Result<LeadInput> {
   v.frequency = b.frequency as Frequency;
   if (v.genreLinks.length > 2000) return { ok: false, field: 'genreLinks', error: 'That’s too long (max 2000 characters).' };
   if (v.preferredTimes.length > 2000) return { ok: false, field: 'preferredTimes', error: 'That’s too long (max 2000 characters).' };
+  // The form asks "What kind of schedule are you looking for?" in `notes`.
+  if (!v.notes) return { ok: false, field: 'notes', error: 'Tell us what kind of schedule you’re looking for.' };
   if (v.notes.length > 5000) return { ok: false, field: 'notes', error: 'That’s too long (max 5000 characters).' };
   return { ok: true, value: v };
 }
