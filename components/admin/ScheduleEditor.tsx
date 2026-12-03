@@ -168,10 +168,11 @@ function TimeField({ value, onChange }: { value: string; onChange: (t: string) =
 // Default schedule template, derived so it reproduces the standard Birdhaus
 // timing exactly for a 3-band show and scales for any lineup size. bandNames
 // arrive in bill order (headliner first, opener last), matching the Details tab:
-//   4:00pm  sound engineer arrives / load-in
-//   4:30pm  soundchecks, 1 hr apart, in bill order (headliner soundchecks first)
-//   +30min  doors, after the last soundcheck
-//   +1hr    sets in play order (opener first, headliner last); 35-min sets with
+//   -30min  sound engineer arrives / load-in, before the first soundcheck
+//   soundchecks, 1 hr apart, in bill order (headliner first), the last one
+//           30 min before doors (a 3-band bill: 4:30, 5:30, 6:30; load-in 4pm)
+//   7:00pm  doors
+//   7:30pm  sets in play order (opener first, headliner last); 35-min sets with
 //           15-min changeovers
 //   +45min  house clear, after the last set
 // All PM. Uses formatTime so the strings round-trip through the time picker.
@@ -205,23 +206,24 @@ function buildScheduleTemplate(
 
   const rows: ScheduleRow[] = [];
 
-  // Soundcheck window still anchors the doors time even when it isn't shown, so
-  // the TV board and advance sheet agree on when doors/sets/house clear land.
-  const scStart = 16 * 60 + 30;
+  // Doors 7pm, first set 7:30pm, fixed. Soundchecks count back from doors (1 hr
+  // apart, last one 30 min before doors), so the TV board and advance sheet
+  // agree on when doors/sets/house clear land whether or not they're shown.
+  const doors = 19 * 60;
+  const scStart = doors - 30 - Math.max(n - 1, 0) * 60;
   if (soundchecks) {
-    rows.push({ time: at(16 * 60), label: 'Sound engineer arrives — bands can start loading in' });
-    // Soundchecks in bill order (headliner first), 1 hr apart from 4:30pm.
+    rows.push({ time: at(scStart - 30), label: 'Sound engineer arrives — bands can start loading in' });
+    // Soundchecks in bill order (headliner first), 1 hr apart.
     clean.forEach((name, i) => {
       rows.push({ time: at(scStart + i * 60), label: `${name} soundcheck` });
     });
   }
 
-  const doors = scStart + Math.max(n - 1, 0) * 60 + 30; // 30 min after last soundcheck
   rows.push({ time: at(doors), label: 'Doors', ...(secondaryBookends && { secondary: true }) });
 
-  // Sets in play order (opener first, headliner last) from doors + 1 hr:
+  // Sets in play order (opener first, headliner last) from 7:30pm:
   // 35-min sets, 15-min changeovers.
-  const setStart = doors + 60;
+  const setStart = 19 * 60 + 30;
   const setStep = 50; // 35-min set + 15-min changeover
   [...clean].reverse().forEach((name, i) => {
     const s = setStart + i * setStep;
