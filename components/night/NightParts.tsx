@@ -319,3 +319,57 @@ export function NightNotes({ description, html }: { description?: string; html?:
     </section>
   );
 }
+
+// "PART OF WINTER SHINDIG · NIGHT 2 OF 4", linking to the series page, with
+// the series' previous / next nights. Any state, under the header.
+export function SeriesStrip({
+  series,
+}: {
+  series: {
+    name: string;
+    slug: string;
+    number: number;
+    total: number;
+    prev: { catalogueId: string; number: number } | null;
+    next: { catalogueId: string; number: number } | null;
+  };
+}) {
+  return (
+    <nav
+      aria-label={`${series.name} series`}
+      className="border-surface-ink text-ui-nav-item-14 -mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-y-2 py-3 leading-[1.3] tracking-[--spacing(0.25)] uppercase"
+    >
+      <p>
+        Part of{' '}
+        <Link href={`/series/${series.slug}`} className="ui-hover:text-accent-red font-bold underline underline-offset-4">
+          {series.name}
+        </Link>
+        {series.number > 0 && (
+          <span>
+            {' '}
+            · Night {series.number}
+            {series.total > 1 ? ` of ${series.total}` : ''}
+          </span>
+        )}
+      </p>
+      {(series.prev || series.next) && (
+        <span className="flex gap-6">
+          {series.prev && (
+            <NavLink href={`/shows/${series.prev.catalogueId}`} className="flex items-center gap-2">
+              <span className="inline-flex rotate-180">
+                <ButtonArrow size="s" />
+              </span>
+              Night {series.prev.number}
+            </NavLink>
+          )}
+          {series.next && (
+            <NavLink href={`/shows/${series.next.catalogueId}`} className="flex items-center gap-2">
+              Night {series.next.number}
+              <ButtonArrow size="s" />
+            </NavLink>
+          )}
+        </span>
+      )}
+    </nav>
+  );
+}

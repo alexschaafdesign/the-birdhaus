@@ -52,10 +52,12 @@ import {
   NightNotes,
   Panel,
   PrevNext,
+  SeriesStrip,
   StatusNotice,
   type LineupAct,
 } from '@/components/night/NightParts';
 import type { CloudinaryPhoto } from '@/lib/cloudinary-url';
+import { getSeriesContext } from '@/lib/series';
 
 // One page per night, /shows/BH-YYMMDD, from announcement through archive — a
 // link shared before the show (or a flyer QR code) ends up at the recordings. The header (ID, date,
@@ -183,11 +185,12 @@ async function ShowNight({
   const ahead = state === 'upcoming' || state === 'tonight';
   // Birdhaus Square tickets with the RSVP form on: the form offers the tiers.
   const sellsInForm = ahead && show.rsvpForm && isOwnTicketsUrl(show.ticketUrl);
-  const [bands, availability, replacement, tiers] = await Promise.all([
+  const [bands, availability, replacement, tiers, series] = await Promise.all([
     getAllBands(),
     ahead ? getTicketAvailability(show.id, show.ticketLimit ?? null) : null,
     state === 'postponed' && show.rescheduledTo ? getShowById(show.rescheduledTo) : null,
     sellsInForm ? getDonationTiers(show.id) : ([] as DonationTier[]),
+    getSeriesContext(show, getNightDateCentral()),
   ]);
   const donation: RsvpDonation | undefined =
     tiers.length > 0
@@ -241,6 +244,7 @@ async function ShowNight({
           state === 'upcoming' ? <DoorDetails doorsTime={show.doorsTime} showTime={show.showTime} /> : undefined
         }
       />
+      {series && <SeriesStrip series={series} />}
 
       {state === 'tonight' && acts.length > 0 && (
         <section className="flex flex-col gap-3">
@@ -355,9 +359,10 @@ async function ArchivedNight({
 }) {
   // Photos: the show's uploads with per-photo credits (lightbox), plus a
   // Cloudinary folder gallery — both from the old show page.
-  const [gallery, folderPhotos] = await Promise.all([
+  const [gallery, folderPhotos, series] = await Promise.all([
     show ? showPhotoGallery(show) : Promise.resolve({ photos: [] as GalleryPhoto[], credit: null as PhotoCredit | null }),
     night.media.photoFolder ? getPhotosFromFolder(night.media.photoFolder) : Promise.resolve([] as CloudinaryPhoto[]),
+    show ? getSeriesContext(show, getNightDateCentral()) : Promise.resolve(null),
   ]);
   const hasGallery = gallery.photos.length > 0 || folderPhotos.length > 0;
 
@@ -388,6 +393,7 @@ async function ArchivedNight({
           {counts}
         </p>
       )}
+      {series && <SeriesStrip series={series} />}
 
       {(night.sets.length > 0 || hasNightMedia) && (
         <NightBand label="The night">

@@ -67,7 +67,7 @@ export interface ShowFormData {
 export async function loadShowFormData(showId: number): Promise<ShowFormData | null> {
   const [row] = await sql<ShowRow[]>`
     select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()},
-      ${soundEngineersJoinFragment()}, series_id, series_number
+      ${soundEngineersJoinFragment()}
     from shows
     where id = ${showId}
   `;

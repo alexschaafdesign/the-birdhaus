@@ -4,6 +4,7 @@ import { getAllShows, getNightDateCentral } from '@/lib/shows';
 import { getOpenDates } from '@/lib/available-dates';
 import { isAdminSession } from '@/lib/admin-session';
 import { isStaging } from '@/lib/staging';
+import { getSeriesNames } from '@/lib/series';
 import type { Show } from '@/lib/shows';
 import {
   bandNames,
@@ -89,7 +90,15 @@ const SAMPLE: Model = {
 };
 
 async function liveModel(wantPreview: boolean): Promise<Model> {
-  const [shows, isAdmin] = await Promise.all([getAllShows(), isAdminSession()]);
+  const [shows, isAdmin, seriesNames] = await Promise.all([getAllShows(), isAdminSession(), getSeriesNames()]);
+  // "WINTER SHINDIG · NIGHT 2" for a night in a series, else undefined.
+  const seriesLabel = (show: Show) => {
+    const name = show.seriesId != null ? seriesNames.get(show.seriesId) : undefined;
+    if (!name) return undefined;
+    return [name.toUpperCase(), show.seriesNumber != null ? `NIGHT ${show.seriesNumber}` : null]
+      .filter(Boolean)
+      .join(' · ');
+  };
   // A night runs until 5am, so a late show stays the next show past midnight
   // (same rule as the show page).
   const today = getNightDateCentral();
@@ -117,6 +126,7 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
       title: namedTitle(next),
       acts: actsFor(next),
       details: details(to12h(next.doorsTime) ?? '7PM'),
+      spec: seriesLabel(next),
       action: { href: `/shows/${next.catalogueId}`, label: 'RSVP' },
       flyer: next.flyer ? { src: next.flyer, alt: `${next.title} flyer` } : null,
     },
@@ -127,6 +137,7 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
       date: shortDate(show.date),
       lineup: bandNames(show).join(' · ') || show.title,
       series: isFreshCuts(show.slug) ? 'fc' : 'bh',
+      meta: seriesLabel(show),
       thumb: show.flyer ?? null,
     })),
     recordings: past

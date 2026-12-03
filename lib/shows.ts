@@ -61,6 +61,9 @@ export interface Show {
   // Cap on online ticket sales. undefined = no cap. See migration 073 and
   // getTicketAvailability().
   ticketLimit?: number;
+  // The series this night belongs to (132_series.sql) and its "Night N".
+  seriesId?: number;
+  seriesNumber?: number;
 }
 
 interface ShowRow {
@@ -94,9 +97,11 @@ interface ShowRow {
   ignored_health_checks: unknown;
   advance_sent: boolean;
   ticket_limit: number | null;
+  series_id: number | string | null;
+  series_number: number | null;
 }
 
-async function renderMarkdown(markdown: string): Promise<string> {
+export async function renderMarkdown(markdown: string): Promise<string> {
   const processed = await remark().use(html).process(markdown);
   return processed.toString();
 }
@@ -140,6 +145,8 @@ async function rowToShow(row: ShowRow, renderContent = false): Promise<Show> {
     ignoredHealthChecks: (row.ignored_health_checks as string[]) ?? [],
     advanceSent: row.advance_sent,
     ticketLimit: row.ticket_limit ?? undefined,
+    seriesId: row.series_id != null ? Number(row.series_id) : undefined,
+    seriesNumber: row.series_number ?? undefined,
   };
 }
 
@@ -219,7 +226,7 @@ export const SHOW_COLUMNS = [
   'photo_credit', 'content_markdown', 'announced', 'created_at', 'updated_at', 'sound_engineer_name',
   'target_band_count', 'ignored_health_checks', 'advance_sent', 'square_item_id', 'square_image_id',
   'share_token', 'walkin_count', 'door_token', 'door_person_name', 'ticket_limit', 'photographer_id',
-  'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer',
+  'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer', 'series_id', 'series_number',
 ];
 
 // A fresh fragment per call site, per postgres.js's dynamic composition pattern.
