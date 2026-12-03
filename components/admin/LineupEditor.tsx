@@ -212,7 +212,7 @@ export default function LineupEditor({
                   <div className="grid gap-2 sm:grid-cols-2">
                     <input
                       type="email"
-                      placeholder="Contact email (gets the Portal invite)"
+                      placeholder="Contact email (gets the advance email)"
                       value={band.email}
                       onChange={(e) => onContactChange(index, 'email', e.target.value)}
                       className={`${inputClass} w-full`}
