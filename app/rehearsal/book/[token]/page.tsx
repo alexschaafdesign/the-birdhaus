@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { cache } from 'react';
+import { SITE_NAME } from '@/lib/site';
 import { SiteFrame } from '@/components/night/SiteFrame';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import BookingView, { type BookingViewProps } from '@/components/rehearsal/BookingView';
@@ -13,19 +15,34 @@ import { describeEnd, describeRule } from '@/lib/rehearsal/series';
 
 export const dynamic = 'force-dynamic';
 
+// One lookup per request, shared by the link preview and the page.
+const bandFor = cache((token: string) => getBandByToken(token));
+
 // A band's private booking page. The link is the access (no login), so keep
-// it out of indexes and never send it on as a Referer.
-export const metadata: Metadata = {
-  title: 'Book the rehearsal space',
-  robots: { index: false, follow: false },
-  referrer: 'no-referrer',
-};
+// it out of indexes and never send it on as a Referer. The link preview
+// (iMessage etc.) names the band, so a pasted link reads as theirs; it says
+// nothing anyone holding the link can't already see on the page. No og:url,
+// so the token isn't repeated in the tags.
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const band = await bandFor((await params).token);
+  const base: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
+  if (!band) return { ...base, title: 'Book the rehearsal space' };
+  const title = `${band.name} · Rehearsal calendar`;
+  const description = `${band.contactName ? `${band.contactName}, here's` : "Here's"} ${band.name}'s private link to book rehearsal time at the BIRDHAUS: pick open times on the calendar.`;
+  return {
+    ...base,
+    title,
+    description,
+    openGraph: { type: 'website', siteName: SITE_NAME, title: `${title} · ${SITE_NAME}`, description },
+    twitter: { card: 'summary', title: `${title} · ${SITE_NAME}`, description },
+  };
+}
 
 const CONTACT_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || 'alex@thebirdhaus.org';
 
 export default async function RehearsalBookingPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const band = await getBandByToken(token);
+  const band = await bandFor(token);
 
   if (!band) {
     return (
