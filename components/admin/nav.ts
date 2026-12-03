@@ -19,6 +19,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: 'Shows',
     links: [
       { href: '/admin/shows', label: 'Shows' },
+      { href: '/admin/series', label: 'Series' },
       { href: '/admin/booking', label: 'Booking' },
       { href: '/admin/submissions', label: 'Submissions' },
       { href: '/admin/tv', label: 'TV Screen' },

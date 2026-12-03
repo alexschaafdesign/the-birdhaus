@@ -194,6 +194,9 @@ export interface ShowFormInitialValues {
   // lib/schedule-board timesFromSchedule). Where one is set, the schedule is
   // where that time lives: the field shows it read-only, and a save writes it.
   scheduleTimes?: { doorsTime: string | null; showTime: string | null };
+  // The series this night belongs to (shows.series_id) and its "Night N".
+  seriesId?: number | null;
+  seriesNumber?: number | null;
 }
 
 interface FormState {
@@ -230,6 +233,9 @@ interface FormState {
   // Opt-in: puts the show in the sound-coverage queue and emails that crew.
   needsSoundEngineer: boolean;
   status: 'scheduled' | 'cancelled' | 'postponed';
+  // '' = not in a series. Strings so the select / number input can be cleared.
+  seriesId: string;
+  seriesNumber: string;
 }
 
 // How a show sells advance tickets. Not stored on its own: it's read off the
@@ -303,7 +309,7 @@ type FormPart = 'overview' | 'lineup' | 'tickets' | 'archive';
 const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
   overview: [
     'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'status',
-    'advanceSent', 'bands', 'targetBandCount', 'description',
+    'advanceSent', 'bands', 'targetBandCount', 'description', 'seriesId', 'seriesNumber',
   ],
   // Not 'announced': an existing show is announced from the workspace header
   // (AnnounceButton), which saves at once. Sending it here would let a form
@@ -412,6 +418,8 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
     advanceSent: initial?.advanceSent ?? false,
     needsSoundEngineer: initial?.needsSoundEngineer ?? false,
     status: initial?.status ?? 'scheduled',
+    seriesId: initial?.seriesId != null ? String(initial.seriesId) : '',
+    seriesNumber: initial?.seriesNumber != null ? String(initial.seriesNumber) : '',
   };
 }
 
@@ -489,6 +497,25 @@ export default function ShowForm({
   const [squareBusy, setSquareBusy] = useState(false);
   const [squareMsg, setSquareMsg] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
+
+  // The series picker's options (with each series' next night number).
+  // Fetched with the Overview, which owns the series fields.
+  const [seriesOptions, setSeriesOptions] = useState<Array<{ id: number; name: string; nextNumber: number }>>([]);
+  useEffect(() => {
+    if (section && section !== 'overview') return;
+    let cancelled = false;
+    fetch('/api/admin/series')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) setSeriesOptions(data);
+      })
+      .catch(() => {
+        // picker shows only "None"; saving leaves the series as it was loaded
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [section]);
 
   // One fetch per form load, cached for the session — every band typeahead
   // row below filters this same list client-side rather than each fetching
@@ -917,6 +944,8 @@ export default function ShowForm({
       targetBandCount: form.targetBandCount,
       advanceSent: form.advanceSent,
       needsSoundEngineer: form.needsSoundEngineer,
+      seriesId: form.seriesId ? Number(form.seriesId) : null,
+      seriesNumber: form.seriesId && form.seriesNumber.trim() ? Number(form.seriesNumber.trim()) : null,
       // Cancel / un-cancel on edit. 'postponed' only comes from Postpone.
       ...(mode === 'edit' && form.status !== 'postponed' ? { status: form.status } : {}),
     };
@@ -1669,6 +1698,54 @@ export default function ShowForm({
             onChange={(e) => set('description', e.target.value)}
             className={`${inputClass} w-full resize-none`}
           />
+        </div>
+        <div className="col-span-full">
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <label htmlFor="show-series" className={FORM.label}>Series</label>
+              <select
+                id="show-series"
+                value={form.seriesId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  const option = seriesOptions.find((o) => String(o.id) === id);
+                  setForm((prev) => ({
+                    ...prev,
+                    seriesId: id,
+                    // Picking a different series suggests its next night number.
+                    seriesNumber: !id ? '' : id === prev.seriesId ? prev.seriesNumber : String(option?.nextNumber ?? ''),
+                  }));
+                }}
+                className={`${inputClass} w-full`}
+              >
+                <option value="">None</option>
+                {form.seriesId && !seriesOptions.some((o) => String(o.id) === form.seriesId) && (
+                  <option value={form.seriesId}>Current series</option>
+                )}
+                {seriesOptions.map((o) => (
+                  <option key={o.id} value={String(o.id)}>{o.name}</option>
+                ))}
+              </select>
+            </div>
+            {form.seriesId && (
+              <div className="w-28">
+                <label htmlFor="show-series-number" className={FORM.label}>Night #</label>
+                <input
+                  id="show-series-number"
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={form.seriesNumber}
+                  onChange={(e) => set('seriesNumber', e.target.value)}
+                  className={`${inputClass} w-full`}
+                />
+              </div>
+            )}
+          </div>
+          <p className="mt-1 text-data-caption-13 text-surface-ink/60">
+            Groups this show with the other nights of a series (Winter Shindig, say). Lineup and tickets stay this
+            show&apos;s own. <Link href="/admin/series" className="underline underline-offset-2 hover:text-accent-red">Manage series</Link>
+          </p>
         </div>
       </div>
       </Section>

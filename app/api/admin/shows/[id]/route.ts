@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { sql } from '@/lib/db';
+import { parseSeriesId, parseSeriesNumber } from '@/lib/series';
 import { TV_FEED_TAG } from '@/lib/tv-feed';
 import {
   ISO_DATE_RE,
@@ -257,6 +258,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     updates.push({ column: 'needs_sound_engineer', value: next });
   }
 
+  // Series membership. Leaving a series clears the night number with it.
+  if ('seriesId' in body || 'seriesNumber' in body) {
+    const seriesId = parseSeriesId(body.seriesId);
+    const seriesNumber = parseSeriesNumber(body.seriesNumber);
+    if (seriesId === 'invalid' || seriesNumber === 'invalid') {
+      return NextResponse.json({ error: 'Invalid series' }, { status: 400 });
+    }
+    if (seriesId !== undefined) updates.push({ column: 'series_id', value: seriesId });
+    if (seriesId === null) updates.push({ column: 'series_number', value: null });
+    else if (seriesNumber !== undefined) updates.push({ column: 'series_number', value: seriesNumber });
+  }
+
   if ('targetBandCount' in body) {
     updates.push({ column: 'target_band_count', value: normalizeTargetBandCount(body.targetBandCount) });
   }
@@ -387,6 +400,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === '23505') {
       return NextResponse.json({ error: 'A show with this slug already exists' }, { status: 409 });
+    }
+    if (error instanceof Error && 'constraint_name' in error && error.constraint_name === 'shows_series_id_fkey') {
+      return NextResponse.json({ error: 'That series no longer exists' }, { status: 400 });
     }
     // The 097 trigger's backstop, if the check above raced an announce.
     if (error instanceof Error && 'constraint_name' in error && error.constraint_name === 'shows_date_frozen') {

@@ -51,6 +51,8 @@ export interface ShowRow {
   square_item_id: string | null;
   square_image_id: string | null;
   ticket_limit: number | null;
+  series_id: string | null;
+  series_number: number | null;
 }
 
 export interface ShowFormData {
@@ -65,7 +67,7 @@ export interface ShowFormData {
 export async function loadShowFormData(showId: number): Promise<ShowFormData | null> {
   const [row] = await sql<ShowRow[]>`
     select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()},
-      ${soundEngineersJoinFragment()}
+      ${soundEngineersJoinFragment()}, series_id, series_number
     from shows
     where id = ${showId}
   `;
@@ -175,6 +177,8 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     squareLinks,
     ticketsSold,
     scheduleTimes,
+    seriesId: row.series_id != null ? Number(row.series_id) : null,
+    seriesNumber: row.series_number,
   };
 
   return { row, initialValues, isPastShow, nightDate, confirmedEngineer, assignedPhotographerName };
