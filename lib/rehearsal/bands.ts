@@ -128,7 +128,7 @@ export async function revokeBandLink(bandId: number): Promise<boolean> {
 
 export interface BandDetail extends BandListRow {
   rateNotes: string; // private: how this band pays (sliding scale, by hand)
-  comped: boolean; // private: not charged; every session counts $0 on Income
+  comped: boolean; // private: not charged; every session counts $0 on Rehearsal Income
   doorCode: string; // shown to the band on their page while they have a confirmed session
   defaultGearNeeded: string[];
   defaultGearNotes: string;

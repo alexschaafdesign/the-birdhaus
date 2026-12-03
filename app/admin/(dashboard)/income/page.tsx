@@ -10,7 +10,7 @@ import { ADMIN_TYPE, PageHeader, StatusMark } from '@/components/admin/ui';
 
 export const dynamic = 'force-dynamic';
 
-// Money → Income: what rehearsals should bring in, month by month
+// Money → Rehearsal Income: what rehearsals should bring in, month by month
 // (lib/rehearsal/income.ts). Each session is worth the rate card's price for
 // its length, weekly series at 4 for 3; comped sessions and comped bands count
 // $0. Internal only: payments stay off, bands see none of this. Shows' money
@@ -51,7 +51,7 @@ export default async function IncomePage({ searchParams }: { searchParams: Promi
     <main className="mx-auto max-w-6xl space-y-8 px-4 pt-8 pb-16 sm:px-8">
       <PageHeader
         overline="Money"
-        title="Income"
+        title="Rehearsal Income"
         description={
           <>
             Rehearsals, month by month. Each session is worth the{' '}

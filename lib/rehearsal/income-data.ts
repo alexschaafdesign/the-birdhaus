@@ -2,7 +2,7 @@ import { sql } from '../db';
 import { TIME_ZONE } from './availability.ts';
 import type { IncomeSession } from './income.ts';
 
-// Loads the sessions Money → Income adds up (lib/rehearsal/income.ts): confirmed
+// Loads the sessions Money → Rehearsal Income adds up (lib/rehearsal/income.ts): confirmed
 // sessions, plus live requests (not expired, not started). A change request
 // waiting to replace a confirmed session is left out, so a move isn't counted
 // twice. Months are Chicago months of the session's start.

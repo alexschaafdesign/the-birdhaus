@@ -153,7 +153,7 @@ export default function RehearsalBandEditor({ band }: { band: Band }) {
         </label>
         <label className="text-body-3 flex cursor-pointer flex-wrap items-center gap-2 sm:col-span-2">
           <input type="checkbox" className="accent-surface-ink size-4" checked={form.comped} onChange={(e) => setForm({ ...form, comped: e.target.checked })} />
-          Comped <span className="text-surface-ink/60">(not charged: every session counts $0 on Income; only you see this)</span>
+          Comped <span className="text-surface-ink/60">(not charged: every session counts $0 on Rehearsal Income; only you see this)</span>
         </label>
         <label className="space-y-1.5 sm:col-span-2">
           <span className={label}>Notes (only you see these)</span>

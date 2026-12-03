@@ -1,6 +1,6 @@
 import { estimateCents, type RateCardInput } from './estimate.ts';
 
-// Rehearsal income by month, for Money → Income. PURE (the loader lives in
+// Rehearsal income by month, for Money → Rehearsal Income. PURE (the loader lives in
 // income-data.ts). Payments are off (sliding scale, by hand), so bookings carry
 // no price: a session's value is the rate card's estimate for its length,
 // worked out now from the current rate card.
