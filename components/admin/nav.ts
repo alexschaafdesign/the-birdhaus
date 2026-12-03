@@ -42,6 +42,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   {
     label: 'Money',
     links: [
+      { href: '/admin/income', label: 'Income' },
       { href: '/admin/settlements', label: 'Settlements' },
       { href: '/admin/expenses', label: 'Expenses' },
       { href: '/admin/year', label: 'Year in Review' },

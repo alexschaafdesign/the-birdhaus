@@ -1,0 +1,81 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { incomeByMonth, monthRange, rateCardCents, sessionCents, type IncomeSession } from './income.ts';
+
+const CARD = {
+  rateHourlyCents: 2000,
+  ratePackages: [
+    { minutes: 180, cents: 5000 },
+    { minutes: 360, cents: 10000 },
+  ],
+};
+
+const NOW = new Date('2026-12-15T18:00:00Z');
+let id = 0;
+function s(over: Partial<IncomeSession> & { start: string; hours?: number }): IncomeSession {
+  const startsAt = new Date(over.start);
+  const endsAt = new Date(startsAt.getTime() + (over.hours ?? 3) * 3_600_000);
+  return {
+    id: ++id,
+    catalogueId: `R${id}`,
+    bandId: 1,
+    bandName: 'Band',
+    startsAt,
+    endsAt,
+    status: 'confirmed',
+    paymentStatus: 'unpaid',
+    paymentMethod: 'venmo',
+    paymentProvider: null,
+    seriesFreq: null,
+    bandComped: false,
+    month: over.start.slice(0, 7),
+    ...over,
+  };
+}
+
+test('a session is worth the rate card; weekly series is 4 for the price of 3', () => {
+  assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z' }), CARD), 5000);
+  assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', hours: 2 }), CARD), 4000);
+  assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', seriesFreq: 'weekly' }), CARD), 3750);
+  assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', seriesFreq: 'biweekly' }), CARD), 5000);
+});
+
+test('comped session, comped band and refunded count $0', () => {
+  assert.equal(sessionCents(s({ start: '2026-12-01T23:00:00Z', paymentStatus: 'comped' }), CARD), 0);
+  assert.equal(sessionCents(s({ start: '2026-12-01T23:00:00Z', bandComped: true }), CARD), 0);
+  assert.equal(sessionCents(s({ start: '2026-12-01T23:00:00Z', paymentStatus: 'refunded' }), CARD), 0);
+});
+
+test('a month splits into received, owed and upcoming; pending sits apart', () => {
+  const [dec, jan] = incomeByMonth(
+    [
+      s({ start: '2026-12-01T23:00:00Z', paymentStatus: 'paid' }), // received 50
+      s({ start: '2026-12-08T23:00:00Z' }), // owed 50
+      s({ start: '2026-12-20T23:00:00Z' }), // upcoming 50
+      s({ start: '2026-12-22T23:00:00Z', paymentStatus: 'comped' }), // comped
+      s({ start: '2026-12-23T23:00:00Z', status: 'pending' }), // pending 50
+      s({ start: '2027-01-05T23:00:00Z', bandComped: true }), // comped band
+    ],
+    ['2026-12', '2027-01'],
+    CARD,
+    NOW,
+  );
+  assert.deepEqual(dec, {
+    month: '2026-12',
+    sessions: 4,
+    expectedCents: 15000,
+    receivedCents: 5000,
+    owedCents: 5000,
+    owedSessions: 1,
+    upcomingCents: 5000,
+    pendingCents: 5000,
+    pendingSessions: 1,
+    compedSessions: 1,
+  });
+  assert.equal(jan.expectedCents, 0);
+  assert.equal(jan.compedSessions, 1);
+});
+
+test('month range runs back and ahead across the year', () => {
+  assert.deepEqual(monthRange('2026-12', 1, 2), ['2026-11', '2026-12', '2027-01', '2027-02']);
+});

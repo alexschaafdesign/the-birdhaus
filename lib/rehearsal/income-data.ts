@@ -1,0 +1,27 @@
+import { sql } from '../db';
+import { TIME_ZONE } from './availability.ts';
+import type { IncomeSession } from './income.ts';
+
+// Loads the sessions Money → Income adds up (lib/rehearsal/income.ts): confirmed
+// sessions, plus live requests (not expired, not started). A change request
+// waiting to replace a confirmed session is left out, so a move isn't counted
+// twice. Months are Chicago months of the session's start.
+export async function incomeSessions(fromMonth: string, toMonth: string): Promise<IncomeSession[]> {
+  return sql<IncomeSession[]>`
+    select b.id::int as id, b.catalogue_id as "catalogueId", b.band_id::int as "bandId", r.name as "bandName",
+           b.starts_at as "startsAt", b.ends_at as "endsAt", b.status,
+           b.payment_status as "paymentStatus", b.payment_method as "paymentMethod",
+           b.payment_provider as "paymentProvider",
+           s.freq as "seriesFreq", r.comped as "bandComped",
+           to_char(b.starts_at at time zone ${TIME_ZONE}, 'YYYY-MM') as month
+    from rehearsal_bookings b
+    join rehearsal_bands r on r.id = b.band_id
+    left join rehearsal_series s on s.id = b.series_id
+    where to_char(b.starts_at at time zone ${TIME_ZONE}, 'YYYY-MM') between ${fromMonth} and ${toMonth}
+      and (
+        b.status = 'confirmed'
+        or (b.status = 'pending' and b.expires_at > now() and b.starts_at > now() and b.replaces_booking_id is null)
+      )
+    order by b.starts_at
+  `;
+}
