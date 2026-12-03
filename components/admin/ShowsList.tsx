@@ -37,7 +37,7 @@ const FILTER_DEFS: { key: string; label: string; category: IssueCategory }[] = [
   { key: 'flyer', label: 'Needs flyer', category: 'preShow' },
   { key: 'advance', label: 'Not advanced', category: 'preShow' },
   { key: 'inputs', label: 'Needs input lists', category: 'preShow' },
-  { key: 'rsvp-off', label: 'RSVP form off', category: 'statusRsvp' },
+  { key: 'tickets', label: 'No advance tickets', category: 'statusRsvp' },
   { key: 'no-rsvps', label: 'No RSVPs yet', category: 'statusRsvp' },
   { key: 'bands-unpaid', label: 'Bands unpaid', category: 'postShow' },
   { key: 'sound-unpaid', label: 'Sound unpaid', category: 'postShow' },
@@ -86,7 +86,7 @@ const ISSUE_COLOR: Record<string, ChipColor> = {
   flyer: 'fuchsia',
   bands: 'amber',
   'no-rsvps': 'orange',
-  'rsvp-off': 'slate',
+  tickets: 'slate',
   // Past rows (postShow) — distinct among themselves:
   'bands-unpaid': 'amber',
   'sound-unpaid': 'violet',

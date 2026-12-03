@@ -14,8 +14,8 @@ import { loadShowFormData } from '../form-data';
 
 export const dynamic = 'force-dynamic';
 
-// The RSVPs tab: how people get in (Tickets & RSVP: advance tickets, Square,
-// the RSVP form switch), then the RSVPs and door list, plus a pointer to this
+// The RSVPs tab: how people get in (Tickets: advance tickets, Square, or a
+// promoter's link, which also decides whether the show page has the RSVP form), then the RSVPs and door list, plus a pointer to this
 // night's TV (which runs itself from the Overview's schedule).
 export default async function ShowDoorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -52,7 +52,7 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="space-y-8">
-    <ShowTabTodos showId={showId} keys={['no-rsvps', 'rsvp-off']} />
+    <ShowTabTodos showId={showId} keys={['no-rsvps']} />
     <ShowForm
       mode="edit"
       embedded

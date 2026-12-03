@@ -210,7 +210,6 @@ interface FormState {
   ticketMode: TicketMode;
   // Online ticket cap as a string ('' = no cap) so the input can be cleared.
   ticketLimit: string;
-  rsvpForm: boolean;
   videos: Video[];
   // Gallery photos with their per-photo photographer credit (id only; name is
   // cached separately for display). Uploading is the only way to add.
@@ -238,7 +237,7 @@ type TicketMode = 'none' | 'square' | 'external' | 'legacy';
 const TICKET_MODES: Array<{ value: Exclude<TicketMode, 'legacy'>; label: string; hint: string }> = [
   { value: 'none', label: 'None', hint: 'RSVP only. Pay at the door.' },
   { value: 'square', label: 'Birdhaus (Square)', hint: 'Donation tiers on our own tickets page.' },
-  { value: 'external', label: 'Outside promoter', hint: 'Their ticket link.' },
+  { value: 'external', label: 'Outside promoter', hint: 'Their ticket link, in place of the RSVP form.' },
 ];
 
 function initTicketMode(initial: ShowFormInitialValues | undefined): TicketMode {
@@ -368,7 +367,6 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
       initial?.ticketLimit === null || initial?.ticketLimit === undefined
         ? ''
         : String(initial.ticketLimit),
-    rsvpForm: initial?.rsvpForm ?? true,
     videos,
     photos: (initial?.photos ?? []).map((p) => {
       if (typeof p === 'string') return { url: p, photographerId: null };
@@ -850,7 +848,9 @@ export default function ShowForm({
       externalTicketUrl: form.ticketMode === 'external' ? form.externalTicketUrl.trim() : '',
       // '' clears the cap (null = unlimited); otherwise the parsed integer.
       ticketLimit: form.ticketLimit.trim() === '' ? null : Number(form.ticketLimit.trim()),
-      rsvpForm: form.rsvpForm,
+      // The RSVP form follows the ticket choice: off only for a promoter's
+      // show, whose page shows their ticket link instead.
+      rsvpForm: form.ticketMode !== 'external',
       videos: form.videos
         // Title is optional — keep any row that has a YouTube URL so a
         // blank title no longer silently drops the video on save.
@@ -1649,7 +1649,7 @@ export default function ShowForm({
       <>
       <Section
         id="tickets"
-        title="Tickets & RSVP"
+        title="Tickets"
         todo={todos.tickets && form.ticketMode === 'none' ? 'No advance tickets' : null}
         collapsible
         defaultOpen={Boolean(section) && !isPastShow}
@@ -1708,15 +1708,6 @@ export default function ShowForm({
               placeholder="https://"
               className={`${inputClass} w-full`}
             />
-            {form.rsvpForm && (
-              <p className="text-data-caption-13 mt-2 max-w-prose">
-                <TodoMark>RSVP form is on</TodoMark>{' '}
-                <span className="text-surface-ink/60">
-                  The show page shows the RSVP form instead of this link. Turn the RSVP form off below to show the
-                  link.
-                </span>
-              </p>
-            )}
           </div>
         )}
 
@@ -1868,17 +1859,6 @@ export default function ShowForm({
             {squareMsg && <p className="text-data-caption-13 text-surface-ink/60">{squareMsg}</p>}
           </div>
         )}
-
-        <div className="mt-4 pt-4 border-t border-surface-ink flex flex-wrap gap-6">
-          <label className="flex items-center gap-2 text-body-3">
-            <input
-              type="checkbox"
-              checked={form.rsvpForm}
-              onChange={(e) => set('rsvpForm', e.target.checked)}
-            />
-            Show RSVP form
-          </label>
-        </div>
       </Section>
 
       </>

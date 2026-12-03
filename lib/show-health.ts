@@ -66,7 +66,6 @@ function daysUntil(today: string, date: string): number {
 // surface that category for past shows.
 export function computeIssues(show: ShowHealthFacts, today: string): CategorizedIssues {
   const statusRsvp: Issue[] = [];
-  if (show.rsvp_form === false) statusRsvp.push({ key: 'rsvp-off', label: 'RSVP form disabled' });
   const days = daysUntil(today, show.date);
   if (
     show.announced &&
@@ -146,7 +145,6 @@ export const ISSUE_TAB: Record<string, ShowTabKey> = {
   flyer: 'overview',
   advance: 'overview',
   inputs: 'day-of',
-  'rsvp-off': 'door',
   tickets: 'door',
   'no-rsvps': 'door',
   'bands-unpaid': 'settlement',
@@ -177,7 +175,6 @@ const ISSUE_ANCHOR: Record<string, string> = {
   sound: 'sound',
   inputs: 'inputs',
   tickets: 'tickets',
-  'rsvp-off': 'tickets',
 };
 export function issueHref(showId: number, key: string): string | null {
   const tab = ISSUE_TAB[key];

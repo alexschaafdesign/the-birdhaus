@@ -14,7 +14,7 @@ const CLS = {
 // Tab nav for the per-show workspace, grouped by job:
 //   Overview    — the essentials: checklist, basics, bands, schedule, notes
 //   Crew        — sound, door, photographer
-//   RSVPs       — tickets & the RSVP form, then the RSVP / door list
+//   RSVPs       — tickets, then the RSVP / door list
 //   Day of      — the night's reference: schedule and each band's inputs
 //   Settlement  — after (pinned right, with Archive)
 //   Archive     — videos and photos
