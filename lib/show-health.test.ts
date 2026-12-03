@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activeIssues, categoriesFor, todosByTab, type ShowHealthFacts } from './show-health.ts';
+import { activeIssues, categoriesFor, issueHref, todosByTab, type ShowHealthFacts } from './show-health.ts';
 import { buildBoardFromSchedule } from './schedule-board.ts';
 
 const base: ShowHealthFacts = {
@@ -25,14 +25,14 @@ test('dismissed issues are not to-dos', () => {
   assert.deepEqual(keys, ['advance']);
 });
 
-test('announced show with no ticket link gets an RSVPs-tab tickets to-do', () => {
+test('announced show with no ticket link gets an Overview tickets to-do', () => {
   const keys = (show: ShowHealthFacts) =>
     activeIssues(show, '2027-01-01', categoriesFor(show, '2027-01-01')).map((i) => i.key);
   assert.ok(keys({ ...base, announced: true }).includes('tickets'));
   assert.ok(!keys(base).includes('tickets'), 'not before it is announced');
   assert.ok(!keys({ ...base, announced: true, ticket_url: 'https://x/shows/s/tickets' }).includes('tickets'));
   assert.ok(!keys({ ...base, announced: true, external_ticket_url: 'https://promoter' }).includes('tickets'));
-  assert.equal(todosByTab({ ...base, announced: true, flyer: 'f', band_count: 3, advance_sent: true, rsvp_count: 1 }, '2027-01-01').door, 1);
+  assert.equal(issueHref(1, 'tickets'), '/admin/shows/1#tickets');
 });
 
 test('past show only gets post-show checks', () => {

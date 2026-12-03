@@ -14,5 +14,5 @@ export default async function ShowPublicRedirect({ params }: { params: Promise<{
 
   const [show] = await sql<{ date: string }[]>`select date::text as date from shows where id = ${showId}`;
   if (!show) notFound();
-  redirect(`/admin/shows/${showId}/${show.date < getNightDateCentral() ? 'archive' : 'door#tickets'}`);
+  redirect(`/admin/shows/${showId}${show.date < getNightDateCentral() ? '/archive' : '#tickets'}`);
 }

@@ -297,8 +297,8 @@ function reorderMap(length: number, from: number, to: number): number[] {
 // Which tab of the show workspace this form is rendered in. Each tab shows only
 // its own sections and saves only its own fields (PATCH is partial), so two
 // tabs can never overwrite each other's edits. Absent = the full form (create).
-// The Overview holds the basics AND the lineup (one form, one Save).
-export type ShowFormSection = 'overview' | 'tickets' | 'archive';
+// The Overview holds the basics, the lineup and tickets (one form, one Save).
+export type ShowFormSection = 'overview' | 'archive';
 type FormPart = 'overview' | 'lineup' | 'tickets' | 'archive';
 
 // The PATCH fields each section owns.
@@ -306,12 +306,12 @@ const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
   overview: [
     'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'status',
     'advanceSent', 'bands', 'targetBandCount', 'description', 'series',
+    // Tickets, at the bottom of the Overview.
+    'ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm',
   ],
   // Not 'announced': an existing show is announced from the workspace header
   // (AnnounceButton), which saves at once. Sending it here would let a form
   // loaded before announcing quietly unannounce the show on Save.
-  // On the RSVPs tab.
-  tickets: ['ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm'],
   // The Archive tab: the night's videos and photos.
   archive: ['videos', 'photos'],
 };
@@ -462,10 +462,9 @@ export default function ShowForm({
     (scheduleTimes?.doorsTime && scheduleTimes.doorsTime !== (initialValues?.doorsTime ?? '')) ||
     (scheduleTimes?.showTime && scheduleTimes.showTime !== (initialValues?.showTime ?? ''));
   // What to render: a workspace tab shows only its own parts (the Overview
-  // holds the basics and the lineup); the create form shows everything but the
-  // post-show archive.
-  const shows = (part: FormPart) =>
-    section ? section === part || (section === 'overview' && part === 'lineup') : part !== 'archive';
+  // holds the basics, the lineup and tickets); the create form shows everything
+  // but the post-show archive.
+  const shows = (part: FormPart) => (section ? section === part || (section === 'overview' && part !== 'archive') : part !== 'archive');
   const [photosUploading, setPhotosUploading] = useState(false);
   const [photosUploadProgress, setPhotosUploadProgress] = useState<{ done: number; total: number } | null>(
     null
@@ -1436,7 +1435,7 @@ export default function ShowForm({
         </div>
       )}
 
-      {(!section || section === 'overview') && (
+      {mode !== 'edit' && (
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <span />
 
@@ -1444,37 +1443,17 @@ export default function ShowForm({
             show (a field that saves with it); an existing show's Announce is
             the button in the workspace header. */}
         <div className="flex flex-wrap items-center gap-3">
-          {section === 'overview' && (
-            // Advancing happens by email outside the app; tick this once it's
-            // sent (saves with the form). Clears the "Not advanced yet" to-do.
-            <label id="advance-sent" className="flex scroll-mt-6 cursor-pointer items-center gap-2 text-body-3">
-              <input
-                type="checkbox"
-                checked={form.advanceSent}
-                onChange={(e) => set('advanceSent', e.target.checked)}
-                className="h-4 w-4 accent-surface-ink"
-              />
-              Advance sent
-              {todos.advance && !form.advanceSent && (
-                <span aria-label="To do" className="h-1.5 w-1.5 bg-spectrum-amber" />
-              )}
-            </label>
-          )}
-          {mode !== 'edit' && (
-            <>
-              <StatusMark tone={form.announced ? 'ok' : 'neutral'}>
-                {form.announced ? 'Announced · public' : 'Draft · hidden'}
-              </StatusMark>
-              <button
-                type="button"
-                onClick={() => set('announced', !form.announced)}
-                aria-pressed={form.announced}
-                className={buttonClassName(form.announced ? 'ghost' : 'secondary', 's')}
-              >
-                {form.announced ? 'Unannounce' : 'Announce'}
-              </button>
-            </>
-          )}
+          <StatusMark tone={form.announced ? 'ok' : 'neutral'}>
+            {form.announced ? 'Announced · public' : 'Draft · hidden'}
+          </StatusMark>
+          <button
+            type="button"
+            onClick={() => set('announced', !form.announced)}
+            aria-pressed={form.announced}
+            className={buttonClassName(form.announced ? 'ghost' : 'secondary', 's')}
+          >
+            {form.announced ? 'Unannounce' : 'Announce'}
+          </button>
         </div>
       </div>
       )}
@@ -1486,7 +1465,23 @@ export default function ShowForm({
         id="bands"
         todo={bandsTodo}
         action={
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {section === 'overview' && (
+              // Advancing happens by email outside the app; tick this once it's
+              // sent (saves with the form). Clears the "Not advanced yet" to-do.
+              <label id="advance-sent" className="flex scroll-mt-6 cursor-pointer items-center gap-2 text-body-3">
+                <input
+                  type="checkbox"
+                  checked={form.advanceSent}
+                  onChange={(e) => set('advanceSent', e.target.checked)}
+                  className="h-4 w-4 accent-surface-ink"
+                />
+                Advance sent
+                {todos.advance && !form.advanceSent && (
+                  <span aria-label="To do" className="h-1.5 w-1.5 bg-spectrum-amber" />
+                )}
+              </label>
+            )}
             <label className="flex items-center gap-2 text-data-caption-13 text-surface-ink/60">
               Bill size
               <input

@@ -145,7 +145,7 @@ export const ISSUE_TAB: Record<string, ShowTabKey> = {
   flyer: 'overview',
   advance: 'overview',
   inputs: 'day-of',
-  tickets: 'door',
+  tickets: 'overview',
   'no-rsvps': 'door',
   'bands-unpaid': 'settlement',
   'sound-unpaid': 'settlement',
