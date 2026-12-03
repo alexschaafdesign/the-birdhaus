@@ -2,7 +2,7 @@ import { sql } from '@/lib/db';
 import { getAllShows, getNightDateCentral, type Show } from '@/lib/shows';
 import { getAllBandSlugs } from '@/lib/bands';
 import { getPhotographerCredits, getPublicPhotographers, photographerSlug } from '@/lib/photographers';
-import { freshCutsTag, setCatalogueId, to24h } from '@/lib/catalogue';
+import { freshCutsTag, setCatalogueId, to12h } from '@/lib/catalogue';
 import type { ArchiveSet, Night, Photo, Release } from './types';
 
 // Adapts the shows table (lib/shows) into archive Nights — the shows table is
@@ -109,7 +109,7 @@ function setsFor(
       band: band.name,
       bandSlug,
       slug,
-      start: ('setStart' in band && to24h(band.setStart)) || undefined,
+      start: ('setStart' in band && to12h(band.setStart)) || undefined,
       media: {
         ...(video && { video: { youtube: video.youtube, title: video.title } }),
         ...(moreVideos.length > 0 && {

@@ -67,7 +67,7 @@ export type ArchiveSet = {
   bandSlug?: string;
   /** Band-name anchor (#slug), unique within the night; an alias of `id`. */
   slug: string;
-  /** "21:30" (24h). */
+  /** "9:30PM" (12-hour, as the site shows it). */
   start?: string;
   durationSec?: number;
   media: SetMedia;

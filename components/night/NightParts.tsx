@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { broadcastDate, to24h } from '@/lib/catalogue';
+import { broadcastDate, to12h } from '@/lib/catalogue';
 import type { Night } from '@/lib/archive';
 import { NavLink } from '@/components/ui/NavLink';
 import { ButtonArrow, buttonClassName } from '@/components/ui/Button';
@@ -63,7 +63,7 @@ export function NightHeader({
 export type LineupAct = {
   name: string;
   slug?: string;
-  /** Raw stored set start ("8:30pm"); shown 24h. */
+  /** Raw stored set start ("8:30pm"); shown as "8:30PM". */
   setStart?: string;
   bio?: string;
 };
@@ -74,7 +74,7 @@ export function Lineup({ acts, big = false }: { acts: LineupAct[]; big?: boolean
   return (
     <ol className="flex flex-col">
       {acts.map((act, i) => {
-        const time = to24h(act.setStart);
+        const time = to12h(act.setStart);
         const name = act.slug ? (
           <Link
             href={`/bands/${act.slug}`}
@@ -117,8 +117,8 @@ export function Lineup({ acts, big = false }: { acts: LineupAct[]; big?: boolean
 // "DOORS 19:00 · MUSIC 20:00" — only the parts that are known.
 export function DoorDetails({ doorsTime, showTime }: { doorsTime?: string; showTime?: string }) {
   const parts = [
-    doorsTime && `DOORS ${to24h(doorsTime)}`,
-    showTime && `MUSIC ${to24h(showTime)}`,
+    doorsTime && `DOORS ${to12h(doorsTime)}`,
+    showTime && `MUSIC ${to12h(showTime)}`,
   ].filter(Boolean);
   if (parts.length === 0) return null;
   return (

@@ -9,6 +9,7 @@ import {
   broadcastDate,
   isFreshCuts,
   shortDate,
+  to12h,
   to24h,
 } from '@/lib/catalogue';
 import { RailHeader } from '@/components/ui/RailHeader';
@@ -52,9 +53,11 @@ function actsFor(show: Show): NextShowAct[] {
     typeof b === 'string' ? { name: b, setStart: undefined } : b
   );
   if (!bands.some((b) => b.setStart)) return bands.map((b) => ({ name: b.name }));
+  // Sorted on the 24-hour time; shown as "9:30PM".
   return bands
-    .map((b) => ({ name: b.name, time: to24h(b.setStart) }))
-    .sort((a, b) => (b.time ?? '').localeCompare(a.time ?? ''));
+    .map((b) => ({ name: b.name, sortKey: to24h(b.setStart) ?? '', time: to12h(b.setStart) }))
+    .sort((a, b) => b.sortKey.localeCompare(a.sortKey))
+    .map(({ name, time }) => ({ name, time }));
 }
 
 const details = (doors: string) => `DOORS ${doors} · ENTRY BY DONATION · ALL AGES`;
@@ -107,7 +110,7 @@ async function liveModel(): Promise<Model> {
       dateTime: next.date,
       catalogueId: next.catalogueId,
       acts: actsFor(next),
-      details: details(to24h(next.doorsTime) ?? '19:00'),
+      details: details(to12h(next.doorsTime) ?? '7PM'),
       action: { href: `/shows/${next.catalogueId}`, label: 'RSVP' },
     },
     rows: upcoming.slice(1).map((show) => ({

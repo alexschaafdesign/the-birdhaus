@@ -70,9 +70,9 @@ export function shortDate(date: string): string {
   return `${String(d).padStart(2, '0')} ${month}`.toUpperCase();
 }
 
-// "7:30pm" / "7pm" / "8:00 PM" -> "19:30" / "19:00" / "20:00". The posters read
-// times in 24-hour equipment style; source data is entered in 12-hour. Returns
-// the input untouched if it doesn't parse, rather than throwing.
+// "7:30pm" / "7pm" / "8:00 PM" -> "19:30" / "19:00" / "20:00". For sorting and
+// time maths; what people see is to12h. Returns the input untouched if it
+// doesn't parse, rather than throwing.
 export function to24h(time: string | undefined): string | null {
   if (!time) return null;
   const match = time.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap]m)?$/i);
@@ -83,6 +83,24 @@ export function to24h(time: string | undefined): string | null {
   if (ampm === 'pm' && hour < 12) hour += 12;
   if (ampm === 'am' && hour === 12) hour = 0;
   return `${String(hour).padStart(2, '0')}:${min}`;
+}
+
+// How the site shows a time: "7pm" / "19:00" / "7:30 PM" -> "7PM" / "7PM" /
+// "7:30PM" (on the hour, no :00). Stored times are usually 12-hour already;
+// one with no am/pm is read as the evening, or after midnight for 1-5 (the
+// same rule the running order sorts by). Returns the input untouched if it
+// doesn't parse.
+export function to12h(time: string | undefined): string | null {
+  if (!time) return null;
+  const match = time.trim().match(/^(\d{1,2})(?::(\d{2}))?\s*([ap]m)?$/i);
+  if (!match) return time;
+  const hour = Number(match[1]);
+  const min = match[2] ?? '00';
+  if (hour > 23 || Number(min) > 59) return time;
+  let ampm = match[3]?.toUpperCase();
+  if (!ampm) ampm = hour >= 12 ? 'PM' : hour >= 1 && hour <= 5 ? 'AM' : hour === 0 ? 'AM' : 'PM';
+  const h12 = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h12}${min === '00' ? '' : `:${min}`}${ampm}`;
 }
 
 // The lineup band names as a plain string[] regardless of which shape the show
