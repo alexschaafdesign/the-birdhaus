@@ -1,12 +1,13 @@
 import { cache } from 'react';
 import { sql } from './db';
 import type { ShowHealthFacts } from './show-health';
+import { isLineupTitle, lineupTitle } from './catalogue';
 
 // The facts behind computeIssues for every show (or one, by id). One query, so
 // the shows list and a single show's workspace read identical numbers.
 export async function getShowHealthFacts(showId?: number): Promise<ShowHealthFacts[]> {
   const where = showId === undefined ? sql`` : sql`where s.id = ${showId}`;
-  return sql<ShowHealthFacts[]>`
+  const rows = await sql<(ShowHealthFacts & { billed_names: string[] | null; band_names: string[] | null })[]>`
     select
       s.id, s.slug, s.title, s.date::text as date, s.announced, s.flyer,
       s.sound_engineer_name, s.rsvp_form, s.ticket_url, s.external_ticket_url, s.target_band_count, s.ignored_health_checks, s.advance_sent,
@@ -23,8 +24,18 @@ export async function getShowHealthFacts(showId?: number): Promise<ShowHealthFac
       coalesce(tp.tickets_sold, 0)::int as tickets_sold,
       coalesce(tp.revenue_cents, 0)::int as revenue_cents,
       s.ticket_limit,
-      coalesce(ce.credited_extra, 0)::int as credited_extra
+      coalesce(ce.credited_extra, 0)::int as credited_extra,
+      ln.billed_names, ln.band_names
     from shows s
+    left join (
+      -- The lineup in bill order, to tell a lineup-only title from a real one.
+      select sb.show_id,
+        array_agg(coalesce(nullif(trim(sb.billed_as), ''), bd.name) order by sb.sort_order) as billed_names,
+        array_agg(bd.name order by sb.sort_order) as band_names
+      from show_bands sb
+      join bands bd on bd.id = sb.band_id
+      group by sb.show_id
+    ) ln on ln.show_id = s.id
     left join (
       select show_id, count(*) as band_count
       from show_bands
@@ -90,6 +101,13 @@ export async function getShowHealthFacts(showId?: number): Promise<ShowHealthFac
     ${where}
     order by s.date desc
   `;
+  // A title that's only the lineup spelled out (including the older
+  // "A, B, and C" form) shows as today's dotted lineup title.
+  return rows.map(({ billed_names, band_names, ...row }) => {
+    const billed = billed_names ?? [];
+    const title = billed.length && isLineupTitle(row.title, billed, band_names ?? billed) ? lineupTitle(billed) : row.title;
+    return { ...row, title };
+  });
 }
 
 // One show's facts, deduped per request (the workspace layout and the
