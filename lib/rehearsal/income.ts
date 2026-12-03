@@ -31,6 +31,7 @@ export interface IncomeSession {
   paymentProvider: string | null;
   seriesFreq: string | null;
   bandComped: boolean;
+  rateNotes: string; // private free text: how this band pays
   month: string; // "YYYY-MM", Chicago
 }
 
@@ -54,8 +55,43 @@ export function sessionCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'ser
   return sessionKind(s) === 'charged' ? rateCardCents(s, rates) : 0;
 }
 
-export interface MonthIncome {
-  month: string;
+// The table's columns. Every number on the page is a tally over one of these,
+// and a cell's panel lists exactly the sessions `inCell` lets through, so the
+// two always agree.
+export type Cell = 'sessions' | 'expected' | 'received' | 'owed' | 'upcoming' | 'comped' | 'requests';
+export const CELLS: Cell[] = ['sessions', 'expected', 'received', 'owed', 'upcoming', 'comped', 'requests'];
+
+export const CELL_LABELS: Record<Cell, string> = {
+  sessions: 'Sessions',
+  expected: 'Expected',
+  received: 'Received',
+  owed: 'Still owed',
+  upcoming: 'Coming up',
+  comped: 'Comped',
+  requests: 'Requests',
+};
+
+export function inCell(s: IncomeSession, cell: Cell, now: Date): boolean {
+  if (cell === 'requests') return s.status === 'pending';
+  if (s.status !== 'confirmed') return false;
+  const kind = sessionKind(s);
+  switch (cell) {
+    case 'sessions':
+      return true;
+    case 'comped':
+      return kind === 'comped';
+    case 'expected':
+      return kind === 'charged';
+    case 'received':
+      return kind === 'charged' && s.paymentStatus === 'paid';
+    case 'owed':
+      return kind === 'charged' && s.paymentStatus !== 'paid' && s.startsAt <= now;
+    case 'upcoming':
+      return kind === 'charged' && s.paymentStatus !== 'paid' && s.startsAt > now;
+  }
+}
+
+export interface Tally {
   sessions: number; // confirmed
   expectedCents: number;
   receivedCents: number;
@@ -67,9 +103,18 @@ export interface MonthIncome {
   compedSessions: number;
 }
 
-function empty(month: string): MonthIncome {
-  return {
-    month,
+export interface MonthIncome extends Tally {
+  month: string;
+}
+
+export interface BandIncome extends Tally {
+  bandId: number;
+  bandName: string;
+  bandComped: boolean;
+}
+
+export function tally(sessions: IncomeSession[], rates: RateCardInput, now: Date): Tally {
+  const t: Tally = {
     sessions: 0,
     expectedCents: 0,
     receivedCents: 0,
@@ -80,33 +125,43 @@ function empty(month: string): MonthIncome {
     pendingSessions: 0,
     compedSessions: 0,
   };
+  for (const s of sessions) {
+    const cents = sessionCents(s, rates);
+    if (inCell(s, 'requests', now)) {
+      t.pendingSessions++;
+      t.pendingCents += cents;
+    }
+    if (inCell(s, 'sessions', now)) t.sessions++;
+    if (inCell(s, 'comped', now)) t.compedSessions++;
+    if (inCell(s, 'expected', now)) t.expectedCents += cents;
+    if (inCell(s, 'received', now)) t.receivedCents += cents;
+    if (inCell(s, 'owed', now)) {
+      t.owedCents += cents;
+      t.owedSessions++;
+    }
+    if (inCell(s, 'upcoming', now)) t.upcomingCents += cents;
+  }
+  return t;
 }
 
 // One row per month in `months` (in that order), whether or not it has sessions.
 // `sessions` should already exclude expired requests.
 export function incomeByMonth(sessions: IncomeSession[], months: string[], rates: RateCardInput, now: Date): MonthIncome[] {
-  const rows = new Map(months.map((m) => [m, empty(m)]));
-  for (const s of sessions) {
-    const row = rows.get(s.month);
-    if (!row) continue;
-    const cents = sessionCents(s, rates);
-    if (s.status === 'pending') {
-      row.pendingSessions++;
-      row.pendingCents += cents;
-      continue;
-    }
-    row.sessions++;
-    const kind = sessionKind(s);
-    if (kind === 'comped') row.compedSessions++;
-    if (kind !== 'charged') continue;
-    row.expectedCents += cents;
-    if (s.paymentStatus === 'paid') row.receivedCents += cents;
-    else if (s.startsAt <= now) {
-      row.owedCents += cents;
-      row.owedSessions++;
-    } else row.upcomingCents += cents;
-  }
-  return months.map((m) => rows.get(m)!);
+  return months.map((month) => ({ month, ...tally(sessions.filter((s) => s.month === month), rates, now) }));
+}
+
+// One row per band with any session, most owed first, then most expected.
+export function incomeByBand(sessions: IncomeSession[], rates: RateCardInput, now: Date): BandIncome[] {
+  const byBand = new Map<number, IncomeSession[]>();
+  for (const s of sessions) byBand.set(s.bandId, [...(byBand.get(s.bandId) ?? []), s]);
+  return [...byBand.values()]
+    .map((list) => ({
+      bandId: list[0].bandId,
+      bandName: list[0].bandName,
+      bandComped: list[0].bandComped,
+      ...tally(list, rates, now),
+    }))
+    .sort((a, b) => b.owedCents - a.owedCents || b.expectedCents - a.expectedCents || a.bandName.localeCompare(b.bandName));
 }
 
 // "YYYY-MM" shifted by n months.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { incomeByMonth, monthRange, rateCardCents, sessionCents, type IncomeSession } from './income.ts';
+import { incomeByBand, incomeByMonth, inCell, monthRange, rateCardCents, sessionCents, type IncomeSession } from './income.ts';
 
 const CARD = {
   rateHourlyCents: 2000,
@@ -28,6 +28,7 @@ function s(over: Partial<IncomeSession> & { start: string; hours?: number }): In
     paymentProvider: null,
     seriesFreq: null,
     bandComped: false,
+    rateNotes: '',
     month: over.start.slice(0, 7),
     ...over,
   };
@@ -78,4 +79,40 @@ test('a month splits into received, owed and upcoming; pending sits apart', () =
 
 test('month range runs back and ahead across the year', () => {
   assert.deepEqual(monthRange('2026-12', 1, 2), ['2026-11', '2026-12', '2027-01', '2027-02']);
+});
+
+test('each cell lists exactly the sessions behind its number', () => {
+  const list = [
+    s({ start: '2026-12-01T23:00:00Z', paymentStatus: 'paid' }),
+    s({ start: '2026-12-08T23:00:00Z' }),
+    s({ start: '2026-12-20T23:00:00Z' }),
+    s({ start: '2026-12-22T23:00:00Z', paymentStatus: 'comped' }),
+    s({ start: '2026-12-23T23:00:00Z', status: 'pending' }),
+    s({ start: '2026-12-09T23:00:00Z', paymentStatus: 'refunded' }),
+  ];
+  const ids = (cell: Parameters<typeof inCell>[1]) => list.filter((x) => inCell(x, cell, NOW)).map((x) => x.startsAt.getUTCDate());
+  assert.deepEqual(ids('sessions'), [1, 8, 20, 22, 9]);
+  assert.deepEqual(ids('expected'), [1, 8, 20]);
+  assert.deepEqual(ids('received'), [1]);
+  assert.deepEqual(ids('owed'), [8]);
+  assert.deepEqual(ids('upcoming'), [20]);
+  assert.deepEqual(ids('comped'), [22]);
+  assert.deepEqual(ids('requests'), [23]);
+});
+
+test('by band: most owed first', () => {
+  const rows = incomeByBand(
+    [
+      s({ start: '2026-12-01T23:00:00Z', bandId: 1, bandName: 'Paid Up', paymentStatus: 'paid' }),
+      s({ start: '2026-12-02T23:00:00Z', bandId: 2, bandName: 'Owes', hours: 2 }),
+      s({ start: '2027-01-02T23:00:00Z', bandId: 3, bandName: 'Free', bandComped: true }),
+    ],
+    CARD,
+    NOW,
+  );
+  assert.deepEqual(rows.map((r) => [r.bandName, r.owedCents, r.expectedCents, r.compedSessions]), [
+    ['Owes', 4000, 4000, 0],
+    ['Paid Up', 0, 5000, 0],
+    ['Free', 0, 0, 1],
+  ]);
 });

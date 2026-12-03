@@ -1,7 +1,22 @@
 import Link from 'next/link';
+import type { ReactNode } from 'react';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { incomeSessions } from '@/lib/rehearsal/income-data';
-import { incomeByMonth, monthRange, rateCardCents, sessionKind, type MonthIncome } from '@/lib/rehearsal/income';
+import {
+  CELLS,
+  CELL_LABELS,
+  inCell,
+  incomeByBand,
+  incomeByMonth,
+  monthRange,
+  rateCardCents,
+  sessionCents,
+  sessionKind,
+  tally,
+  type Cell,
+  type IncomeSession,
+  type Tally,
+} from '@/lib/rehearsal/income';
 import { chicagoDate } from '@/lib/rehearsal/availability';
 import { lengthLabel } from '@/lib/rehearsal/estimate';
 import { money, sessionLabel } from '@/lib/rehearsal/format';
@@ -11,10 +26,13 @@ import { ADMIN_TYPE, PageHeader, StatusMark } from '@/components/admin/ui';
 export const dynamic = 'force-dynamic';
 
 // Money → Rehearsal Income: what rehearsals should bring in, month by month
-// (lib/rehearsal/income.ts). Each session is worth the rate card's price for
-// its length, weekly series at 4 for 3; comped sessions and comped bands count
-// $0. Internal only: payments stay off, bands see none of this. Shows' money
-// stays on Settlements.
+// and band by band (lib/rehearsal/income.ts). Each session is worth the rate
+// card's price for its length, weekly series at 4 for 3; comped sessions and
+// comped bands count $0. Internal only: payments stay off, bands see none of
+// this. Shows' money stays on Settlements.
+//
+// Every cell links to a side panel (?month=YYYY-MM|all&cell=…&band=id) listing
+// the sessions behind its number, grouped by band, with Paid / Comp buttons.
 
 const BACK = 3;
 const AHEAD = 6;
@@ -23,29 +41,92 @@ function monthName(month: string, opts: Intl.DateTimeFormatOptions = { month: 'l
   return new Date(`${month}-01T12:00:00Z`).toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' });
 }
 
-const cell = 'px-3 py-2 text-right tabular-nums';
+const num = 'text-right tabular-nums';
 const head = `${ADMIN_TYPE.overline} px-3 py-2 text-right text-surface-ink/60`;
+const dash = <span className="text-surface-ink/40">—</span>;
 
-function amount(cents: number) {
-  return cents ? money(cents) : <span className="text-surface-ink/40">—</span>;
+// What a tally shows in each column.
+function cellValue(t: Tally, cell: Cell): { text: ReactNode; empty: boolean; alert?: boolean } {
+  switch (cell) {
+    case 'sessions':
+      return { text: t.sessions, empty: !t.sessions };
+    case 'expected':
+      return { text: money(t.expectedCents), empty: !t.expectedCents };
+    case 'received':
+      return { text: money(t.receivedCents), empty: !t.receivedCents };
+    case 'owed':
+      return { text: money(t.owedCents), empty: !t.owedCents, alert: t.owedCents > 0 };
+    case 'upcoming':
+      return { text: money(t.upcomingCents), empty: !t.upcomingCents };
+    case 'comped':
+      return { text: t.compedSessions, empty: !t.compedSessions };
+    case 'requests':
+      return { text: `${t.pendingSessions} · ${money(t.pendingCents)}`, empty: !t.pendingSessions };
+  }
 }
 
-export default async function IncomePage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
+export default async function IncomePage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string; cell?: string; band?: string }>;
+}) {
   const now = new Date();
   const thisMonth = chicagoDate(now).slice(0, 7);
   const months = monthRange(thisMonth, BACK, AHEAD);
   const sp = await searchParams;
-  const open = sp.month && months.includes(sp.month) ? sp.month : thisMonth;
+  const panelMonth = sp.month === 'all' || (sp.month && months.includes(sp.month)) ? sp.month : null;
+  const panelCell = CELLS.includes(sp.cell as Cell) ? (sp.cell as Cell) : null;
+  const panelBand = sp.band && /^\d+$/.test(sp.band) ? Number(sp.band) : null;
 
   const [settings, sessions] = await Promise.all([
     getRehearsalSettings(),
     incomeSessions(months[0], months[months.length - 1]),
   ]);
   const rows = incomeByMonth(sessions, months, settings, now);
-  const openRow = rows.find((r) => r.month === open)!;
-  const openSessions = sessions.filter((s) => s.month === open);
-  const owedTotal = rows.reduce((t, r) => t + r.owedCents, 0);
+  const all = tally(sessions, settings, now);
+  const bands = incomeByBand(sessions, settings, now);
   const ahead = rows.filter((r) => r.month > thisMonth).reduce((t, r) => t + r.expectedCents, 0);
+  const rangeLabel = `${monthName(months[0], { month: 'short', year: 'numeric' })} – ${monthName(months[months.length - 1], { month: 'short', year: 'numeric' })}`;
+
+  const href = (month: string, cell: Cell, band?: number | null) =>
+    `?${new URLSearchParams({ month, cell, ...(band ? { band: String(band) } : {}) }).toString()}`;
+
+  // One clickable table cell.
+  function TCell({ t, cell, month, band, strong }: { t: Tally; cell: Cell; month: string; band?: number; strong?: boolean }) {
+    const v = cellValue(t, cell);
+    const open = panelCell === cell && panelMonth === month && (panelBand ?? undefined) === band;
+    return (
+      <td className={`p-0 ${open ? 'bg-surface-ink text-surface-paper' : ''}`}>
+        {v.empty ? (
+          <span className={`block px-3 py-2 ${num}`}>{dash}</span>
+        ) : (
+          <Link
+            href={href(month, cell, band)}
+            scroll={false}
+            className={`block px-3 py-2 ${num} hover:bg-surface-ink/10 ${ADMIN_TYPE.focus} ${strong ? 'font-bold' : ''} ${v.alert && !open ? 'text-accent-red font-bold' : ''}`}
+          >
+            {v.text}
+          </Link>
+        )}
+      </td>
+    );
+  }
+
+  // The panel.
+  const panelSessions =
+    panelMonth && panelCell
+      ? sessions.filter(
+          (s) =>
+            (panelMonth === 'all' || s.month === panelMonth) &&
+            (panelBand === null || s.bandId === panelBand) &&
+            inCell(s, panelCell, now),
+        )
+      : [];
+  const groups = new Map<number, IncomeSession[]>();
+  for (const s of panelSessions) groups.set(s.bandId, [...(groups.get(s.bandId) ?? []), s]);
+  const panelBandName = panelBand !== null ? sessions.find((s) => s.bandId === panelBand)?.bandName : null;
+  const panelTotal = panelSessions.reduce((t, s) => t + sessionCents(s, settings), 0);
+  const countCell = panelCell === 'sessions' || panelCell === 'comped';
 
   return (
     <main className="mx-auto max-w-6xl space-y-8 px-4 pt-8 pb-16 sm:px-8">
@@ -54,12 +135,12 @@ export default async function IncomePage({ searchParams }: { searchParams: Promi
         title="Rehearsal Income"
         description={
           <>
-            Rehearsals, month by month. Each session is worth the{' '}
+            Each session is worth the{' '}
             <Link href="/admin/rehearsal/settings" className={ADMIN_TYPE.link}>
               rate card
             </Link>{' '}
-            price for its length (weekly regulars at 4 for 3). Comped sessions and comped bands count $0. Only you see
-            this.
+            price for its length (weekly regulars at 4 for 3). Comped sessions and comped bands count $0. Click any
+            number to see the sessions behind it. Only you see this.
           </>
         }
       />
@@ -67,106 +148,216 @@ export default async function IncomePage({ searchParams }: { searchParams: Promi
       <section className="grid gap-4 sm:grid-cols-3">
         {(
           [
-            [`Expected in ${monthName(thisMonth, { month: 'long' })}`, rows.find((r) => r.month === thisMonth)!.expectedCents],
-            [`Booked for the next ${AHEAD} months`, ahead],
-            ['Still owed (played, not marked paid)', owedTotal],
+            [`Expected in ${monthName(thisMonth, { month: 'long' })}`, rows.find((r) => r.month === thisMonth)!.expectedCents, href(thisMonth, 'expected')],
+            [`Booked for the next ${AHEAD} months`, ahead, null],
+            ['Still owed (played, not marked paid)', all.owedCents, href('all', 'owed')],
           ] as const
-        ).map(([label, cents]) => (
-          <div key={label} className="border border-surface-ink px-4 py-3">
-            <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>{label}</p>
-            <p className="text-header-3 font-bold tabular-nums">{money(cents)}</p>
-          </div>
-        ))}
-      </section>
-
-      <section className="overflow-x-auto border border-surface-ink">
-        <table className="text-body-3 w-full min-w-[44rem] border-collapse">
-          <thead>
-            <tr className="border-b border-surface-ink">
-              <th className={`${head} text-left`}>Month</th>
-              <th className={head}>Sessions</th>
-              <th className={head}>Expected</th>
-              <th className={head}>Received</th>
-              <th className={head}>Still owed</th>
-              <th className={head}>Coming up</th>
-              <th className={head}>Comped</th>
-              <th className={head}>Requests</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r: MonthIncome) => {
-              const current = r.month === thisMonth;
-              const selected = r.month === open;
-              return (
-                <tr
-                  key={r.month}
-                  className={`border-b border-surface-ink/20 ${selected ? 'bg-surface-ink/10' : ''} ${r.month < thisMonth ? 'text-surface-ink/70' : ''}`}
-                >
-                  <td className="px-3 py-2 text-left">
-                    <Link href={`?month=${r.month}`} className={`${ADMIN_TYPE.link} ${current ? 'font-bold' : ''}`}>
-                      {monthName(r.month)}
-                    </Link>
-                    {current && <span className="text-data-caption-13 text-surface-ink/60"> · now</span>}
-                  </td>
-                  <td className={cell}>{r.sessions || <span className="text-surface-ink/40">—</span>}</td>
-                  <td className={`${cell} font-bold`}>{amount(r.expectedCents)}</td>
-                  <td className={cell}>{amount(r.receivedCents)}</td>
-                  <td className={`${cell} ${r.owedCents ? 'text-accent-red font-bold' : ''}`}>{amount(r.owedCents)}</td>
-                  <td className={cell}>{amount(r.upcomingCents)}</td>
-                  <td className={cell}>{r.compedSessions || <span className="text-surface-ink/40">—</span>}</td>
-                  <td className={`${cell} text-surface-ink/60`} title="Waiting for your answer; not in Expected">
-                    {r.pendingSessions ? `${r.pendingSessions} · ${money(r.pendingCents)}` : <span className="text-surface-ink/40">—</span>}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        ).map(([label, cents, link]) => {
+          const body = (
+            <>
+              <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>{label}</p>
+              <p className="text-header-3 font-bold tabular-nums">{money(cents)}</p>
+            </>
+          );
+          return link && cents ? (
+            <Link key={label} href={link} scroll={false} className={`block border border-surface-ink px-4 py-3 hover:bg-surface-ink/10 ${ADMIN_TYPE.focus}`}>
+              {body}
+            </Link>
+          ) : (
+            <div key={label} className="border border-surface-ink px-4 py-3">
+              {body}
+            </div>
+          );
+        })}
       </section>
 
       <section className="space-y-3">
-        <h2 className={ADMIN_TYPE.heading}>
-          {monthName(open)}: {money(openRow.expectedCents)} expected
-        </h2>
-        {openSessions.length === 0 ? (
-          <p className="text-body-3 text-surface-ink/60">No sessions this month.</p>
+        <h2 className={ADMIN_TYPE.heading}>By month</h2>
+        <div className="overflow-x-auto border border-surface-ink">
+          <table className="text-body-3 w-full min-w-[46rem] border-collapse">
+            <thead>
+              <tr className="border-b border-surface-ink">
+                <th className={`${head} text-left`}>Month</th>
+                {CELLS.map((c) => (
+                  <th key={c} className={head}>
+                    {CELL_LABELS[c]}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.month} className={`border-b border-surface-ink/20 ${r.month < thisMonth ? 'text-surface-ink/70' : ''}`}>
+                  <td className="px-3 py-2 text-left">
+                    <span className={r.month === thisMonth ? 'font-bold' : ''}>{monthName(r.month)}</span>
+                    {r.month === thisMonth && <span className="text-data-caption-13 text-surface-ink/60"> · now</span>}
+                  </td>
+                  {CELLS.map((c) => (
+                    <TCell key={c} t={r} cell={c} month={r.month} strong={c === 'expected'} />
+                  ))}
+                </tr>
+              ))}
+              <tr className="border-t-2 border-surface-ink font-bold">
+                <td className="px-3 py-2 text-left">All {months.length} months</td>
+                {CELLS.map((c) => (
+                  <TCell key={c} t={all} cell={c} month="all" strong />
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className={ADMIN_TYPE.heading}>By band</h2>
+          <p className={ADMIN_TYPE.meta}>{rangeLabel}</p>
+        </div>
+        {bands.length === 0 ? (
+          <p className="text-body-3 text-surface-ink/60">No sessions in these months.</p>
         ) : (
-          <ul className="text-body-3 divide-y divide-surface-ink/20 border border-surface-ink">
-            {openSessions.map((s) => {
-              const kind = sessionKind(s);
-              const value = rateCardCents(s, settings);
-              return (
-                <li key={s.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2">
-                  <span className="min-w-56 font-bold">{sessionLabel(s.startsAt, s.endsAt)}</span>
-                  <Link href={`/admin/rehearsal/bands/${s.bandId}`} className={`${ADMIN_TYPE.link} min-w-40`}>
-                    {s.bandName}
-                  </Link>
-                  <span className="w-12 text-surface-ink/60">{lengthLabel(s.startsAt, s.endsAt)}</span>
-                  <span className="w-28 tabular-nums">
-                    {kind === 'charged' ? (
-                      money(value)
-                    ) : (
-                      <span className="text-surface-ink/60">
-                        <s>{money(value)}</s> {kind === 'refunded' ? 'refunded' : s.bandComped ? 'band comped' : 'comped'}
-                      </span>
-                    )}
-                  </span>
-                  {s.seriesFreq === 'weekly' && <span className="text-data-caption-13 text-surface-ink/60">↻ weekly, 4 for 3</span>}
-                  {s.status === 'pending' ? (
-                    <span className="ml-auto">
-                      <StatusMark tone="attention">request</StatusMark>
-                    </span>
-                  ) : (
-                    <span className="ml-auto">
-                      <PaymentButtons id={s.id} status={s.paymentStatus} method={s.paymentMethod} provider={s.paymentProvider} />
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <div className="overflow-x-auto border border-surface-ink">
+            <table className="text-body-3 w-full min-w-[46rem] border-collapse">
+              <thead>
+                <tr className="border-b border-surface-ink">
+                  <th className={`${head} text-left`}>Band</th>
+                  <th className={`${head} text-left`}>Pays</th>
+                  {CELLS.map((c) => (
+                    <th key={c} className={head}>
+                      {CELL_LABELS[c]}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bands.map((b) => {
+                  const notes = sessions.find((s) => s.bandId === b.bandId)?.rateNotes ?? '';
+                  return (
+                    <tr key={b.bandId} className="border-b border-surface-ink/20">
+                      <td className="px-3 py-2 text-left">
+                        <Link href={`/admin/rehearsal/bands/${b.bandId}`} className={`${ADMIN_TYPE.link} font-bold`}>
+                          {b.bandName}
+                        </Link>
+                      </td>
+                      <td className="max-w-48 px-3 py-2 text-left">
+                        {b.bandComped ? <StatusMark tone="neutral">comped band</StatusMark> : <span className="text-surface-ink/70">Rate card</span>}
+                        {notes && (
+                          <span className="text-data-caption-13 block truncate text-surface-ink/60" title={notes}>
+                            {notes}
+                          </span>
+                        )}
+                      </td>
+                      {CELLS.map((c) => (
+                        <TCell key={c} t={b} cell={c} month="all" band={b.bandId} strong={c === 'expected'} />
+                      ))}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
+
+      {panelMonth && panelCell && (
+        <div>
+          <Link href="?" scroll={false} aria-label="Close" className="bg-surface-ink/60 fixed inset-0 z-40" />
+          <aside
+            role="dialog"
+            aria-label={`${CELL_LABELS[panelCell]} details`}
+            className="fixed inset-y-0 right-0 z-50 w-full max-w-lg space-y-5 overflow-y-auto border-l-2 border-surface-ink bg-surface-paper p-5 text-body-3"
+          >
+            <div className="flex items-baseline justify-between gap-4">
+              <div>
+                <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>
+                  {[panelBandName, panelMonth === 'all' ? rangeLabel : monthName(panelMonth)].filter(Boolean).join(' · ')}
+                </p>
+                <h3 className={ADMIN_TYPE.heading}>
+                  {CELL_LABELS[panelCell]}:{' '}
+                  {countCell
+                    ? `${panelSessions.length} session${panelSessions.length === 1 ? '' : 's'}`
+                    : money(panelTotal)}
+                </h3>
+              </div>
+              <Link href="?" scroll={false} className={ADMIN_TYPE.link}>
+                Close
+              </Link>
+            </div>
+
+            <nav aria-label="Switch column" className="text-data-caption-13 flex flex-wrap gap-x-3 gap-y-1">
+              {CELLS.map((c) =>
+                c === panelCell ? (
+                  <span key={c} className="font-bold">
+                    {CELL_LABELS[c]}
+                  </span>
+                ) : (
+                  <Link key={c} href={href(panelMonth, c, panelBand)} scroll={false} className={ADMIN_TYPE.link}>
+                    {CELL_LABELS[c]}
+                  </Link>
+                ),
+              )}
+            </nav>
+
+            {panelSessions.length === 0 ? (
+              <p className="text-surface-ink/60">Nothing here.</p>
+            ) : (
+              [...groups.values()].map((list) => {
+                const first = list[0];
+                const subtotal = list.reduce((t, s) => t + sessionCents(s, settings), 0);
+                return (
+                  <section key={first.bandId} className="space-y-2 border-t border-surface-ink pt-3">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <Link href={`/admin/rehearsal/bands/${first.bandId}`} className={`${ADMIN_TYPE.link} font-bold`}>
+                        {first.bandName}
+                      </Link>
+                      <span className="tabular-nums">
+                        {list.length} session{list.length === 1 ? '' : 's'}
+                        {subtotal ? ` · ${money(subtotal)}` : ''}
+                      </span>
+                    </div>
+                    {(first.bandComped || first.rateNotes) && (
+                      <p className="text-data-caption-13 text-surface-ink/70">
+                        {first.bandComped && <StatusMark tone="neutral">comped band</StatusMark>} {first.rateNotes}
+                      </p>
+                    )}
+                    <ul className="space-y-2">
+                      {list.map((s) => {
+                        const kind = sessionKind(s);
+                        return (
+                          <li key={s.id} className="space-y-1">
+                            <div className="flex flex-wrap items-baseline gap-x-3">
+                              <span className="font-bold">{sessionLabel(s.startsAt, s.endsAt)}</span>
+                              <span className="text-surface-ink/60">{lengthLabel(s.startsAt, s.endsAt)}</span>
+                              <span className="ml-auto tabular-nums">
+                                {kind === 'charged' ? (
+                                  money(rateCardCents(s, settings))
+                                ) : (
+                                  <span className="text-surface-ink/60">
+                                    <s>{money(rateCardCents(s, settings))}</s>{' '}
+                                    {kind === 'refunded' ? 'refunded' : s.bandComped ? 'band comped' : 'comped'}
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                            {s.seriesFreq === 'weekly' && (
+                              <p className="text-data-caption-13 text-surface-ink/60">↻ weekly, 4 for 3</p>
+                            )}
+                            {s.status === 'pending' ? (
+                              <StatusMark tone="attention">request, not confirmed</StatusMark>
+                            ) : (
+                              <PaymentButtons id={s.id} status={s.paymentStatus} method={s.paymentMethod} provider={s.paymentProvider} />
+                            )}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </section>
+                );
+              })
+            )}
+          </aside>
+        </div>
+      )}
     </main>
   );
 }
