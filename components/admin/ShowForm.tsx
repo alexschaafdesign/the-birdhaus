@@ -302,9 +302,12 @@ type FormPart = 'overview' | 'lineup' | 'tickets' | 'archive';
 // The PATCH fields each section owns.
 const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
   overview: [
-    'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'announced', 'status',
+    'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'status',
     'advanceSent', 'bands', 'targetBandCount', 'description',
   ],
+  // Not 'announced': an existing show is announced from the workspace header
+  // (AnnounceButton), which saves at once. Sending it here would let a form
+  // loaded before announcing quietly unannounce the show on Save.
   // On the RSVPs tab.
   tickets: ['ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm'],
   // The Archive tab: the night's videos and photos.
@@ -1382,8 +1385,9 @@ export default function ShowForm({
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <span />
 
-        {/* Announced = listed on the public site. It's a form field like the
-            rest: flipping it here takes effect on Save. */}
+        {/* Announced = listed on the public site. Here only when creating a
+            show (a field that saves with it); an existing show's Announce is
+            the button in the workspace header. */}
         <div className="flex flex-wrap items-center gap-3">
           {section === 'overview' && (
             // Advancing happens by email outside the app; tick this once it's
@@ -1401,17 +1405,21 @@ export default function ShowForm({
               )}
             </label>
           )}
-          <StatusMark tone={form.announced ? 'ok' : 'neutral'}>
-            {form.announced ? 'Announced · public' : 'Draft · hidden'}
-          </StatusMark>
-          <button
-            type="button"
-            onClick={() => set('announced', !form.announced)}
-            aria-pressed={form.announced}
-            className={buttonClassName(form.announced ? 'ghost' : 'secondary', 's')}
-          >
-            {form.announced ? 'Unannounce' : 'Announce'}
-          </button>
+          {mode !== 'edit' && (
+            <>
+              <StatusMark tone={form.announced ? 'ok' : 'neutral'}>
+                {form.announced ? 'Announced · public' : 'Draft · hidden'}
+              </StatusMark>
+              <button
+                type="button"
+                onClick={() => set('announced', !form.announced)}
+                aria-pressed={form.announced}
+                className={buttonClassName(form.announced ? 'ghost' : 'secondary', 's')}
+              >
+                {form.announced ? 'Unannounce' : 'Announce'}
+              </button>
+            </>
+          )}
         </div>
       </div>
       )}
