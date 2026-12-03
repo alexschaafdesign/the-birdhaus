@@ -103,8 +103,15 @@ export function to12h(time: string | undefined): string | null {
   return `${h12}${min === '00' ? '' : `:${min}`}${ampm}`;
 }
 
-// The lineup band names as a plain string[] regardless of which shape the show
-// carries (older string[] rows vs the joined {name} objects).
+// A lineup entry's name as billed on that show: its billed-as name (e.g. a
+// solo set, "Alex Schaaf (Yellow Ostrich)") or else the band's own name.
+export function billedName(band: Show['bands'][number]): string {
+  if (typeof band === 'string') return band;
+  return band.billedAs?.trim() || band.name;
+}
+
+// The lineup names, as billed, as a plain string[] regardless of which shape
+// the show carries (older string[] rows vs the joined {name} objects).
 export function bandNames(show: Show): string[] {
-  return show.bands.map((b) => (typeof b === 'string' ? b : b.name));
+  return show.bands.map(billedName);
 }

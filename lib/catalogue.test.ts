@@ -28,3 +28,14 @@ test('to24h still gives the sortable form', () => {
   assert.equal(to24h('9:30pm'), '21:30');
   assert.equal(to24h('7pm'), '19:00');
 });
+
+test('billedName prefers the show billing, else the band name', async () => {
+  const { billedName } = await import('./catalogue.ts');
+  assert.equal(billedName('Plain'), 'Plain');
+  assert.equal(billedName({ name: 'Yellow Ostrich' }), 'Yellow Ostrich');
+  assert.equal(billedName({ name: 'Yellow Ostrich', billedAs: '  ' }), 'Yellow Ostrich');
+  assert.equal(
+    billedName({ name: 'Yellow Ostrich', billedAs: 'Alex Schaaf (Yellow Ostrich)' }),
+    'Alex Schaaf (Yellow Ostrich)'
+  );
+});

@@ -11,6 +11,8 @@ const inputClass = FORM.field;
 export interface LineupBand {
   bandId: number | null;
   name: string;
+  // This show's billing, when it isn't the band's name ('' = its name).
+  billedAs: string;
   photo: string;
   email: string;
   payout: string;
@@ -31,6 +33,7 @@ export default function LineupEditor({
   onAddNew,
   onEditProfile,
   onContactChange,
+  onBilledAsChange,
   onRemove,
   onMove,
 }: {
@@ -45,6 +48,7 @@ export default function LineupEditor({
   onAddNew: (index: number, name: string) => void;
   onEditProfile: (index: number) => void;
   onContactChange: (index: number, field: 'email' | 'payout', value: string) => void;
+  onBilledAsChange: (index: number, value: string) => void;
   onRemove: (index: number) => void;
   onMove: (from: number, to: number) => void;
 }) {
@@ -142,7 +146,12 @@ export default function LineupEditor({
                     <span aria-hidden className="h-8 w-8 shrink-0 bg-surface-paper-shade" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-body-3 font-bold">{band.name}</div>
+                    <div className="truncate text-body-3 font-bold">{band.billedAs.trim() || band.name}</div>
+                    {band.billedAs.trim() && (
+                      <div className="truncate text-data-caption-13 text-surface-ink/60">
+                        Band profile: {band.name}
+                      </div>
+                    )}
                   </div>
                 </>
               ) : (
@@ -208,6 +217,19 @@ export default function LineupEditor({
                     Missing: {missing.join(', ')}
                   </p>
                 )}
+                <label className="block">
+                  <span className="text-data-caption-13 text-surface-ink/70">Billed as (this show only)</span>
+                  <input
+                    placeholder={band.name}
+                    value={band.billedAs}
+                    onChange={(e) => onBilledAsChange(index, e.target.value)}
+                    className={`${inputClass} mt-1 w-full`}
+                    aria-label={`${band.name} billed as on this show`}
+                  />
+                  <span className="mt-1 block text-data-caption-13 text-surface-ink/60">
+                    For a solo or one-off set, e.g. &ldquo;Jane Doe ({band.name})&rdquo;. Stays linked to {band.name}.
+                  </span>
+                </label>
                 {showContacts && (
                   <div className="grid gap-2 sm:grid-cols-2">
                     <input

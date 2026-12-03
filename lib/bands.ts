@@ -485,6 +485,8 @@ export interface ShowBandPair {
   // The set's note. undefined = the caller didn't send one, so the stored note
   // is left alone; null clears it.
   notes?: string | null;
+  // How the band is billed on this show. undefined = left alone; null = its name.
+  billedAs?: string | null;
 }
 
 // Derives the show_bands rows (bandId + array-position sort order) from a
@@ -492,21 +494,28 @@ export interface ShowBandPair {
 export function toShowBandPairs(resolved: Show['bands']): ShowBandPair[] {
   return resolved.map((band, index) => {
     const notes = typeof band === 'string' ? undefined : band.notes;
+    const billedAs = typeof band === 'string' ? undefined : band.billedAs;
+    const name = typeof band === 'string' ? band : band.name;
     return {
       bandId: (band as { bandId?: number }).bandId as number,
       sortOrder: index,
       ...(typeof notes === 'string' ? { notes: notes.trim() || null } : {}),
+      // Billed as its own name = not billed differently.
+      ...(typeof billedAs === 'string'
+        ? { billedAs: billedAs.trim() && billedAs.trim() !== name.trim() ? billedAs.trim() : null }
+        : {}),
     };
   });
 }
 
-// The bands JSONB copy (the TEMPORARY dual-write) without set notes, which
-// live only on show_bands.
+// The bands JSONB copy (the TEMPORARY dual-write) without set notes or
+// billed-as names, which live only on show_bands.
 export function stripSetNotes(bands: Show['bands']): Show['bands'] {
   return bands.map((band) => {
     if (typeof band === 'string') return band;
-    const { notes: _notes, ...rest } = band;
+    const { notes: _notes, billedAs: _billedAs, ...rest } = band;
     void _notes;
+    void _billedAs;
     return rest;
   }) as Show['bands'];
 }
@@ -532,8 +541,12 @@ export async function setShowBands(showId: number, bands: ShowBandPair[], tx: Tx
   // Notes only for entries that carried the key, so a caller that saves the
   // lineup without notes never wipes them.
   for (const b of bands) {
-    if (b.notes === undefined) continue;
-    await tx`update show_bands set notes = ${b.notes} where show_id = ${showId} and band_id = ${b.bandId}`;
+    if (b.notes !== undefined) {
+      await tx`update show_bands set notes = ${b.notes} where show_id = ${showId} and band_id = ${b.bandId}`;
+    }
+    if (b.billedAs !== undefined) {
+      await tx`update show_bands set billed_as = ${b.billedAs} where show_id = ${showId} and band_id = ${b.bandId}`;
+    }
   }
 }
 

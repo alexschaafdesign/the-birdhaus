@@ -86,6 +86,8 @@ function setsFor(
     const band = typeof entry === 'string' ? { name: entry } : entry;
     const bandId = 'bandId' in band && band.bandId != null ? Number(band.bandId) : null;
     const bandSlug = bandId != null ? bandSlugs.get(bandId) : undefined;
+    // As billed that night (a solo set, say), still linked to the band's page.
+    const billed = ('billedAs' in band && band.billedAs?.trim()) || band.name;
 
     // Anchors must be unique within the night even if a band name repeats.
     let slug = bandSlug ?? (slugify(band.name) || `set-${i + 1}`);
@@ -93,7 +95,7 @@ function setsFor(
     used.add(slug);
 
     if (bandId == null) {
-      return { id: setCatalogueId(nightId, i + 1), order: i + 1, band: band.name, slug, media: {} };
+      return { id: setCatalogueId(nightId, i + 1), order: i + 1, band: billed, slug, media: {} };
     }
 
     // A set's first tagged video is its player and the rest list under it;
@@ -106,7 +108,7 @@ function setsFor(
     return {
       id: setCatalogueId(nightId, i + 1),
       order: i + 1,
-      band: band.name,
+      band: billed,
       bandSlug,
       slug,
       start: ('setStart' in band && to12h(band.setStart)) || undefined,

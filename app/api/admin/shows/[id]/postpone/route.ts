@@ -69,8 +69,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       returning id, catalogue_id, needs_sound_engineer
     `;
     await tx`
-      insert into show_bands (show_id, band_id, sort_order, set_start, set_end)
-      select ${row.id}, band_id, sort_order, set_start, set_end
+      insert into show_bands (show_id, band_id, sort_order, set_start, set_end, billed_as)
+      select ${row.id}, band_id, sort_order, set_start, set_end, billed_as
       from show_bands where show_id = ${showId}
     `;
     await tx`

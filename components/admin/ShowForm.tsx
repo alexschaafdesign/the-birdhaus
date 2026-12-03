@@ -96,6 +96,9 @@ interface Band {
   photo: string;
   // The set's free-text note (show_bands.notes); '' = none.
   notes: string;
+  // How it's billed on this show only (show_bands.billed_as), e.g. a solo set
+  // "Alex Schaaf (Yellow Ostrich)"; '' = the band's name.
+  billedAs: string;
   // Contact + payout from the band's profile (Crew tab only). Saved
   // to the profile after the lineup saves; saved* is the loaded baseline so
   // only an actual change is sent.
@@ -149,6 +152,7 @@ export interface ShowFormInitialValues {
         photo?: string;
         bandId?: number;
         notes?: string;
+        billedAs?: string;
         email?: string | null;
         payout?: string | null;
       }>
@@ -256,7 +260,12 @@ function formatDollars(cents: number): string {
 const EMPTY_CONTACT = { email: '', payout: '', savedEmail: '', savedPayout: '' };
 
 function emptyBand(): Band {
-  return { ...EMPTY_CONTACT, bandId: null, name: '', instagram: '', bio: '', photo: '', notes: '' };
+  return { ...EMPTY_CONTACT, bandId: null, name: '', instagram: '', bio: '', photo: '', notes: '', billedAs: '' };
+}
+
+// The lineup name as billed on this show.
+function billedName(band: Pick<Band, 'name' | 'billedAs'>): string {
+  return band.billedAs.trim() || band.name;
 }
 
 // The lineup always shows at least bill-size rows: unfilled ones are empty
@@ -310,7 +319,7 @@ const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
 function initFormState(initial: ShowFormInitialValues | undefined, isPast: boolean): FormState {
   const bands = (initial?.bands ?? []).map((b) =>
     typeof b === 'string'
-      ? { ...EMPTY_CONTACT, bandId: null, name: b, instagram: '', bio: '', photo: '', notes: '' }
+      ? { ...EMPTY_CONTACT, bandId: null, name: b, instagram: '', bio: '', photo: '', notes: '', billedAs: '' }
       : {
           bandId: b.bandId ?? null,
           name: b.name,
@@ -318,6 +327,7 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
           bio: b.bio ?? '',
           photo: b.photo ?? '',
           notes: b.notes ?? '',
+          billedAs: b.billedAs ?? '',
           email: b.email ?? '',
           payout: b.payout ?? '',
           savedEmail: b.email ?? '',
@@ -353,7 +363,7 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
     slugTouched: Boolean(initial?.slug),
     title: savedTitle,
     // A saved title that isn't the lineup's default was written by hand: keep it.
-    titleTouched: Boolean(savedTitle) && savedTitle !== lineupTitle(bands.map((b) => b.name)),
+    titleTouched: Boolean(savedTitle) && savedTitle !== lineupTitle(bands.map(billedName)),
     date: initial?.date ?? '',
     doorsTime: initial?.scheduleTimes?.doorsTime ?? initial?.doorsTime ?? '',
     showTime: initial?.scheduleTimes?.showTime ?? initial?.showTime ?? '',
@@ -503,7 +513,7 @@ export default function ShowForm({
   }, [section]);
 
   // Keep the title following the lineup until the operator writes their own.
-  const autoTitle = lineupTitle(form.bands.map((b) => b.name));
+  const autoTitle = lineupTitle(form.bands.map(billedName));
   useEffect(() => {
     if (form.titleTouched) return;
     setForm((prev) => (prev.title === autoTitle ? prev : { ...prev, title: autoTitle }));
@@ -569,7 +579,7 @@ export default function ShowForm({
 
   function updateBand(
     index: number,
-    field: 'name' | 'instagram' | 'bio' | 'photo' | 'notes' | 'email' | 'payout',
+    field: 'name' | 'instagram' | 'bio' | 'photo' | 'notes' | 'billedAs' | 'email' | 'payout',
     value: string
   ) {
     setForm((prev) => {
@@ -597,6 +607,8 @@ export default function ShowForm({
         photo: match.photo ?? '',
         // A set note is about this night's set, not the band — keep it.
         notes: bands[index]?.notes ?? '',
+        // A billing ("X (Band)") is about the band it was written for.
+        billedAs: '',
         // The picked band's saved contact loads after the lineup saves; a
         // contact typed before then is saved to its profile.
         ...EMPTY_CONTACT,
@@ -821,6 +833,8 @@ export default function ShowForm({
     const bandsPayload = nonEmptyBands.map(({ b }) => ({
       name: b.name.trim(),
       ...(b.bandId ? { bandId: b.bandId } : {}),
+      // Always sent, so clearing it persists ('' = billed as its name).
+      billedAs: b.billedAs.trim(),
     }));
 
     const fullPayload: Record<string, unknown> = {
@@ -1444,6 +1458,7 @@ export default function ShowForm({
             setAddBandModal({ index, name: band.name, editBandId: band.bandId ?? undefined });
           }}
           onContactChange={(index, field, value) => updateBand(index, field, value)}
+          onBilledAsChange={(index, value) => updateBand(index, 'billedAs', value)}
           onRemove={removeBand}
           onMove={moveBand}
         />

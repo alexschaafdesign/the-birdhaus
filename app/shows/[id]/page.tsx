@@ -8,7 +8,7 @@ import {
   getTicketAvailability,
   type Show,
 } from '@/lib/shows';
-import { bandNames, freshCutsTag, isFreshCuts, to24h } from '@/lib/catalogue';
+import { bandNames, billedName, freshCutsTag, isFreshCuts, to24h } from '@/lib/catalogue';
 import { getAllBands } from '@/lib/bands';
 import { getPhotosFromFolder } from '@/lib/cloudinary';
 import {
@@ -192,7 +192,7 @@ async function ShowNight({
     if (typeof entry === 'string') return { name: entry };
     const central = entry.bandId != null ? bandsById.get(Number(entry.bandId)) : undefined;
     return {
-      name: entry.name,
+      name: billedName(entry),
       slug: central?.slug,
       setStart: entry.setStart,
       bio: entry.bio || central?.bio || undefined,

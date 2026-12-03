@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { billedName } from "@/lib/catalogue";
 import { getAllShows, getTodayCentral } from "@/lib/shows";
 
 // The message is dropped into a TwiML <Say> element, so any XML metacharacters
@@ -30,7 +31,7 @@ async function buildMessage(): Promise<string> {
 
   if (tonightShow) {
     const bands =
-      tonightShow.bands.map((b) => (typeof b === "string" ? b : b.name)).join(", ") ||
+      tonightShow.bands.map(billedName).join(", ") ||
       tonightShow.title;
     message += `There IS a show tonight. `;
     if (tonightShow.doorsTime) message += `Doors are at ${tonightShow.doorsTime}. `;
@@ -48,7 +49,7 @@ async function buildMessage(): Promise<string> {
       day: "numeric",
     });
     const bands =
-      upcoming.bands.map((b) => (typeof b === "string" ? b : b.name)).join(", ") ||
+      upcoming.bands.map(billedName).join(", ") ||
       upcoming.title;
     message += `The next show is ${formatted}, featuring ${bands}. `;
   }

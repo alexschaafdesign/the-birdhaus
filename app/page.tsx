@@ -6,6 +6,7 @@ import { isAdminSession } from '@/lib/admin-session';
 import type { Show } from '@/lib/shows';
 import {
   bandNames,
+  billedName,
   broadcastDate,
   isFreshCuts,
   shortDate,
@@ -50,7 +51,7 @@ function actsFor(show: Show): NextShowAct[] {
     return bandNames(show).map((name) => ({ name }));
   }
   const bands = show.bands.map((b) =>
-    typeof b === 'string' ? { name: b, setStart: undefined } : b
+    typeof b === 'string' ? { name: b, setStart: undefined } : { name: billedName(b), setStart: b.setStart }
   );
   if (!bands.some((b) => b.setStart)) return bands.map((b) => ({ name: b.name }));
   // Sorted on the 24-hour time; shown as "9:30PM".

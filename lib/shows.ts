@@ -35,8 +35,10 @@ export interface Show {
   showTime?: string;
   flyer?: string;
   // notes: the set's free-text note (show_bands.notes), sent by the admin form;
-  // never stored in the bands JSONB.
-  bands: Array<{ name: string; instagram?: string; bio?: string; photo?: string; bandId?: number; setStart?: string; setEnd?: string; notes?: string }> | string[];
+  // never stored in the bands JSONB. billedAs: how the band is billed on this
+  // show only (show_bands.billed_as), e.g. a solo set; absent = its name.
+  // Display it with billedName().
+  bands: Array<{ name: string; instagram?: string; bio?: string; photo?: string; bandId?: number; setStart?: string; setEnd?: string; notes?: string; billedAs?: string }> | string[];
   description?: string;
   photographer?: string | { name: string; instagram?: string };
   rsvpUrl?: string;
@@ -227,7 +229,7 @@ export function bandsJoinFragment() {
     coalesce((
       select json_strip_nulls(json_agg(json_build_object(
         'bandId', b.id, 'name', b.name, 'instagram', b.instagram, 'bio', b.bio, 'photo', b.photo,
-        'setStart', sb.set_start, 'setEnd', sb.set_end
+        'setStart', sb.set_start, 'setEnd', sb.set_end, 'billedAs', sb.billed_as
       ) order by sb.sort_order))
       from show_bands sb
       join bands b on b.id = sb.band_id
@@ -429,6 +431,7 @@ export function isValidBandsInput(input: unknown): input is Show['bands'] {
         (b.bio === undefined || typeof b.bio === 'string') &&
         (b.photo === undefined || typeof b.photo === 'string') &&
         (b.notes === undefined || typeof b.notes === 'string') &&
+        (b.billedAs === undefined || typeof b.billedAs === 'string') &&
         (b.bandId === undefined || (typeof b.bandId === 'number' && Number.isInteger(b.bandId)))
       );
     })
