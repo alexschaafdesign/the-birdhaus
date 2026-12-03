@@ -5,25 +5,32 @@ import { bookingsByIds, type AdminBooking } from './decisions';
 
 // Blocks: Alex's own "I'm not available" time, added and removed on the
 // master admin Calendar (/admin/calendar) and nowhere else. The table keeps its
-// original name, rehearsal_blackouts. A block closes that time for rehearsals
-// and, when it covers a whole day, marks the day Blocked for shows too
-// (Booking, the open-dates preview, the booking .ics feed). Booking's old
-// per-day Not available was folded in by migration 122.
+// original name, rehearsal_blackouts. A block that covers a whole day marks the
+// day Blocked for shows (Booking, the open-dates preview, the booking .ics
+// feed, the show form's warning). Booking's old per-day Not available was
+// folded in by migration 122.
 //
-// Adding one over a confirmed rehearsal flags that booking as a conflict,
-// never cancels it; Alex sees the warning right there, so it's also marked as
-// already told.
+// appliesTo (migration 131): 'all' also closes the time for rehearsals;
+// 'shows' doesn't (Alex out of town, bands still rehearse). Rehearsal
+// availability reads only 'all' blocks.
+//
+// Adding an 'all' block over a confirmed rehearsal flags that booking as a
+// conflict, never cancels it; Alex sees the warning right there, so it's also
+// marked as already told.
+
+export type BlockAppliesTo = 'all' | 'shows';
 
 export interface Blackout {
   id: number;
   start: Date;
   end: Date;
   note: string;
+  appliesTo: BlockAppliesTo;
 }
 
 export async function listBlackouts(from: Date, to: Date): Promise<Blackout[]> {
   return sql<Blackout[]>`
-    select id::int as id, starts_at as start, ends_at as "end", note
+    select id::int as id, starts_at as start, ends_at as "end", note, applies_to as "appliesTo"
     from rehearsal_blackouts
     where ends_at > ${from} and starts_at < ${to}
     order by starts_at
@@ -35,13 +42,16 @@ type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-// { fromDate, toDate, allDay, fromTime, toTime, note } -> instants (Chicago).
-export function parseBlackout(body: unknown): Result<{ start: Date; end: Date; note: string }> {
+// { fromDate, toDate, allDay, fromTime, toTime, note, appliesTo } -> instants (Chicago).
+export function parseBlackout(
+  body: unknown,
+): Result<{ start: Date; end: Date; note: string; appliesTo: BlockAppliesTo }> {
   const b = (body ?? {}) as Record<string, unknown>;
   const fromDate = String(b.fromDate ?? '');
   const toDate = String(b.toDate || fromDate);
   if (!DATE.test(fromDate) || !DATE.test(toDate)) return { ok: false, error: 'Pick the dates.' };
   const note = typeof b.note === 'string' ? b.note.trim().slice(0, 500) : '';
+  const appliesTo: BlockAppliesTo = b.appliesTo === 'shows' ? 'shows' : 'all';
   let start: Date;
   let end: Date;
   if (b.allDay !== false) {
@@ -58,13 +68,23 @@ export function parseBlackout(body: unknown): Result<{ start: Date; end: Date; n
   }
   if (end <= start) return { ok: false, error: 'The end has to be after the start.' };
   if (end.getTime() - start.getTime() > 366 * 86_400_000) return { ok: false, error: 'That’s longer than a year.' };
-  return { ok: true, value: { start, end, note } };
+  return { ok: true, value: { start, end, note, appliesTo } };
 }
 
 // Creates the blackout; returns confirmed bookings it now overlaps (flagged).
-export async function createBlackout(v: { start: Date; end: Date; note: string }): Promise<AdminBooking[]> {
+// A shows-only block leaves rehearsals alone, so it flags nothing.
+export async function createBlackout(v: {
+  start: Date;
+  end: Date;
+  note: string;
+  appliesTo: BlockAppliesTo;
+}): Promise<AdminBooking[]> {
   const ids = await sql.begin(async (tx) => {
-    await tx`insert into rehearsal_blackouts (starts_at, ends_at, note) values (${v.start}, ${v.end}, ${v.note})`;
+    await tx`
+      insert into rehearsal_blackouts (starts_at, ends_at, note, applies_to)
+      values (${v.start}, ${v.end}, ${v.note}, ${v.appliesTo})
+    `;
+    if (v.appliesTo === 'shows') return [];
     const rows = await tx<{ id: number }[]>`
       update rehearsal_bookings
       set conflict = true,

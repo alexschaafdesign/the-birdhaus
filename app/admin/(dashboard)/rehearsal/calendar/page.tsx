@@ -88,7 +88,9 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
     return {
       date: d,
       shows: shows.filter((s) => s.date === d).map((s) => s.title),
+      // Shows-only blocks leave rehearsals open, so they don't show here.
       blackouts: blackouts
+        .filter((b) => b.appliesTo === 'all')
         .map((b) => ({ b, c: clip(b, from, to) }))
         .filter((x) => x.c)
         .map(({ b, c }) => ({

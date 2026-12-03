@@ -7,8 +7,9 @@ import { FORM } from '@/components/night/form';
 
 // The master Calendar's day drawer: this day's blocks (remove) and "Block
 // time" (all day — optionally through a later date — or from/to, with a
-// private note). The only place blocks are added or removed; they close the
-// time for rehearsals and, all day, for shows. A block over a confirmed
+// private note), for everything or for shows only. The only place blocks are
+// added or removed. All day, either kind closes the date for shows; only an
+// "everything" block closes the time for rehearsals, and one over a confirmed
 // rehearsal flags it, never cancels it.
 
 const input = `${FIELD_INLINE} disabled:opacity-40`;
@@ -32,6 +33,7 @@ export interface DayBlock {
   label: string; // "all day" / "4–10pm"
   note: string;
   multiDay: boolean;
+  showsOnly: boolean;
 }
 
 export default function BlockEditor({ date, blocks }: { date: string; blocks: DayBlock[] }) {
@@ -41,6 +43,7 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
   const [from, setFrom] = useState('16:00');
   const [to, setTo] = useState('22:00');
   const [note, setNote] = useState('');
+  const [showsOnly, setShowsOnly] = useState(false);
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -49,24 +52,27 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
     setSaving(true);
     setMsg(null);
     try {
+      const appliesTo = showsOnly ? 'shows' : 'all';
       const res = await fetch('/api/admin/rehearsal/blackouts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // "to midnight" = the next day's 00:00.
-        body: JSON.stringify(
-          allDay
-            ? { fromDate: date, toDate: through < date ? date : through, allDay: true, note }
+        body: JSON.stringify({
+          ...(allDay
+            ? { fromDate: date, toDate: through < date ? date : through, allDay: true }
             : to === '00:00'
-              ? { fromDate: date, toDate: nextDay(date), allDay: false, fromTime: from, toTime: '00:00', note }
-              : { fromDate: date, toDate: date, allDay: false, fromTime: from, toTime: to, note },
-        ),
+              ? { fromDate: date, toDate: nextDay(date), allDay: false, fromTime: from, toTime: '00:00' }
+              : { fromDate: date, toDate: date, allDay: false, fromTime: from, toTime: to }),
+          note,
+          appliesTo,
+        }),
       });
       const d = await res.json().catch(() => null);
       if (!res.ok) return setMsg({ ok: false, text: d?.error ?? "Didn't save." });
       setMsg(
         d.conflicts?.length
           ? { ok: false, text: `Blocked. It overlaps confirmed rehearsal(s) — flagged, not cancelled: ${d.conflicts.join('; ')}` }
-          : { ok: true, text: 'Blocked.' },
+          : { ok: true, text: showsOnly ? 'Blocked for shows. Rehearsals stay open.' : 'Blocked.' },
       );
       setNote('');
       router.refresh();
@@ -90,6 +96,7 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
             <li key={b.id} className="flex items-baseline justify-between gap-3">
               <span>
                 ■ {b.label}
+                {b.showsOnly && <span className="font-bold"> · shows only</span>}
                 {b.multiDay && <span className="text-surface-ink/60"> (several days)</span>}
                 {b.note && <span className="text-surface-ink/60"> · {b.note}</span>}
               </span>
@@ -135,6 +142,17 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
             </select>
           </div>
         )}
+        <fieldset className="space-y-1">
+          <legend className="sr-only">What it blocks</legend>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="radio" name="applies" className="accent-surface-ink size-4" checked={!showsOnly} onChange={() => setShowsOnly(false)} />
+            Everything (shows and rehearsals)
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="radio" name="applies" className="accent-surface-ink size-4" checked={showsOnly} onChange={() => setShowsOnly(true)} />
+            Shows only (rehearsals stay open)
+          </label>
+        </fieldset>
         <input
           placeholder="Private note (optional), e.g. Out of town"
           maxLength={500}

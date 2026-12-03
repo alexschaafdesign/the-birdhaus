@@ -524,6 +524,28 @@ export default function ShowForm({
     setForm((prev) => ({ ...prev, slug: slugify(`${prev.date}-${prev.title}`) }));
   }, [form.date, form.title, form.slugTouched]);
 
+  // A date blocked on the master Calendar (all day, everything or shows only)
+  // gets a warning, and saving onto it asks first. Only when the date is new
+  // to this show: an existing show already on a blocked day isn't nagged.
+  const [blockedNotes, setBlockedNotes] = useState<string[] | null>(null);
+  useEffect(() => {
+    setBlockedNotes(null);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date) || form.date === initialValues?.date) return;
+    let live = true;
+    fetch(`/api/admin/rehearsal/blackouts?date=${form.date}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (live && d?.blocked) setBlockedNotes(d.notes ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [form.date, initialValues?.date]);
+  const blockedText = blockedNotes
+    ? `This date is blocked on the calendar${blockedNotes.length ? `: ${blockedNotes.join(' · ')}` : ''}.`
+    : null;
+
   // A show is "past" once its night is over (5am Central the morning after).
   // Post-show edits hide the pre-show "bands available this date" helper.
   const isPastShow = /^\d{4}-\d{2}-\d{2}$/.test(form.date) && form.date < nightDate;
@@ -814,6 +836,7 @@ export default function ShowForm({
       setError('Date is required');
       return;
     }
+    if (ownsBasics && blockedText && !confirm(`${blockedText} Book the show anyway?`)) return;
 
     // Bands with an empty name get dropped from the submitted array, which
     // shifts positions — so a video's bandIndexes (recorded against form.bands'
@@ -1501,6 +1524,14 @@ export default function ShowForm({
             disabled={dateFrozen || form.status === 'postponed'}
             className={`${inputClass} w-full min-w-0 appearance-none disabled:opacity-60`}
           />
+          {blockedText && (
+            <p role="alert" className="mt-1.5 text-data-caption-13 font-bold text-accent-red">
+              {blockedText}{' '}
+              <Link href={`/admin/calendar?month=${form.date.slice(0, 7)}&day=${form.date}`} className="underline">
+                See calendar
+              </Link>
+            </p>
+          )}
           {mode === 'edit' && initialValues?.catalogueId && (
             <p className="mt-1.5 text-data-caption-13 text-surface-ink/60">
               Page:{' '}

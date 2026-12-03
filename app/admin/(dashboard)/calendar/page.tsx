@@ -126,6 +126,7 @@ export default async function MasterCalendarPage({
       .map(({ b, c }) => ({
         id: b.id,
         note: b.note,
+        showsOnly: b.appliesTo === 'shows',
         allDay: allDay(c!),
         multiDay: b.start < from || b.end > to,
         label: allDay(c!) ? 'all day' : timeRange(c!.start, c!.end),
@@ -254,7 +255,7 @@ export default async function MasterCalendarPage({
                 {on('blocks') &&
                   d.blocks.map((b) => (
                     <p key={b.id} className="truncate text-surface-ink/80" title={b.note}>
-                      ■ {b.label}{b.note ? ` · ${b.note}` : ''}
+                      ■ {b.label}{b.showsOnly ? ' · shows only' : ''}{b.note ? ` · ${b.note}` : ''}
                     </p>
                   ))}
                 {on('rehearsal') &&
@@ -372,12 +373,12 @@ export default async function MasterCalendarPage({
             <section className="space-y-1">
               <span className={FORM.label}>Blocks</span>
               <p className="text-data-caption-13 text-surface-ink/60">
-                Your own not-available time. All day closes the date for shows; any block closes it for rehearsals.
+                Your own not-available time. All day closes the date for shows. Only an Everything block closes it for rehearsals.
               </p>
               <BlockEditor
                 key={drawer.date}
                 date={drawer.date}
-                blocks={drawer.blocks.map((b) => ({ id: b.id, label: b.label, note: b.note, multiDay: b.multiDay }))}
+                blocks={drawer.blocks.map((b) => ({ id: b.id, label: b.label, note: b.note, multiDay: b.multiDay, showsOnly: b.showsOnly }))}
               />
             </section>
           </aside>
