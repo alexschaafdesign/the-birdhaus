@@ -237,12 +237,16 @@ async function ShowNight({
 
       <div className="grid items-start gap-8 lg:grid-cols-2">
         {show.flyer && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={show.flyer}
-            alt={`${show.title} flyer`}
-            className={`border-surface-ink h-auto w-full max-w-xl border-2 ${notice ? 'opacity-60 grayscale' : ''}`}
-          />
+          // Padding right and bottom leaves room for the print shadow, so it
+          // isn't clipped or pushed against the RSVP column.
+          <div className="max-w-xl pr-2 pb-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={show.flyer}
+              alt={`${show.title} flyer`}
+              className={`border-surface-ink shadow-print block h-auto w-full border-2 ${notice ? 'opacity-60 grayscale' : ''}`}
+            />
+          </div>
         )}
         {ahead && (
           <div className="flex flex-col gap-6">
