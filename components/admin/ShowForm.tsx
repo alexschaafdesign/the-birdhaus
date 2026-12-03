@@ -11,6 +11,7 @@ import ImageUploadField from './ImageUploadField';
 import { FORM } from '@/components/night/form';
 import { Panel as Section, TodoMark, PageHeader, ADMIN_TYPE, FIELD_INLINE, StatusMark, buttonClassName } from './ui';
 import { downscaleImage } from '@/lib/downscale-image';
+import { SITE_URL } from '@/lib/site';
 
 const inputClass = FORM.field;
 
@@ -189,6 +190,8 @@ export interface ShowFormInitialValues {
   squareItemId?: string | null;
   squareImageId?: string | null;
   squareLinks?: Array<{ tierLabel: string; amountCents: number; url: string | null }>;
+  // Completed advance-ticket sales so far (0 until Square is set up).
+  ticketsSold?: number;
   // The doors / music times read off the show's schedule (see
   // lib/schedule-board timesFromSchedule). Where one is set, the schedule is
   // where that time lives: the field shows it read-only, and a save writes it.
@@ -209,6 +212,9 @@ interface FormState {
   description: string;
   ticketUrl: string;
   externalTicketUrl: string;
+  // How the show sells advance tickets (see initTicketMode). Saving sends
+  // ticketUrl / externalTicketUrl to match it, so only one is ever live.
+  ticketMode: TicketMode;
   // Online ticket cap as a string ('' = no cap) so the input can be cleared.
   ticketLimit: string;
   rsvpForm: boolean;
@@ -231,6 +237,32 @@ interface FormState {
   // Opt-in: puts the show in the sound-coverage queue and emails that crew.
   needsSoundEngineer: boolean;
   status: 'scheduled' | 'cancelled' | 'postponed';
+}
+
+// How a show sells advance tickets. Not stored on its own: it's read off the
+// columns. 'square' = our /tickets page (shows.ticket_url, set by the Square
+// setup route); 'external' = a promoter's link (external_ticket_url); 'none' =
+// RSVP / door only. 'legacy' is an older hand-pasted ticket_url (a Square
+// Dashboard link, say): kept as is until another mode is picked.
+type TicketMode = 'none' | 'square' | 'external' | 'legacy';
+
+const TICKET_MODES: Array<{ value: Exclude<TicketMode, 'legacy'>; label: string; hint: string }> = [
+  { value: 'none', label: 'None', hint: 'RSVP only. Pay at the door.' },
+  { value: 'square', label: 'Birdhaus (Square)', hint: 'Donation tiers on our own tickets page.' },
+  { value: 'external', label: 'Outside promoter', hint: 'Their ticket link.' },
+];
+
+function initTicketMode(initial: ShowFormInitialValues | undefined): TicketMode {
+  const ticketUrl = initial?.ticketUrl?.trim() ?? '';
+  if (initial?.externalTicketUrl?.trim()) return 'external';
+  if (ticketUrl && initial?.squareItemId && ticketUrl.endsWith('/tickets')) return 'square';
+  if (ticketUrl) return 'legacy';
+  // Includes Square set up but turned off: picking Square offers "Turn tickets on".
+  return 'none';
+}
+
+function formatDollars(cents: number): string {
+  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
 }
 
 const EMPTY_CONTACT = { email: '', payout: '', savedEmail: '', savedPayout: '' };
@@ -342,6 +374,7 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
     description: initial?.description ?? '',
     ticketUrl: initial?.ticketUrl ?? '',
     externalTicketUrl: initial?.externalTicketUrl ?? '',
+    ticketMode: initTicketMode(initial),
     ticketLimit:
       initial?.ticketLimit === null || initial?.ticketLimit === undefined
         ? ''
@@ -470,6 +503,7 @@ export default function ShowForm({
   });
   const [squareBusy, setSquareBusy] = useState(false);
   const [squareMsg, setSquareMsg] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   // One fetch per form load, cached for the session — every band typeahead
   // row below filters this same list client-side rather than each fetching
@@ -854,8 +888,10 @@ export default function ShowForm({
       // sent: on create it defaults to null, and on edit an omitted key leaves
       // any existing legacy credit untouched (the public page prefers per-photo
       // credits over it anyway).
-      ticketUrl: form.ticketUrl.trim(),
-      externalTicketUrl: form.externalTicketUrl.trim(),
+      // Only the chosen ticket mode's link is saved; the other is cleared, so
+      // the show page never has two to choose between.
+      ticketUrl: form.ticketMode === 'square' || form.ticketMode === 'legacy' ? form.ticketUrl.trim() : '',
+      externalTicketUrl: form.ticketMode === 'external' ? form.externalTicketUrl.trim() : '',
       // '' clears the cap (null = unlimited); otherwise the parsed integer.
       ticketLimit: form.ticketLimit.trim() === '' ? null : Number(form.ticketLimit.trim()),
       rsvpForm: form.rsvpForm,
@@ -965,6 +1001,16 @@ export default function ShowForm({
     }
   }
 
+  async function copyShareLink(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      setLinkCopied(false);
+    }
+  }
+
   async function handleDelete() {
     if (!initialValues?.id) return;
     if (!confirm('Delete this show? This can\'t be undone.')) return;
@@ -991,15 +1037,15 @@ export default function ShowForm({
         imageId: data.imageId ?? square.imageId,
         links: Array.isArray(data.links) ? data.links : square.links,
       });
-      // The sync points Ticket URL at the donation-tier page; mirror it into the
-      // form so the field updates live and a later Save doesn't overwrite it.
+      // The route has already pointed shows.ticket_url at our tickets page;
+      // mirror it into the form so a later Save keeps it.
       if (typeof data.ticketUrl === 'string') set('ticketUrl', data.ticketUrl);
       const byStatus: Record<string, string> = {
-        disabled: 'Square sync is disabled in this environment (SQUARE_SYNC_ENABLED is off).',
-        created: 'Created Square item and donation links.',
-        flyer_attached: 'Attached the flyer to the existing Square item.',
-        no_flyer: 'Links exist, but this show has no flyer yet — add one and save, then click again to attach a photo.',
-        exists: 'Square links already exist for this show.',
+        disabled: 'Square only runs on the live site, so tickets can’t be set up here.',
+        created: 'Tickets are set up and live on the show page.',
+        flyer_attached: 'Flyer added to the Square listing.',
+        no_flyer: 'Tickets are on. Add a flyer on the Overview tab, then attach it here.',
+        exists: 'Tickets are on.',
       };
       setSquareMsg(byStatus[data.status] ?? null);
     } catch (err) {
@@ -1705,116 +1751,239 @@ export default function ShowForm({
         />
       </Section>
 
-      <Section title="Tickets & visibility" collapsible defaultOpen={Boolean(section) && !isPastShow}>
-        <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className={FORM.label}>Ticket URL</label>
-          <input
-            value={form.ticketUrl}
-            onChange={(e) => set('ticketUrl', e.target.value)}
-            className={`${inputClass} w-full`}
-          />
-        </div>
-        <div>
-          <label className={FORM.label}>External ticket URL</label>
-          <input
-            value={form.externalTicketUrl}
-            onChange={(e) => set('externalTicketUrl', e.target.value)}
-            className={`${inputClass} w-full`}
-          />
-        </div>
-      </div>
+      <Section
+        id="tickets"
+        title="Tickets & RSVP"
+        todo={todos.tickets && form.ticketMode === 'none' ? 'No advance tickets' : null}
+        collapsible
+        defaultOpen={Boolean(section) && !isPastShow}
+      >
+        <fieldset>
+          <legend className={FORM.label}>Advance tickets</legend>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {TICKET_MODES.map((m) => {
+              const selected = form.ticketMode === m.value;
+              return (
+                <label
+                  key={m.value}
+                  className={`flex cursor-pointer items-start gap-2 border p-3 ${
+                    selected ? 'border-surface-ink bg-surface-paper-shade' : 'border-surface-ink/30 hover:border-surface-ink'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="ticket-mode"
+                    value={m.value}
+                    checked={selected}
+                    onChange={() => set('ticketMode', m.value)}
+                    className="mt-1"
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-body-3 font-bold">{m.label}</span>
+                    <span className="text-data-caption-13 text-surface-ink/60">{m.hint}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
 
-      <div className="mt-4">
-        <label className={FORM.label}>
-          Online ticket limit
-        </label>
-        <input
-          type="number"
-          min={0}
-          inputMode="numeric"
-          placeholder="No limit"
-          value={form.ticketLimit}
-          onChange={(e) => set('ticketLimit', e.target.value.replace(/[^0-9]/g, ''))}
-          className={`${FIELD_INLINE} w-40`}
-        />
-        <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
-          Max tickets sellable online (total, across all donation tiers). Leave blank for no cap.
-          Counts completed online sales only — door/cash sales aren&apos;t included. Once reached, the
-          tickets page shows “sold out” and points buyers to the door.
-        </p>
-      </div>
-
-      <div className="mt-4 pt-4 border-t border-surface-ink flex flex-wrap gap-6">
-        <label className="flex items-center gap-2 text-body-3">
-          <input
-            type="checkbox"
-            checked={form.rsvpForm}
-            onChange={(e) => set('rsvpForm', e.target.checked)}
-          />
-          Show RSVP form
-        </label>
-      </div>
-      </Section>
-
-      {mode === 'edit' && (
-        <Section
-          title="Square donation links"
-          collapsible
-          action={
-            !square.itemId ? (
-              <button
-                type="button"
-                onClick={handleSquareSync}
-                disabled={squareBusy}
-                className="text-data-caption-13 border border-surface-ink px-3 py-1.5 cursor-pointer hover:bg-surface-paper-shade disabled:opacity-50"
-              >
-                {squareBusy ? 'Creating…' : 'Create Square links'}
-              </button>
-            ) : !square.imageId ? (
-              <button
-                type="button"
-                onClick={handleSquareSync}
-                disabled={squareBusy}
-                className="text-data-caption-13 border border-surface-ink px-3 py-1.5 cursor-pointer hover:bg-surface-paper-shade disabled:opacity-50"
-              >
-                {squareBusy ? 'Attaching…' : 'Attach flyer'}
-              </button>
-            ) : null
-          }
-        >
-          {!square.itemId ? (
-            <p className="text-body-3 text-surface-ink/60">
-              Creates a Square event item with $10 / $20 / $30 donation links. Do this once the show is
-              ready to sell — drafts don&apos;t need it.
+        {form.ticketMode === 'legacy' && (
+          <div className="mt-4">
+            <label className={FORM.label}>Older ticket link</label>
+            <input
+              value={form.ticketUrl}
+              onChange={(e) => set('ticketUrl', e.target.value)}
+              className={`${inputClass} w-full`}
+            />
+            <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+              This show uses a ticket link pasted in by hand (from before the Square setup button). Picking an
+              option above replaces it when you save.
             </p>
-          ) : (
-            <div className="space-y-2">
-              {square.links.map((link) => (
-                <div key={link.tierLabel} className="flex items-center gap-3 text-body-3">
-                  <span className="text-surface-ink/60 w-40 shrink-0">{link.tierLabel}</span>
-                  {link.url ? (
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="break-all underline underline-offset-4 hover:text-accent-red"
-                    >
-                      {link.url}
-                    </a>
-                  ) : (
-                    <span className="text-surface-ink/60">no link</span>
-                  )}
-                </div>
-              ))}
-              {!square.imageId && (
-                <p className="text-data-caption-13 text-surface-ink/60 pt-1">No flyer photo attached yet.</p>
-              )}
-            </div>
-          )}
-          {squareMsg && <p className="text-data-caption-13 text-surface-ink/60 mt-3">{squareMsg}</p>}
-        </Section>
-      )}
+          </div>
+        )}
+
+        {form.ticketMode === 'external' && (
+          <div className="mt-4">
+            <label className={FORM.label}>Promoter&apos;s ticket link</label>
+            <input
+              value={form.externalTicketUrl}
+              onChange={(e) => set('externalTicketUrl', e.target.value)}
+              placeholder="https://"
+              className={`${inputClass} w-full`}
+            />
+            {form.rsvpForm && (
+              <p className="text-data-caption-13 mt-2 max-w-prose">
+                <TodoMark>RSVP form is on</TodoMark>{' '}
+                <span className="text-surface-ink/60">
+                  The show page shows the RSVP form instead of this link. Turn the RSVP form off below to show the
+                  link.
+                </span>
+              </p>
+            )}
+          </div>
+        )}
+
+        {form.ticketMode === 'square' && (
+          <div className="mt-4 space-y-4">
+            {mode !== 'edit' || !initialValues?.id ? (
+              <p className="text-body-3 text-surface-ink/60">Save the show first, then set up tickets here.</p>
+            ) : !square.itemId ? (
+              <div className="space-y-3">
+                <p className="text-body-3 max-w-prose">
+                  Creates the show in Square with $10 / $20 / $30 donation tiers. Tickets go live on the show page as
+                  soon as it&apos;s done, with no Save needed.
+                </p>
+                <ul className="space-y-1">
+                  <li>
+                    {initialValues.doorsTime?.trim() || initialValues.showTime?.trim() ? (
+                      <StatusMark tone="ok">Doors time</StatusMark>
+                    ) : (
+                      <span className="flex flex-wrap items-center gap-2">
+                        <StatusMark tone="problem">Doors time</StatusMark>
+                        <span className="text-data-caption-13 text-surface-ink/60">
+                          Needed. Add it on the Overview tab and save.
+                        </span>
+                      </span>
+                    )}
+                  </li>
+                  <li>
+                    {initialValues.flyer?.trim() ? (
+                      <StatusMark tone="ok">Flyer</StatusMark>
+                    ) : (
+                      <span className="flex flex-wrap items-center gap-2">
+                        <StatusMark tone="neutral">Flyer</StatusMark>
+                        <span className="text-data-caption-13 text-surface-ink/60">
+                          Optional. You can add it to Square later.
+                        </span>
+                      </span>
+                    )}
+                  </li>
+                </ul>
+                <button
+                  type="button"
+                  onClick={handleSquareSync}
+                  disabled={squareBusy || !(initialValues.doorsTime?.trim() || initialValues.showTime?.trim())}
+                  className={buttonClassName('primary', 's')}
+                >
+                  {squareBusy ? 'Setting up…' : 'Set up tickets'}
+                </button>
+              </div>
+            ) : !form.ticketUrl.trim() ? (
+              <div className="space-y-3">
+                <p className="text-body-3 max-w-prose">
+                  Square is already set up for this show, but tickets are turned off.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSquareSync}
+                  disabled={squareBusy}
+                  className={buttonClassName('primary', 's')}
+                >
+                  {squareBusy ? 'Turning on…' : 'Turn tickets on'}
+                </button>
+              </div>
+            ) : (
+              (() => {
+                const shareUrl = initialValues.catalogueId
+                  ? `${SITE_URL}/shows/${initialValues.catalogueId}/tickets`
+                  : form.ticketUrl;
+                const prices = square.links.map((l) => formatDollars(l.amountCents)).join(' / ');
+                const sold = initialValues.ticketsSold ?? 0;
+                const limit = form.ticketLimit.trim();
+                return (
+                  <div className="space-y-4">
+                    <div>
+                      <span className={FORM.label}>Link to share</span>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <a
+                          href={shareUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-body-3 break-all underline underline-offset-4 hover:text-accent-red"
+                        >
+                          {shareUrl}
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => copyShareLink(shareUrl)}
+                          className={buttonClassName('secondary', 's')}
+                        >
+                          {linkCopied ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                      <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+                        Post this link or the show page. Every buyer gets a fresh Square checkout from here.
+                      </p>
+                    </div>
+
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-body-3">
+                      <dt className="text-surface-ink/60">Prices</dt>
+                      <dd>{prices || '—'}</dd>
+                      <dt className="text-surface-ink/60">Sold online</dt>
+                      <dd>{limit ? `${sold} of ${limit}` : sold}</dd>
+                    </dl>
+
+                    <div>
+                      <label className={FORM.label}>Online ticket limit</label>
+                      <input
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        placeholder="No limit"
+                        value={form.ticketLimit}
+                        onChange={(e) => set('ticketLimit', e.target.value.replace(/[^0-9]/g, ''))}
+                        className={`${FIELD_INLINE} w-40`}
+                      />
+                      <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+                        Leave blank for no cap. Counts online sales only, not the door. Once it&apos;s reached, the
+                        tickets page says sold out and points people to the door.
+                      </p>
+                    </div>
+
+                    {!square.imageId && (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <TodoMark>No flyer on the Square listing</TodoMark>
+                        {initialValues.flyer?.trim() ? (
+                          <button
+                            type="button"
+                            onClick={handleSquareSync}
+                            disabled={squareBusy}
+                            className={buttonClassName('secondary', 's')}
+                          >
+                            {squareBusy ? 'Attaching…' : 'Attach flyer'}
+                          </button>
+                        ) : (
+                          <span className="text-data-caption-13 text-surface-ink/60">
+                            Add one on the Overview tab first.
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="text-data-caption-13 text-surface-ink/60 max-w-prose">
+                      Square keeps the title, date and time from setup. Changing them here later doesn&apos;t
+                      update Square.
+                    </p>
+                  </div>
+                );
+              })()
+            )}
+            {squareMsg && <p className="text-data-caption-13 text-surface-ink/60">{squareMsg}</p>}
+          </div>
+        )}
+
+        <div className="mt-4 pt-4 border-t border-surface-ink flex flex-wrap gap-6">
+          <label className="flex items-center gap-2 text-body-3">
+            <input
+              type="checkbox"
+              checked={form.rsvpForm}
+              onChange={(e) => set('rsvpForm', e.target.checked)}
+            />
+            Show RSVP form
+          </label>
+        </div>
+      </Section>
 
       {videosPhotosSection(isPastShow)}
 

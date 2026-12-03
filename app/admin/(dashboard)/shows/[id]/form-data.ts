@@ -1,5 +1,12 @@
 import { sql } from '@/lib/db';
-import { SHOW_COLUMNS, bandsJoinFragment, getNightDateCentral, videosJoinFragment, normalizePhotosInput } from '@/lib/shows';
+import {
+  SHOW_COLUMNS,
+  bandsJoinFragment,
+  getNightDateCentral,
+  getTicketAvailability,
+  videosJoinFragment,
+  normalizePhotosInput,
+} from '@/lib/shows';
 import { getPhotographerCredits } from '@/lib/photographers';
 import { soundEngineersJoinFragment, type ShowSoundEngineer } from '@/lib/sound-engineers';
 import { guardTicketUrl } from '@/lib/staging';
@@ -90,6 +97,10 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     url: l.url ? guardTicketUrl(l.url, row.catalogue_id ?? row.slug) : null,
   }));
 
+  // Advance tickets sold so far (completed Square sales), for the Tickets
+  // section's "sold / limit" line. Only worth a query once Square is set up.
+  const ticketsSold = row.square_item_id ? (await getTicketAvailability(showId, row.ticket_limit)).sold : 0;
+
   const engineers = (row.sound_engineers as Array<{ name: string; status: string }> | null) ?? [];
   const confirmedEngineer = engineers.find((e) => e.status === 'confirmed')?.name ?? null;
   // Past by the show page's rule: the night is over at 5am Central.
@@ -162,6 +173,7 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     squareItemId: row.square_item_id,
     squareImageId: row.square_image_id,
     squareLinks,
+    ticketsSold,
     scheduleTimes,
   };
 

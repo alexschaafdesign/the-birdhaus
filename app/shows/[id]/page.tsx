@@ -293,6 +293,19 @@ function TicketPanel({ show, soldOut }: { show: Show; soldOut: boolean }) {
       </Panel>
     );
   }
+  // Our own Square tickets with the RSVP form off: the tickets page still
+  // sells, so link to it rather than showing nothing.
+  if (show.ticketUrl) {
+    return (
+      <Panel label="Tickets">
+        <p className="text-body-3 leading-normal">Lock in your spot with an advance donation.</p>
+        <a href={show.ticketUrl} className={`${buttonClassName()} w-fit`}>
+          Get tickets
+          <ButtonArrow />
+        </a>
+      </Panel>
+    );
+  }
   return null;
 }
 

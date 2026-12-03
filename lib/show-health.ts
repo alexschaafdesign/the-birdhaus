@@ -14,6 +14,9 @@ export interface ShowHealthFacts {
   // Opt-in (119): only flagged shows count a missing engineer as a gap.
   needs_sound_engineer?: boolean;
   rsvp_form?: boolean;
+  // Either set = the show sells advance tickets (ours via Square, or a promoter's).
+  ticket_url?: string | null;
+  external_ticket_url?: string | null;
   band_count?: number;
   target_band_count?: number;
   ignored_health_checks?: string[];
@@ -73,6 +76,11 @@ export function computeIssues(show: ShowHealthFacts, today: string): Categorized
     !show.rsvp_count
   ) {
     statusRsvp.push({ key: 'no-rsvps', label: `No RSVPs yet (${days}d out)` });
+  }
+
+  // Announced with no way to buy in advance. A door-only show can dismiss it.
+  if (show.announced && days >= 0 && !show.ticket_url?.trim() && !show.external_ticket_url?.trim()) {
+    statusRsvp.push({ key: 'tickets', label: 'No advance tickets' });
   }
 
   const preShow: Issue[] = [];
@@ -139,6 +147,7 @@ export const ISSUE_TAB: Record<string, ShowTabKey> = {
   advance: 'overview',
   inputs: 'advance',
   'rsvp-off': 'public',
+  tickets: 'public',
   'no-rsvps': 'door',
   'bands-unpaid': 'settlement',
   'sound-unpaid': 'settlement',
@@ -167,6 +176,7 @@ const ISSUE_ANCHOR: Record<string, string> = {
   advance: 'advance-sent',
   sound: 'sound',
   inputs: 'inputs',
+  tickets: 'tickets',
 };
 export function issueHref(showId: number, key: string): string | null {
   const tab = ISSUE_TAB[key];

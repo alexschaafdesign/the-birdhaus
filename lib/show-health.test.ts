@@ -25,6 +25,16 @@ test('dismissed issues are not to-dos', () => {
   assert.deepEqual(keys, ['advance']);
 });
 
+test('announced show with no ticket link gets a Public-tab tickets to-do', () => {
+  const keys = (show: ShowHealthFacts) =>
+    activeIssues(show, '2027-01-01', categoriesFor(show, '2027-01-01')).map((i) => i.key);
+  assert.ok(keys({ ...base, announced: true }).includes('tickets'));
+  assert.ok(!keys(base).includes('tickets'), 'not before it is announced');
+  assert.ok(!keys({ ...base, announced: true, ticket_url: 'https://x/shows/s/tickets' }).includes('tickets'));
+  assert.ok(!keys({ ...base, announced: true, external_ticket_url: 'https://promoter' }).includes('tickets'));
+  assert.equal(todosByTab({ ...base, announced: true, flyer: 'f', band_count: 3, advance_sent: true }, '2027-01-01').public, 1);
+});
+
 test('past show only gets post-show checks', () => {
   const show = { ...base, band_count: 2, bands_paid_count: 1, bands_with_video_count: 2 };
   assert.deepEqual(todosByTab(show, '2027-02-01'), { settlement: 1 });
