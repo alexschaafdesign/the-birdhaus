@@ -1836,13 +1836,13 @@ export default function ShowForm({
                 </p>
                 <ul className="space-y-1">
                   <li>
-                    {initialValues.doorsTime?.trim() || initialValues.showTime?.trim() ? (
+                    {(initialValues.scheduleTimes?.doorsTime || initialValues.scheduleTimes?.showTime || initialValues.doorsTime?.trim() || initialValues.showTime?.trim()) ? (
                       <StatusMark tone="ok">Doors time</StatusMark>
                     ) : (
                       <span className="flex flex-wrap items-center gap-2">
                         <StatusMark tone="problem">Doors time</StatusMark>
                         <span className="text-data-caption-13 text-surface-ink/60">
-                          Needed. Add it on the Overview tab and save.
+                          Needed. Add Doors to the schedule on the Overview tab.
                         </span>
                       </span>
                     )}
@@ -1863,7 +1863,7 @@ export default function ShowForm({
                 <button
                   type="button"
                   onClick={handleSquareSync}
-                  disabled={squareBusy || !(initialValues.doorsTime?.trim() || initialValues.showTime?.trim())}
+                  disabled={squareBusy || !((initialValues.scheduleTimes?.doorsTime || initialValues.scheduleTimes?.showTime || initialValues.doorsTime?.trim() || initialValues.showTime?.trim()))}
                   className={buttonClassName('primary', 's')}
                 >
                   {squareBusy ? 'Setting up…' : 'Set up tickets'}
