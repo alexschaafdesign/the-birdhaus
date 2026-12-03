@@ -56,7 +56,7 @@ function splitBilling(name: string): { main: string; sub: string | null } {
   return m ? { main: m[1], sub: m[2] } : { main: name, sub: null };
 }
 
-function Mark({ corner }: { corner: keyof typeof CORNERS }) {
+export function Mark({ corner }: { corner: keyof typeof CORNERS }) {
   return (
     <span aria-hidden className={`relative block size-6.5 shrink-0 ${CORNERS[corner]}`}>
       <span className="bg-surface-ink absolute top-0 left-0 h-0.5 w-full" />
@@ -65,7 +65,7 @@ function Mark({ corner }: { corner: keyof typeof CORNERS }) {
   );
 }
 
-function Flyer({ flyer, href }: { flyer: { src: string; alt: string }; href?: string }) {
+export function Flyer({ flyer, href }: { flyer: { src: string; alt: string }; href?: string }) {
   // Intrinsic size is nominal: h-auto keeps the flyer's own aspect ratio.
   // Padding right/bottom leaves room for the print shadow.
   const img = (

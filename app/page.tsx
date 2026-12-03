@@ -20,6 +20,8 @@ import { NAV, TAGLINE } from '@/components/night/nav';
 import { SiteFooter } from '@/components/night/SiteFrame';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { NextShow, type NextShowAct } from '@/components/ui/NextShow';
+import { SeriesHero } from '@/components/ui/SeriesHero';
+import { getHomeBlocks, resolveHero, type HeroPick } from '@/lib/home';
 import { ShowRow } from '@/components/ui/ShowRow';
 import { RecordingCard } from '@/components/ui/RecordingCard';
 import { DiscoBall } from '@/components/ui/DiscoBall';
@@ -67,9 +69,17 @@ function actsFor(show: Show): NextShowAct[] {
 
 const details = (doors: string) => `DOORS ${doors} · ENTRY BY DONATION · ALL AGES`;
 
+// The big block: the next show unless something is featured (lib/home.ts).
+type Hero =
+  | { kind: 'next'; label: string; card: ComponentProps<typeof NextShow> | null }
+  | { kind: 'show'; label: string; card: ComponentProps<typeof NextShow> }
+  | { kind: 'series'; label: string; card: ComponentProps<typeof SeriesHero> };
+
 type Model = {
   stats: { bands: number; sets: number } | null;
-  next: ComponentProps<typeof NextShow> | null;
+  hero: Hero;
+  /** The next show, highlighted under a featured hero that doesn't include it. */
+  nextRow: ComponentProps<typeof ShowRow> | null;
   rows: Array<ComponentProps<typeof ShowRow> & { key: string }>;
   recordings: Array<ComponentProps<typeof RecordingCard> & { key: string }>;
   /** Admin only: unannounced upcoming shows and open dates, as rows. */
@@ -78,24 +88,91 @@ type Model = {
 
 const SAMPLE: Model = {
   stats: SAMPLE_STATS,
-  next: {
-    ...SAMPLE_NEXT,
-    details: details(SAMPLE_NEXT.doors),
-    action: { href: '#', label: 'RSVP' },
+  hero: {
+    kind: 'next',
+    label: 'Next show',
+    card: {
+      ...SAMPLE_NEXT,
+      details: details(SAMPLE_NEXT.doors),
+      action: { href: '#', label: 'RSVP' },
+    },
   },
+  nextRow: null,
   rows: SAMPLE_ROWS.map((r) => ({ ...r, href: '#', series: 'bh', thumb: null })),
   recordings: SAMPLE_RECORDINGS.map((r) => ({ ...r, href: '#' })),
   preview: null,
 };
 
+// "WINTER SHINDIG · NIGHT 2 / FRESH CUTS · NIGHT 11" for a night in a
+// series, else undefined.
+const seriesLabel = (show: Show) =>
+  show.series
+    .map((m) => [m.name.toUpperCase(), m.nightNumber != null ? `NIGHT ${m.nightNumber}` : null].filter(Boolean).join(' · '))
+    .join(' / ') || undefined;
+
+function showCard(show: Show): ComponentProps<typeof NextShow> {
+  return {
+    date: broadcastDate(show.date),
+    dateTime: show.date,
+    catalogueId: show.catalogueId,
+    title: namedTitle(show),
+    acts: actsFor(show),
+    details: details(to12h(show.doorsTime) ?? '7PM'),
+    spec: seriesLabel(show),
+    action: { href: `/shows/${show.catalogueId}`, label: 'RSVP' },
+    flyer: show.flyer ? { src: show.flyer, alt: `${show.title} flyer` } : null,
+  };
+}
+
+function showRow(show: Show): ComponentProps<typeof ShowRow> {
+  return {
+    href: `/shows/${show.catalogueId}`,
+    catalogueId: show.catalogueId,
+    date: shortDate(show.date),
+    lineup: bandNames(show).join(' · ') || show.title,
+    series: isFreshCuts(show) ? 'fc' : 'bh',
+    meta: seriesLabel(show),
+    thumb: show.flyer ?? null,
+  };
+}
+
+function seriesCard(
+  pick: Extract<HeroPick, { kind: 'series' }>,
+  next: Show | null,
+  today: string
+): ComponentProps<typeof SeriesHero> {
+  const { series, nights } = pick;
+  const first = nights[0].show.date;
+  const last = nights[nights.length - 1].show.date;
+  const [y1, y2] = [first.slice(0, 4), last.slice(0, 4)];
+  const href = `/series/${series.slug}`;
+  return {
+    // "09 JAN – 27 FEB 2027"; a run over New Year carries both years.
+    dates:
+      first === last
+        ? `${shortDate(first)} ${y2}`
+        : `${shortDate(first)}${y1 === y2 ? '' : ` ${y1}`} – ${shortDate(last)} ${y2}`,
+    spec: `SERIES · ${nights.length} NIGHT${nights.length === 1 ? '' : 'S'}`,
+    name: series.name,
+    tagline: series.tagline,
+    nights: nights.map(({ show, number }) => ({
+      key: String(show.id),
+      href: `/shows/${show.catalogueId}`,
+      number: `NIGHT ${number}`,
+      date: broadcastDate(show.date).slice(0, 10),
+      lineup:
+        (show.status === 'cancelled' ? 'CANCELLED · ' : show.status === 'postponed' ? 'POSTPONED · ' : '') +
+        (bandNames(show).join(' · ') || show.title),
+      past: show.date < today,
+      next: next != null && Number(show.id) === Number(next.id),
+    })),
+    action: { href, label: `All ${nights.length === 1 ? 'about it' : 'nights'}` },
+    flyer: series.flyer ? { src: series.flyer, alt: `${series.name} flyer` } : null,
+  };
+}
+
 async function liveModel(wantPreview: boolean): Promise<Model> {
-  const [shows, isAdmin] = await Promise.all([getAllShows(), isAdminSession()]);
-  // "WINTER SHINDIG · NIGHT 2 / FRESH CUTS · NIGHT 11" for a night in a
-  // series, else undefined.
-  const seriesLabel = (show: Show) =>
-    show.series
-      .map((m) => [m.name.toUpperCase(), m.nightNumber != null ? `NIGHT ${m.nightNumber}` : null].filter(Boolean).join(' · '))
-      .join(' / ') || undefined;
+  const [shows, isAdmin, blocks] = await Promise.all([getAllShows(), isAdminSession(), getHomeBlocks()]);
   // A night runs until 5am, so a late show stays the next show past midnight
   // (same rule as the show page).
   const today = getNightDateCentral();
@@ -109,6 +186,25 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
     .filter((s) => s.date < today)
     .sort((a, b) => b.date.localeCompare(a.date));
 
+  // The hero. When something else is featured, the next show is still
+  // highlighted: tagged inside a series hero that includes it, else its own
+  // row under the hero. Upcoming leaves out whatever is already shown above.
+  const pick = await resolveHero(blocks, shows, today);
+  let hero: Hero;
+  let nextInHero: boolean;
+  if (pick.kind === 'series') {
+    hero = { kind: 'series', label: pick.label ?? 'Featured series', card: seriesCard(pick, next, today) };
+    nextInHero = next != null && pick.nights.some(({ show }) => Number(show.id) === Number(next.id));
+  } else if (pick.kind === 'show') {
+    hero = { kind: 'show', label: pick.label ?? 'Featured show', card: showCard(pick.show) };
+    nextInHero = next != null && Number(pick.show.id) === Number(next.id);
+  } else {
+    hero = { kind: 'next', label: 'Next show', card: next && showCard(next) };
+    nextInHero = true;
+  }
+  const featuredId = pick.kind === 'show' ? Number(pick.show.id) : null;
+  const nextRow = next && !nextInHero ? showRow(next) : null;
+
   return {
     stats: past.length
       ? {
@@ -116,27 +212,11 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
           sets: past.reduce((n, s) => n + s.bands.length, 0),
         }
       : null,
-    next: next && {
-      date: broadcastDate(next.date),
-      dateTime: next.date,
-      catalogueId: next.catalogueId,
-      title: namedTitle(next),
-      acts: actsFor(next),
-      details: details(to12h(next.doorsTime) ?? '7PM'),
-      spec: seriesLabel(next),
-      action: { href: `/shows/${next.catalogueId}`, label: 'RSVP' },
-      flyer: next.flyer ? { src: next.flyer, alt: `${next.title} flyer` } : null,
-    },
-    rows: upcoming.slice(1).map((show) => ({
-      key: String(show.id),
-      href: `/shows/${show.catalogueId}`,
-      catalogueId: show.catalogueId,
-      date: shortDate(show.date),
-      lineup: bandNames(show).join(' · ') || show.title,
-      series: isFreshCuts(show) ? 'fc' : 'bh',
-      meta: seriesLabel(show),
-      thumb: show.flyer ?? null,
-    })),
+    hero,
+    nextRow,
+    rows: upcoming
+      .filter((show) => show !== next && Number(show.id) !== featuredId)
+      .map((show) => ({ ...showRow(show), key: String(show.id) })),
     recordings: past
       .flatMap((show) => show.videos.map((video) => ({ show, video })))
       .slice(0, RECORDING_COUNT)
@@ -190,7 +270,7 @@ export default async function HomePage({
 }) {
   const { sample, preview: previewParam } = await searchParams;
   const live = process.env.VERCEL_ENV === 'production' && !isStaging();
-  const { stats, next, rows, recordings, preview } =
+  const { stats, hero, nextRow, rows, recordings, preview } =
     sample !== undefined ? SAMPLE : await liveModel(!live || previewParam !== undefined);
 
   return (
@@ -238,9 +318,11 @@ export default async function HomePage({
           </section>
 
           <section className="mt-8 flex flex-col gap-6 lg:col-start-1 lg:row-start-3">
-            <SectionHeader label="Next show" rule="none" />
-            {next ? (
-              <NextShow {...next} />
+            <SectionHeader label={hero.label} rule="none" />
+            {hero.kind === 'series' ? (
+              <SeriesHero {...hero.card} />
+            ) : hero.card ? (
+              <NextShow {...hero.card} />
             ) : (
               <p className="text-body-1">No shows on the books right now. Check back soon.</p>
             )}
@@ -252,6 +334,14 @@ export default async function HomePage({
           />
         </div>
       </div>
+
+      {/* ---- next show, when the hero is featuring something else ------ */}
+      {nextRow && (
+        <section className="flex flex-col gap-6">
+          <SectionHeader label="Next show" rule="none" />
+          <ShowRow {...nextRow} className="border-surface-ink border-y-2 px-3" />
+        </section>
+      )}
 
       {/* ---- upcoming -------------------------------------------------- */}
       {rows.length > 0 && (
