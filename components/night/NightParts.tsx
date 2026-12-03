@@ -20,6 +20,7 @@ export function NightHeader({
   lineup,
   back,
   flag,
+  belowDate,
 }: {
   id: string;
   tick: 'bh' | 'fc';
@@ -30,6 +31,8 @@ export function NightHeader({
   back: { href: string; label: string };
   /** Admin-only marker, e.g. "UNANNOUNCED". */
   flag?: string | null;
+  /** Shown right under the date, e.g. an upcoming night's door / music times. */
+  belowDate?: ReactNode;
 }) {
   return (
     <header className="flex flex-col gap-4">
@@ -50,6 +53,7 @@ export function NightHeader({
         <p className="text-timecode leading-[1.2] tracking-[--spacing(0.125)]">
           <time dateTime={date}>{broadcastDate(date)}</time>
         </p>
+        {belowDate}
       </div>
       {lineup && <p className="text-header-3 max-w-4xl leading-[1.15] uppercase">{lineup}</p>}
     </header>

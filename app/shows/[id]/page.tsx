@@ -223,6 +223,9 @@ async function ShowNight({
         lineup={bandNames(show).join(' · ') || show.title}
         back={{ href: '/', label: 'ALL SHOWS' }}
         flag={flag}
+        belowDate={
+          state === 'upcoming' ? <DoorDetails doorsTime={show.doorsTime} showTime={show.showTime} /> : undefined
+        }
       />
 
       {state === 'tonight' && acts.length > 0 && (
@@ -250,7 +253,6 @@ async function ShowNight({
         )}
         {ahead && (
           <div className="flex flex-col gap-6">
-            {state === 'upcoming' && <DoorDetails doorsTime={show.doorsTime} showTime={show.showTime} />}
             <TicketPanel show={show} soldOut={availability?.soldOut ?? false} />
           </div>
         )}
