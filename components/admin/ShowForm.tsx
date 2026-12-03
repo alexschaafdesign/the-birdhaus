@@ -113,13 +113,6 @@ interface Video {
   bandIndexes: number[];
 }
 
-interface Audio {
-  bandcamp: string;
-  title: string;
-  // Set tag (no UI yet) — kept so editing a show doesn't drop it.
-  bandId?: number;
-}
-
 // One gallery photo: its URL plus the registry photographer it's credited to
 // (null = uncredited). Mirrors lib/shows' ShowPhoto.
 interface PhotoEntry {
@@ -219,7 +212,6 @@ interface FormState {
   ticketLimit: string;
   rsvpForm: boolean;
   videos: Video[];
-  audio: Audio[];
   // Gallery photos with their per-photo photographer credit (id only; name is
   // cached separately for display). Uploading is the only way to add.
   photos: PhotoEntry[];
@@ -228,9 +220,6 @@ interface FormState {
   activePhotographer: { id: number | null; name: string };
   // id → display name cache for showing credits without a lookup per render.
   photographerNames: Record<number, string>;
-  photoFolder: string;
-  photoCredit: string;
-  content: string;
   announced: boolean;
   targetBandCount: number;
   advanceSent: boolean;
@@ -304,19 +293,19 @@ function reorderMap(length: number, from: number, to: number): number[] {
 // its own sections and saves only its own fields (PATCH is partial), so two
 // tabs can never overwrite each other's edits. Absent = the full form (create).
 // The Overview holds the basics AND the lineup (one form, one Save).
-export type ShowFormSection = 'overview' | 'public';
-type FormPart = 'overview' | 'lineup' | 'public';
+export type ShowFormSection = 'overview' | 'tickets' | 'archive';
+type FormPart = 'overview' | 'lineup' | 'tickets' | 'archive';
 
 // The PATCH fields each section owns.
 const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
   overview: [
     'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'announced', 'status',
-    'advanceSent', 'bands', 'targetBandCount',
+    'advanceSent', 'bands', 'targetBandCount', 'description',
   ],
-  public: [
-    'description', 'ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm',
-    'videos', 'audio', 'photos', 'photoFolder', 'photoCredit', 'content',
-  ],
+  // On the RSVPs tab.
+  tickets: ['ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm'],
+  // The Archive tab: the night's videos and photos.
+  archive: ['videos', 'photos'],
 };
 
 function initFormState(initial: ShowFormInitialValues | undefined, isPast: boolean): FormState {
@@ -381,7 +370,6 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
         : String(initial.ticketLimit),
     rsvpForm: initial?.rsvpForm ?? true,
     videos,
-    audio: initial?.audio ?? [],
     photos: (initial?.photos ?? []).map((p) => {
       if (typeof p === 'string') return { url: p, photographerId: null };
       // Same reverse-map as videos: a tag for a band no longer in the lineup
@@ -413,9 +401,6 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
         ? { [initial.assignedPhotographerId]: initial.assignedPhotographerName }
         : {}
     ),
-    photoFolder: initial?.photoFolder ?? '',
-    photoCredit: initial?.photoCredit ?? '',
-    content: initial?.content ?? '',
     announced: initial?.announced ?? false,
     targetBandCount: initial?.targetBandCount ?? 3,
     advanceSent: initial?.advanceSent ?? false,
@@ -457,23 +442,17 @@ export default function ShowForm({
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The Details form is split into two focused views over one shared form/save:
-  // "Show & lineup" (identity, bands, engineers) and "Public page & tickets"
-  // (tickets, media, page content). Past shows default to the public view since
-  // the gallery is the main post-show task.
-  const [view, setView] = useState<'show' | 'public'>(isPast ? 'public' : 'show');
-  // What to render: a workspace tab shows only its section; the full (create)
-  // form keeps the Show & lineup / Public page switch.
   const scheduleTimes = initialValues?.scheduleTimes;
   // A saved time that the schedule has since changed (schedules saved before
   // times followed them). Saving the form writes the schedule's time.
   const timesOutOfDate =
     (scheduleTimes?.doorsTime && scheduleTimes.doorsTime !== (initialValues?.doorsTime ?? '')) ||
     (scheduleTimes?.showTime && scheduleTimes.showTime !== (initialValues?.showTime ?? ''));
+  // What to render: a workspace tab shows only its own parts (the Overview
+  // holds the basics and the lineup); the create form shows everything but the
+  // post-show archive.
   const shows = (part: FormPart) =>
-    section
-      ? section === part || (section === 'overview' && part === 'lineup')
-      : part === 'public' ? view === 'public' : view === 'show';
+    section ? section === part || (section === 'overview' && part === 'lineup') : part !== 'archive';
   const [photosUploading, setPhotosUploading] = useState(false);
   const [photosUploadProgress, setPhotosUploadProgress] = useState<{ done: number; total: number } | null>(
     null
@@ -708,20 +687,6 @@ export default function ShowForm({
     setForm((prev) => ({ ...prev, videos: prev.videos.filter((_, i) => i !== index) }));
   }
 
-  function updateAudio(index: number, field: keyof Audio, value: string) {
-    setForm((prev) => {
-      const audio = [...prev.audio];
-      audio[index] = { ...audio[index], [field]: value };
-      return { ...prev, audio };
-    });
-  }
-  function addAudio() {
-    setForm((prev) => ({ ...prev, audio: [...prev.audio, { bandcamp: '', title: '' }] }));
-  }
-  function removeAudio(index: number) {
-    setForm((prev) => ({ ...prev, audio: prev.audio.filter((_, i) => i !== index) }));
-  }
-
   // Tags the given photos to one set (a position in form.bands), or back to
   // night-level when bandIndex is undefined.
   function tagPhotos(indexes: Iterable<number>, bandIndex: number | undefined) {
@@ -838,12 +803,10 @@ export default function ShowForm({
     const ownsBasics = !section || section === 'overview';
     if (ownsBasics && !form.title.trim()) {
       setError(form.titleTouched ? 'Title is required' : 'Add a band to the lineup or write a title');
-      setView('show');
       return;
     }
     if (ownsBasics && !/^\d{4}-\d{2}-\d{2}$/.test(form.date)) {
       setError('Date is required');
-      setView('show');
       return;
     }
 
@@ -863,10 +826,6 @@ export default function ShowForm({
     const bandsPayload = nonEmptyBands.map(({ b }) => ({
       name: b.name.trim(),
       ...(b.bandId ? { bandId: b.bandId } : {}),
-      // Set notes are edited on the post-show (Public page) tab, which saves
-      // them as setNotes. The full create form has them here; the Overview tab
-      // leaves them out so it never overwrites that tab's edits.
-      ...(section ? {} : { notes: b.notes }),
     }));
 
     const fullPayload: Record<string, unknown> = {
@@ -911,7 +870,6 @@ export default function ShowForm({
             ...(bandIndexes.length > 0 ? { bandIndexes } : {}),
           };
         }),
-      audio: form.audio.filter((a) => a.bandcamp.trim() && a.title.trim()),
       photos: form.photos
         .map((p) => {
           // Remap the set tag the same way as videos' bandIndexes above.
@@ -923,9 +881,6 @@ export default function ShowForm({
           };
         })
         .filter((p) => p.url),
-      photoFolder: form.photoFolder.trim(),
-      photoCredit: form.photoCredit.trim(),
-      content: form.content,
       announced: form.announced,
       targetBandCount: form.targetBandCount,
       advanceSent: form.advanceSent,
@@ -934,7 +889,7 @@ export default function ShowForm({
       ...(mode === 'edit' && form.status !== 'postponed' ? { status: form.status } : {}),
     };
 
-    // A workspace tab sends only the fields it owns. The Public page tab
+    // A workspace tab sends only the fields it owns. The Archive tab
     // doesn't send the lineup, so the server can't resolve set tags by lineup
     // position — tag videos/photos by the bands' saved ids instead (every band
     // on that tab is saved, so each has one).
@@ -943,10 +898,7 @@ export default function ShowForm({
       payload = Object.fromEntries(
         Object.entries(fullPayload).filter(([k]) => SECTION_FIELDS[section].includes(k))
       );
-      if (section === 'public') {
-        payload.setNotes = form.bands
-          .filter((b) => b.bandId != null && b.name.trim())
-          .map((b) => ({ bandId: b.bandId, notes: b.notes }));
+      if (section === 'archive') {
         const idAt = (i: number) => form.bands[i]?.bandId ?? null;
         payload.videos = form.videos
           .filter((v) => v.youtube.trim())
@@ -1422,24 +1374,7 @@ export default function ShowForm({
 
       {(!section || section === 'overview') && (
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        {section ? <span /> : (
-        <div role="group" aria-label="Form section" className="flex flex-wrap gap-2">
-          {([
-            ['show', 'Show & lineup'],
-            ['public', 'Public page & tickets'],
-          ] as const).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setView(value)}
-              aria-pressed={view === value}
-              className={buttonClassName(view === value ? 'primary' : 'secondary', 's')}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        )}
+        <span />
 
         {/* Announced = listed on the public site. It's a form field like the
             rest: flipping it here takes effect on Save. */}
@@ -1715,6 +1650,16 @@ export default function ShowForm({
             previewClassName="mt-2 max-w-xs "
           />
         </div>
+        <div className="col-span-full">
+          <label htmlFor="show-description" className={FORM.label}>Description</label>
+          <textarea
+            id="show-description"
+            rows={3}
+            value={form.description}
+            onChange={(e) => set('description', e.target.value)}
+            className={`${inputClass} w-full resize-none`}
+          />
+        </div>
       </div>
       </Section>
       </>
@@ -1739,18 +1684,8 @@ export default function ShowForm({
       </Section>
       )}
 
-      {shows('public') && (
+      {shows('tickets') && (
       <>
-      <Section title="Public page">
-        <label className={FORM.label}>Description</label>
-        <textarea
-          rows={3}
-          value={form.description}
-          onChange={(e) => set('description', e.target.value)}
-          className={`${inputClass} w-full resize-none`}
-        />
-      </Section>
-
       <Section
         id="tickets"
         title="Tickets & RSVP"
@@ -1985,107 +1920,10 @@ export default function ShowForm({
         </div>
       </Section>
 
-      {videosPhotosSection(isPastShow)}
-
-      {hasBands && (
-        <Section title="Set notes" collapsible defaultOpen={isPastShow}>
-          <div className="space-y-3">
-            {form.bands.map((band, index) =>
-              band.name.trim() && (section !== 'public' || band.bandId != null) ? (
-                <div key={index}>
-                  <label htmlFor={`set-note-${index}`} className={FORM.label}>{band.name}</label>
-                  <textarea
-                    id={`set-note-${index}`}
-                    rows={2}
-                    placeholder="Played with a string section, or a setlist"
-                    value={band.notes}
-                    onChange={(e) => updateBand(index, 'notes', e.target.value)}
-                    className={`${inputClass} w-full resize-y`}
-                  />
-                </div>
-              ) : null
-            )}
-          </div>
-        </Section>
-      )}
-
-      <Section
-        title="Audio"
-        collapsible
-        action={
-          <button type="button" onClick={addAudio} className="text-data-caption-13 border border-surface-ink px-2 py-1 cursor-pointer hover:bg-surface-paper-shade">
-            + add audio
-          </button>
-        }
-      >
-        <div className="space-y-2">
-          {form.audio.map((audio, index) => (
-            <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-start">
-              <input
-                placeholder="Bandcamp embed URL"
-                value={audio.bandcamp}
-                onChange={(e) => updateAudio(index, 'bandcamp', e.target.value)}
-                className={`${inputClass} w-full`}
-              />
-              <input
-                placeholder="Title"
-                value={audio.title}
-                onChange={(e) => updateAudio(index, 'title', e.target.value)}
-                className={`${inputClass} w-full`}
-              />
-              <button
-                type="button"
-                onClick={() => removeAudio(index)}
-                className="text-accent-red cursor-pointer hover:underline text-body-3 px-2"
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          {form.audio.length === 0 && <p className="text-data-caption-13 text-surface-ink/60">No audio added yet.</p>}
-        </div>
-      </Section>
-
-      <details className="border border-surface-ink bg-surface-paper p-4 sm:p-5">
-        <summary className="text-data-overline-11 font-bold leading-[1.3] tracking-[--spacing(0.625)] uppercase cursor-pointer select-none hover:text-accent-red">
-          Advanced (Cloudinary gallery · page content)
-        </summary>
-        <div className="mt-3 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={FORM.label}>
-                Cloudinary photo folder
-              </label>
-              <input
-                value={form.photoFolder}
-                onChange={(e) => set('photoFolder', e.target.value)}
-                className={`${inputClass} w-full`}
-              />
-            </div>
-            <div>
-              <label className={FORM.label}>Photo credit</label>
-              <input
-                value={form.photoCredit}
-                onChange={(e) => set('photoCredit', e.target.value)}
-                className={`${inputClass} w-full`}
-              />
-            </div>
-          </div>
-          <div>
-            <label className={FORM.label}>
-              Content (markdown)
-            </label>
-            <textarea
-              rows={8}
-              value={form.content}
-              onChange={(e) => set('content', e.target.value)}
-              className={`${inputClass} w-full resize-y `}
-            />
-          </div>
-        </div>
-      </details>
       </>
       )}
+
+      {shows('archive') && videosPhotosSection(true)}
 
       <div className="flex items-center justify-between pt-4 border-t border-surface-ink">
         {mode === 'edit' && (!section || section === 'overview') ? (

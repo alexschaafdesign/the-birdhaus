@@ -15,18 +15,18 @@ const CLS = {
 //   Overview    — the essentials: checklist, basics, bands, schedule, notes
 //   Crew        — sound, door, photographer
 //   Advance     — the Portal as bands see it, and their input lists
-//   Public page — what the public sees: description, tickets, media
-//   RSVPs       — the RSVP / door list
+//   RSVPs       — tickets & the RSVP form, then the RSVP / door list
 //   Settlement  — after
+//   Archive     — videos and photos, pinned to the right end of the bar
 // Each tab gets an amber dot while it has an open to-do (lib/show-health — the
 // same issues as the shows list and the Overview checklist).
 const TABS: Array<{ key: ShowTabKey; label: string }> = [
   { key: 'overview', label: 'Overview' },
   { key: 'lineup', label: 'Crew' },
   { key: 'advance', label: 'Advance' },
-  { key: 'public', label: 'Public page' },
   { key: 'door', label: 'RSVPs' },
   { key: 'settlement', label: 'Settlement' },
+  { key: 'archive', label: 'Archive' },
 ];
 
 export default function ShowTabs({
@@ -50,7 +50,8 @@ export default function ShowTabs({
             key={key}
             href={href}
             aria-current={active ? 'page' : undefined}
-            className={active ? CLS.active : CLS.idle}
+            // Archive is pinned to the far right, apart from the night's jobs.
+            className={`${active ? CLS.active : CLS.idle} ${key === 'archive' ? 'ml-auto' : ''}`}
           >
             {label}
             {count > 0 && (

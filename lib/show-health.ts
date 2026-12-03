@@ -139,20 +139,20 @@ export function categoriesFor(show: Pick<ShowHealthFacts, 'date'>, today: string
 
 // Which show tab fixes each issue — drives the to-do dot on the tab bar and the
 // links on the Overview checklist.
-export type ShowTabKey = 'overview' | 'lineup' | 'advance' | 'public' | 'door' | 'settlement';
+export type ShowTabKey = 'overview' | 'lineup' | 'advance' | 'door' | 'settlement' | 'archive';
 export const ISSUE_TAB: Record<string, ShowTabKey> = {
   sound: 'lineup',
   bands: 'overview',
   flyer: 'overview',
   advance: 'overview',
   inputs: 'advance',
-  'rsvp-off': 'public',
-  tickets: 'public',
+  'rsvp-off': 'door',
+  tickets: 'door',
   'no-rsvps': 'door',
   'bands-unpaid': 'settlement',
   'sound-unpaid': 'settlement',
   'photographer-unpaid': 'settlement',
-  'videos-missing': 'public',
+  'videos-missing': 'archive',
 };
 
 // Each tab's URL in the show workspace.
@@ -160,7 +160,7 @@ const TAB_PATH: Record<ShowTabKey, string> = {
   overview: '',
   lineup: '/lineup',
   advance: '/advance',
-  public: '/public',
+  archive: '/archive',
   door: '/door',
   settlement: '/settlement',
 };
@@ -177,6 +177,7 @@ const ISSUE_ANCHOR: Record<string, string> = {
   sound: 'sound',
   inputs: 'inputs',
   tickets: 'tickets',
+  'rsvp-off': 'tickets',
 };
 export function issueHref(showId: number, key: string): string | null {
   const tab = ISSUE_TAB[key];

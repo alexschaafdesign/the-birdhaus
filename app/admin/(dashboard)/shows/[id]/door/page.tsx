@@ -6,11 +6,17 @@ import { getOrCreateDoorToken } from '@/lib/door-token';
 import Link from 'next/link';
 import RsvpSummary from '@/components/admin/RsvpSummary';
 import ShowTabTodos from '@/components/admin/ShowTabTodos';
+import ShowForm from '@/components/admin/ShowForm';
+import { getOneShowHealth } from '@/lib/show-health-data';
+import { openTodos } from '@/lib/show-health';
+import { getTodayCentral } from '@/lib/shows';
+import { loadShowFormData } from '../form-data';
 
 export const dynamic = 'force-dynamic';
 
-// The RSVPs tab: RSVPs and the door list, plus a pointer to
-// this night's TV (which runs itself from the Overview's schedule).
+// The RSVPs tab: how people get in (Tickets & RSVP: advance tickets, Square,
+// the RSVP form switch), then the RSVPs and door list, plus a pointer to this
+// night's TV (which runs itself from the Overview's schedule).
 export default async function ShowDoorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const showId = Number(id);
@@ -24,7 +30,14 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
   `;
   if (!show) notFound();
 
-  const rsvpSummary = await getRsvpsForShow(showId);
+  const [rsvpSummary, formData, facts] = await Promise.all([
+    getRsvpsForShow(showId),
+    loadShowFormData(showId),
+    getOneShowHealth(showId),
+  ]);
+  if (!formData) notFound();
+  // Marks on the Tickets section ("No advance tickets").
+  const todos = facts ? openTodos(facts, getTodayCentral()) : {};
 
   // Lazily mint the kiosk token so the "Door check-in" link resolves the first
   // time the host opens this tab.
@@ -39,7 +52,16 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
 
   return (
     <div className="space-y-8">
-    <ShowTabTodos showId={showId} keys={['no-rsvps']} />
+    <ShowTabTodos showId={showId} keys={['no-rsvps', 'rsvp-off']} />
+    <ShowForm
+      mode="edit"
+      embedded
+      section="tickets"
+      todos={todos}
+      initialValues={formData.initialValues}
+      isPast={formData.isPastShow}
+      nightDate={formData.nightDate}
+    />
     <RsvpSummary
       showId={show.id}
       showTitle={show.title}
