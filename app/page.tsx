@@ -83,7 +83,7 @@ const SAMPLE: Model = {
     details: details(SAMPLE_NEXT.doors),
     action: { href: '#', label: 'RSVP' },
   },
-  rows: SAMPLE_ROWS.map((r) => ({ ...r, href: '#', series: 'bh' })),
+  rows: SAMPLE_ROWS.map((r) => ({ ...r, href: '#', series: 'bh', thumb: null })),
   recordings: SAMPLE_RECORDINGS.map((r) => ({ ...r, href: '#' })),
   preview: null,
 };
@@ -118,6 +118,7 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
       acts: actsFor(next),
       details: details(to12h(next.doorsTime) ?? '7PM'),
       action: { href: `/shows/${next.catalogueId}`, label: 'RSVP' },
+      flyer: next.flyer ? { src: next.flyer, alt: `${next.title} flyer` } : null,
     },
     rows: upcoming.slice(1).map((show) => ({
       key: String(show.id),
@@ -126,6 +127,7 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
       date: shortDate(show.date),
       lineup: bandNames(show).join(' · ') || show.title,
       series: isFreshCuts(show.slug) ? 'fc' : 'bh',
+      thumb: show.flyer ?? null,
     })),
     recordings: past
       .flatMap((show) => show.videos.map((video) => ({ show, video })))
