@@ -188,8 +188,8 @@ export default async function TicketsPage({
         <section className="flex max-w-2xl flex-col gap-4">
           <SectionHeader label="Choose your donation" rule="none" />
           <p className="text-body-3 leading-normal">
-            No ticket is required for entry: donate online now, or pay what you can at the door. Donations go
-            straight to the artists and keeping the venue running. Pick whatever works for you.
+            No ticket is required for entry: donate online now, or pay what you can at the door. Pick whatever
+            works for you.
           </p>
           {capped && remaining !== null && (
             <p className="text-body-3 text-accent-red font-bold">
