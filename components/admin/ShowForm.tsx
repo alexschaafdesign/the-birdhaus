@@ -568,6 +568,36 @@ export default function ShowForm({
     }
   }
 
+  // Cancel (or restore) at once, like Delete: a cancelled show keeps its page
+  // with a notice and stops selling tickets. Sends only the status.
+  const [statusBusy, setStatusBusy] = useState(false);
+  async function handleStatusChange(next: 'scheduled' | 'cancelled') {
+    if (!initialValues?.id) return;
+    const question =
+      next === 'cancelled'
+        ? 'Cancel this show? Its page stays up with a "Cancelled" notice and ticket sales stop. ' +
+          'RSVPs aren\'t emailed and Square tickets aren\'t refunded: do those yourself.'
+        : 'Restore this show? Its page goes back to normal and tickets go back on sale.';
+    if (!confirm(question)) return;
+    setStatusBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/shows/${initialValues.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: next }),
+      });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(body?.error || 'Failed to update the show');
+      set('status', next);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update the show');
+    } finally {
+      setStatusBusy(false);
+    }
+  }
+
   function set<K extends keyof FormState>(field: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [field]: value }));
   }
@@ -1458,7 +1488,24 @@ export default function ShowForm({
       {shows('overview') && (
       <>
       <Section title="Show details">
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.4fr)]">
+      {mode === 'edit' && form.status !== 'scheduled' && (
+        <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-body-3">
+          <StatusMark tone="problem">{form.status === 'cancelled' ? 'Cancelled' : 'Postponed'}</StatusMark>
+          {form.status === 'postponed' && initialValues?.rescheduledTo ? (
+            <span>
+              Moved to{' '}
+              <Link href={`/admin/shows/${initialValues.rescheduledTo.id}`} className="underline">
+                {initialValues.rescheduledTo.catalogueId} ({initialValues.rescheduledTo.date})
+              </Link>
+            </span>
+          ) : (
+            <span className="text-surface-ink/60">
+              The show page says so, and ticket sales are closed.
+            </span>
+          )}
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div>
           <label className={FORM.label}>Date*</label>
           <input
@@ -1469,75 +1516,21 @@ export default function ShowForm({
             disabled={dateFrozen || form.status === 'postponed'}
             className={`${inputClass} w-full min-w-0 appearance-none disabled:opacity-60`}
           />
-          {dateFrozen && (
-            <div className="mt-1.5 space-y-2 text-data-caption-13 text-surface-ink/60">
-              <p>
-                {initialValues?.announced ? 'Announced' : 'Past'}: the date is locked to this night&apos;s page.{' '}
-                {!isPastShow && form.status === 'scheduled' && initialValues?.status !== 'cancelled' && (
-                  <button
-                    type="button"
-                    onClick={() => setShowPostpone((v) => !v)}
-                    className="underline hover:text-accent-red"
-                  >
-                    Postpone…
-                  </button>
-                )}
-              </p>
-              {showPostpone && !isPastShow && form.status === 'scheduled' && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="date"
-                    value={postponeDate}
-                    onChange={(e) => setPostponeDate(e.target.value)}
-                    className={`${inputClass} min-w-0 appearance-none`}
-                    aria-label="New date"
-                  />
-                  <button
-                    type="button"
-                    onClick={handlePostpone}
-                    disabled={postponing || !postponeDate || postponeDate === savedDate}
-                    className=" bg-surface-ink px-3 py-1.5 text-data-caption-13 font-bold text-surface-paper disabled:opacity-40"
-                  >
-                    {postponing ? 'Postponing…' : 'Postpone to this date'}
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-        {mode === 'edit' && initialValues?.catalogueId && (
-          <div>
-            <label className={FORM.label}>Status</label>
-            {form.status === 'postponed' ? (
-              <p className="py-1.5 text-body-3">
-                Postponed
-                {initialValues.rescheduledTo && (
-                  <>
-                    {' → '}
-                    <Link href={`/admin/shows/${initialValues.rescheduledTo.id}`} className="underline">
-                      {initialValues.rescheduledTo.catalogueId} ({initialValues.rescheduledTo.date})
-                    </Link>
-                  </>
-                )}
-              </p>
-            ) : (
-              <select
-                value={form.status}
-                onChange={(e) => set('status', e.target.value as 'scheduled' | 'cancelled')}
-                className={`${inputClass} w-full`}
-              >
-                <option value="scheduled">Scheduled</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            )}
+          {mode === 'edit' && initialValues?.catalogueId && (
             <p className="mt-1.5 text-data-caption-13 text-surface-ink/60">
               Page:{' '}
-              <a href={`/shows/${initialValues.catalogueId}`} target="_blank" rel="noopener noreferrer" className=" underline">
+              <a href={`/shows/${initialValues.catalogueId}`} target="_blank" rel="noopener noreferrer" className="underline">
                 /shows/{initialValues.catalogueId}
               </a>
             </p>
-          </div>
-        )}
+          )}
+          {dateFrozen && (
+            <p className="mt-1 text-data-caption-13 text-surface-ink/60">
+              {initialValues?.announced ? 'Announced' : 'Past'}: the date is locked to this night&apos;s page.
+              {!isPastShow && form.status === 'scheduled' && ' To move it, use Postpone at the bottom.'}
+            </p>
+          )}
+        </div>
         <div className="flex gap-3">
           <div className="flex-1">
             <label className={FORM.label}>Doors time</label>
@@ -1925,11 +1918,46 @@ export default function ShowForm({
 
       {shows('archive') && videosPhotosSection(true)}
 
-      <div className="flex items-center justify-between pt-4 border-t border-surface-ink">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-surface-ink">
         {mode === 'edit' && (!section || section === 'overview') ? (
-          <button type="button" onClick={handleDelete} className="text-accent-red cursor-pointer hover:underline text-body-3">
-            Delete show
-          </button>
+          // The show's fate, kept apart from its details. Each acts at once,
+          // with a confirm. Postpone only once the date is locked (announced):
+          // before that, just change the date.
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-body-3">
+            {dateFrozen && !isPastShow && form.status === 'scheduled' && (
+              <button
+                type="button"
+                onClick={() => setShowPostpone((v) => !v)}
+                aria-expanded={showPostpone}
+                className="cursor-pointer hover:text-accent-red hover:underline"
+              >
+                Postpone…
+              </button>
+            )}
+            {form.status === 'scheduled' && !isPastShow && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange('cancelled')}
+                disabled={statusBusy}
+                className="cursor-pointer hover:text-accent-red hover:underline disabled:opacity-50"
+              >
+                Cancel show
+              </button>
+            )}
+            {form.status === 'cancelled' && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange('scheduled')}
+                disabled={statusBusy}
+                className="cursor-pointer hover:text-accent-red hover:underline disabled:opacity-50"
+              >
+                Restore show
+              </button>
+            )}
+            <button type="button" onClick={handleDelete} className="text-accent-red cursor-pointer hover:underline">
+              Delete show
+            </button>
+          </div>
         ) : (
           <span />
         )}
@@ -1948,6 +1976,28 @@ export default function ShowForm({
           </button>
         </div>
       </div>
+      {showPostpone && dateFrozen && !isPastShow && form.status === 'scheduled' && (
+        <div className="flex flex-wrap items-center gap-2 text-data-caption-13">
+          <label htmlFor="postpone-date" className="text-surface-ink/60">
+            New date
+          </label>
+          <input
+            id="postpone-date"
+            type="date"
+            value={postponeDate}
+            onChange={(e) => setPostponeDate(e.target.value)}
+            className={`${inputClass} min-w-0 appearance-none`}
+          />
+          <button
+            type="button"
+            onClick={handlePostpone}
+            disabled={postponing || !postponeDate || postponeDate === savedDate}
+            className={buttonClassName('primary', 's')}
+          >
+            {postponing ? 'Postponing…' : 'Postpone to this date'}
+          </button>
+        </div>
+      )}
     </form>
     </>
   );
