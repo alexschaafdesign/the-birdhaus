@@ -22,6 +22,7 @@ import {
   type ScheduleRow,
 } from './advance-email';
 import { getAdvanceWatchers } from './advance-watchers';
+import { timesFromSchedule } from './schedule-board';
 
 export type { ScheduleRow } from './advance-email';
 
@@ -505,6 +506,12 @@ async function upsertShowAdvance(
           updated_at = now()
     returning reply_token
   `;
+  // The schedule owns the show's doors / music times once it has them: copy
+  // them onto the show now, so the public page, Square setup and the rest
+  // don't wait for an Overview save (whose form may still hold the old times).
+  const times = timesFromSchedule(saved.schedule);
+  if (times.doorsTime) await sql`update shows set doors_time = ${times.doorsTime} where id = ${showId}`;
+  if (times.showTime) await sql`update shows set show_time = ${times.showTime} where id = ${showId}`;
   return row.reply_token;
 }
 

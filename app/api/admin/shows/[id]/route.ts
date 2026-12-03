@@ -35,6 +35,8 @@ import {
 import { SITE_URL } from '@/lib/site';
 import { getAdminSession, requireAdmin } from '@/lib/admin-session';
 import { notifySoundEngineerNeeded } from '@/lib/sound-queue';
+import { getSavedScheduleRows } from '@/lib/advance';
+import { timesFromSchedule } from '@/lib/schedule-board';
 
 // Maps the camelCase keys the client sends (matching the `Show` interface) to
 // their snake_case columns for the plain text/URL fields. Fields with their own
@@ -93,6 +95,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: 'Title cannot be empty' }, { status: 400 });
     }
     updates.push({ column, value: trimmed });
+  }
+
+  // A time the schedule sets wins over what the form sent: the form locks that
+  // field, and a form opened before the schedule existed would otherwise save
+  // its stale (often empty) time over it.
+  if ('doorsTime' in body || 'showTime' in body) {
+    const scheduleTimes = timesFromSchedule(await getSavedScheduleRows(showId));
+    for (const u of updates) {
+      if (u.column === 'doors_time' && scheduleTimes.doorsTime) u.value = scheduleTimes.doorsTime;
+      if (u.column === 'show_time' && scheduleTimes.showTime) u.value = scheduleTimes.showTime;
+    }
   }
 
   if ('date' in body) {
