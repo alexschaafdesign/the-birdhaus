@@ -1,6 +1,12 @@
 'use client';
 
 import { useState } from 'react';
+import type { DonationTier } from '@/lib/donation-tiers';
+
+// "$20" — whole dollars drop the cents. (lib/donation-tiers has the server copy.)
+function dollars(cents: number): string {
+  return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0 });
+}
 
 // Basic RFC-ish format check.
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -61,13 +67,40 @@ const LOOK = {
   fieldError: 'text-body-3 text-accent-red mt-1.5',
   checkbox: 'accent-surface-ink size-4',
   checkLabel: 'text-body-3',
+  choice: 'border-surface-ink/40 flex cursor-pointer items-center gap-2.5 border-2 px-3 py-2',
+  choiceOn: 'border-surface-ink bg-surface-paper-shade',
+  total: 'text-body-3 mt-2 leading-normal',
   submit:
     'bg-surface-ink text-surface-paper ui-hover:bg-accent-red text-ui-button-15 h-13 w-full font-bold tracking-[--spacing(0.25)] transition-colors disabled:opacity-30',
   // Plain red text, no box (same as the account and contact forms).
   error: 'text-accent-red text-body-3 leading-normal',
 } as const;
 
-export default function RSVPForm({ showId, ticketUrl }: { showId: number; ticketUrl?: string }) {
+// Online donation, offered right in the form when the show sells Birdhaus
+// Square tickets: pick a tier and the RSVP goes straight on to Square for the
+// whole party (qty = guests), so the count can't drift between the two steps.
+export type RsvpDonation = {
+  // /shows/<slug>/checkout: mints a fresh Square link for ?tier=<cents>&qty=<n>.
+  checkoutUrl: string;
+  // /shows/<id>/tickets, for the "donate later" link after a door-pay RSVP.
+  ticketsUrl: string;
+  tiers: DonationTier[];
+  // Most tickets one checkout may cover (10, or what's left under the cap).
+  maxQty: number;
+};
+
+const GUEST_OPTIONS = Array.from({ length: 10 }, (_, i) => String(i + 1));
+
+export default function RSVPForm({
+  showId,
+  ticketUrl,
+  donation,
+}: {
+  showId: number;
+  // Legacy: a direct ticket link, offered after the RSVP. Unused when `donation` is set.
+  ticketUrl?: string;
+  donation?: RsvpDonation;
+}) {
   const c = LOOK;
   const [formData, setFormData] = useState({
     name: '',
@@ -75,6 +108,16 @@ export default function RSVPForm({ showId, ticketUrl }: { showId: number; ticket
     guests: '1',
     emailList: false,
   });
+  // The chosen tier in cents; 0 = pay at the door.
+  const [tier, setTier] = useState(0);
+  // The party size that was submitted, for the success panel's links.
+  const [submittedGuests, setSubmittedGuests] = useState(1);
+  // Set when the RSVP saved and we're sending the browser on to Square.
+  const [checkoutHref, setCheckoutHref] = useState<string | null>(null);
+
+  const guests = Number(formData.guests);
+  const offerTiers = donation && donation.tiers.length > 0 ? donation : null;
+  const tooMany = Boolean(offerTiers && tier > 0 && guests > offerTiers.maxQty);
   // Honeypot — hidden from real users, only bots fill it. Sent to the server,
   // which silently drops any submission that has it set.
   const [website, setWebsite] = useState('');
@@ -90,6 +133,7 @@ export default function RSVPForm({ showId, ticketUrl }: { showId: number; ticket
       return;
     }
     setEmailError(null);
+    if (tooMany) return;
 
     setStatus('submitting');
 
@@ -111,8 +155,15 @@ export default function RSVPForm({ showId, ticketUrl }: { showId: number; ticket
 
       if (!response.ok) throw new Error('RSVP submission failed');
 
+      setSubmittedGuests(guests);
       setStatus('success');
       setFormData({ name: '', email: '', guests: '1', emailList: false });
+      if (offerTiers && tier > 0) {
+        // Same tab: a new window opened after an await is blocked as a popup.
+        const href = `${offerTiers.checkoutUrl}?tier=${tier}&qty=${guests}`;
+        setCheckoutHref(href);
+        window.location.assign(href);
+      }
     } catch (error) {
       setStatus('error');
     }
@@ -123,24 +174,35 @@ export default function RSVPForm({ showId, ticketUrl }: { showId: number; ticket
       <h2 className={c.title}>RSVP for this show</h2>
       <p className={c.intro}>
         RSVP below to get the venue address and show details emailed to you.
-        {ticketUrl && (
+        {!offerTiers && ticketUrl && (
           <> After submitting, you&apos;ll have the option to <strong>donate online</strong> to guarantee your spot.</>
+        )}
+        {offerTiers && (
+          <> Donate online now to guarantee your spot, or pay what you can at the door.</>
         )}
       </p>
 
-      {status === 'success' ? (
+      {status === 'success' && checkoutHref ? (
+        <div className={c.success} role="status">
+          <p className="font-bold">You&apos;re on the list.</p>
+          <p className="mt-1">Taking you to Square to donate…</p>
+          <a href={checkoutHref} className="mt-2 inline-block underline underline-offset-2">
+            Not moving? Continue to Square →
+          </a>
+        </div>
+      ) : status === 'success' ? (
         <div className="space-y-4">
           <div className={c.success}>
             Thanks for your RSVP! Check your email for the full details.
           </div>
-          {ticketUrl && (
+          {(offerTiers || ticketUrl) && (
             <div className={c.upsell}>
               <p className={c.upsellTitle}>🎟 Want to guarantee your spot?</p>
               <p className={c.upsellText}>
                 RSVPs are first-come, first-served and the venue is small. Donating online in advance means you&apos;re in — no matter how packed it gets.
               </p>
               <a
-                href={ticketUrl}
+                href={offerTiers ? `${offerTiers.ticketsUrl}?qty=${submittedGuests}` : ticketUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={c.upsellButton}
@@ -217,13 +279,60 @@ export default function RSVPForm({ showId, ticketUrl }: { showId: number; ticket
               onChange={(e) => setFormData({ ...formData, guests: e.target.value })}
               className={c.input}
             >
-              <option value="1">1</option>
-              <option value="2">2</option>
-              <option value="3">3</option>
-              <option value="4">4</option>
-              <option value="5">5+</option>
+              {GUEST_OPTIONS.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
             </select>
           </div>
+
+          {offerTiers && (
+            <fieldset>
+              <legend className={c.label}>Donate online now?</legend>
+              <div className="flex flex-col gap-1.5">
+                <label className={`${c.choice} ${tier === 0 ? c.choiceOn : ''}`}>
+                  <input
+                    type="radio"
+                    name="tier"
+                    checked={tier === 0}
+                    onChange={() => setTier(0)}
+                    className={c.checkbox}
+                  />
+                  <span className="text-body-3">No, I&apos;ll pay what I can at the door</span>
+                </label>
+                {offerTiers.tiers.map((t) => (
+                  <label key={t.amountCents} className={`${c.choice} ${tier === t.amountCents ? c.choiceOn : ''}`}>
+                    <input
+                      type="radio"
+                      name="tier"
+                      checked={tier === t.amountCents}
+                      onChange={() => setTier(t.amountCents)}
+                      className={c.checkbox}
+                    />
+                    <span className="text-body-3">
+                      <strong>{dollars(t.amountCents)}</strong> each
+                      {t.name && t.name !== dollars(t.amountCents) && (
+                        <span className="text-surface-ink/60"> · {t.name}</span>
+                      )}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {tier > 0 &&
+                (tooMany ? (
+                  <p className={c.fieldError} role="alert">
+                    Only {offerTiers.maxQty} spot{offerTiers.maxQty === 1 ? '' : 's'} left online. Lower the
+                    number of guests to {offerTiers.maxQty}, or pay what you can at the door.
+                  </p>
+                ) : (
+                  <p className={c.total}>
+                    {guests} × {dollars(tier)} = <strong>{dollars(tier * guests)}</strong>. You&apos;ll pay on
+                    Square next, one donation for your whole party.
+                  </p>
+                ))}
+            </fieldset>
+          )}
 
           <div className="flex items-center gap-2.5">
             <input
@@ -240,10 +349,14 @@ export default function RSVPForm({ showId, ticketUrl }: { showId: number; ticket
 
           <button
             type="submit"
-            disabled={status === 'submitting'}
+            disabled={status === 'submitting' || tooMany}
             className={c.submit}
           >
-            {status === 'submitting' ? 'Submitting...' : 'Submit RSVP'}
+            {status === 'submitting'
+              ? 'Submitting...'
+              : offerTiers && tier > 0
+                ? `RSVP & donate ${dollars(tier * guests)} →`
+                : 'Submit RSVP'}
           </button>
 
           {status === 'error' && (

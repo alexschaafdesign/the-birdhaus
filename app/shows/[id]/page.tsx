@@ -10,6 +10,8 @@ import {
 } from '@/lib/shows';
 import { bandNames, billedName, freshCutsTag, isFreshCuts, to24h } from '@/lib/catalogue';
 import { getAllBands } from '@/lib/bands';
+import { getDonationTiers, isOwnTicketsUrl, maxCheckoutQty, type DonationTier } from '@/lib/donation-tiers';
+import type { RsvpDonation } from '@/components/RSVPForm';
 import { getPhotosFromFolder } from '@/lib/cloudinary';
 import {
   archiveTotals,
@@ -179,11 +181,23 @@ async function ShowNight({
   ticketsClosed: boolean;
 }) {
   const ahead = state === 'upcoming' || state === 'tonight';
-  const [bands, availability, replacement] = await Promise.all([
+  // Birdhaus Square tickets with the RSVP form on: the form offers the tiers.
+  const sellsInForm = ahead && show.rsvpForm && isOwnTicketsUrl(show.ticketUrl);
+  const [bands, availability, replacement, tiers] = await Promise.all([
     getAllBands(),
     ahead ? getTicketAvailability(show.id, show.ticketLimit ?? null) : null,
     state === 'postponed' && show.rescheduledTo ? getShowById(show.rescheduledTo) : null,
+    sellsInForm ? getDonationTiers(show.id) : ([] as DonationTier[]),
   ]);
+  const donation: RsvpDonation | undefined =
+    tiers.length > 0
+      ? {
+          checkoutUrl: `/shows/${show.slug}/checkout`,
+          ticketsUrl: `/shows/${show.catalogueId}/tickets`,
+          tiers,
+          maxQty: maxCheckoutQty(availability?.remaining ?? null),
+        }
+      : undefined;
 
   // Per-show band entries can override name/bio, but rarely do; the band's own
   // profile is where bios actually live. Fall back to it.
@@ -253,7 +267,7 @@ async function ShowNight({
         )}
         {ahead && (
           <div className="flex flex-col gap-6">
-            <TicketPanel show={show} soldOut={availability?.soldOut ?? false} />
+            <TicketPanel show={show} soldOut={availability?.soldOut ?? false} donation={donation} />
           </div>
         )}
       </div>
@@ -272,7 +286,7 @@ async function ShowNight({
 
 // RSVP / tickets, as on the old show page: sold out replaces the form at the
 // ticket cap; a promoter's ticket link stands in when there's no RSVP form.
-function TicketPanel({ show, soldOut }: { show: Show; soldOut: boolean }) {
+function TicketPanel({ show, soldOut, donation }: { show: Show; soldOut: boolean; donation?: RsvpDonation }) {
   if (soldOut) {
     return (
       <Panel label="Online spots full">
@@ -282,7 +296,7 @@ function TicketPanel({ show, soldOut }: { show: Show; soldOut: boolean }) {
       </Panel>
     );
   }
-  if (show.rsvpForm) return <RSVPForm showId={show.id} ticketUrl={show.ticketUrl} />;
+  if (show.rsvpForm) return <RSVPForm showId={show.id} ticketUrl={show.ticketUrl} donation={donation} />;
   if (show.externalTicketUrl) {
     return (
       <Panel label="Tickets">

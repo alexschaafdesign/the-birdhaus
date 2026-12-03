@@ -1,5 +1,4 @@
 import { findShowSlugIgnoringCase, getShowById, getShowBySlug, getTicketAvailability, slugForShowParam } from '@/lib/shows';
-import { sql } from '@/lib/db';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import Link from 'next/link';
@@ -9,8 +8,9 @@ import { isStaging, outboundAllowed } from '@/lib/staging';
 import { SiteFrame } from '@/components/night/SiteFrame';
 import { Panel, StatusNotice } from '@/components/night/NightParts';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { ButtonArrow, buttonClassName } from '@/components/ui/Button';
 import { FORM } from '@/components/night/form';
+import { TierCheckoutForm } from '@/components/night/TierCheckoutForm';
+import { getDonationTiers, maxCheckoutQty } from '@/lib/donation-tiers';
 
 // Donation-tier picker (2027 frame). Ticket URL points here; each button opens
 // that tier's Square checkout. Kept dynamic so it always reflects the current
@@ -18,28 +18,6 @@ import { FORM } from '@/components/night/form';
 // place of everything), checkout disabled (off production), checkout error,
 // only-N-left, sold out, no tiers yet, the tiers.
 export const dynamic = 'force-dynamic';
-
-// One row per donation tier. A tier is buyable when it has a catalog variation
-// (used to mint a fresh on-demand Square link) or, in dev, a stored link.
-type TierLink = {
-  tierLabel: string;
-  amountCents: number;
-  variationId: string | null;
-  url: string | null;
-};
-
-function tierName(label: string): string {
-  // "Reduced donation ($10)" -> "Reduced donation"; the amount is shown separately.
-  return label.replace(/\s*\(\$\d+(?:\.\d{2})?\)\s*$/, '').trim() || label;
-}
-
-function dollars(cents: number): string {
-  return (cents / 100).toLocaleString('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 0,
-  });
-}
 
 export async function generateMetadata({
   params,
@@ -57,7 +35,7 @@ export default async function TicketsPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ checkout_error?: string; sold_out?: string; left?: string; checkout?: string }>;
+  searchParams: Promise<{ checkout_error?: string; sold_out?: string; left?: string; checkout?: string; qty?: string }>;
 }) {
   // The segment is a catalogue id or an old slug (Phase 3 turns slugs into
   // 308s to the id); the ticket code below still keys on the slug.
@@ -120,7 +98,11 @@ export default async function TicketsPage({
   // than remain; the sold-out state itself is derived from live availability below.
   // `checkout=disabled` is where /checkout sends everyone off production
   // (lib/staging.ts); ignored on production, where checkout runs.
-  const { checkout_error: checkoutError, left: leftParam, checkout } = await searchParams;
+  const { checkout_error: checkoutError, left: leftParam, checkout, qty: qtyParam } = await searchParams;
+  // The party size from the RSVP (success panel / confirmation email link):
+  // every tier's quantity starts there instead of at 1.
+  const partySize = Number.parseInt(qtyParam ?? '', 10);
+  const defaultQty = Number.isInteger(partySize) && partySize > 0 ? partySize : 1;
   const host = (await headers()).get('host');
   const checkoutDisabled = checkout === 'disabled' && !outboundAllowed(host);
 
@@ -129,22 +111,12 @@ export default async function TicketsPage({
   const capped = availability.limit !== null;
   const remaining = availability.remaining;
 
-  const links = await sql<TierLink[]>`
-    select tier_label as "tierLabel", amount_cents as "amountCents",
-           square_variation_id as "variationId", url
-    from show_square_links
-    where show_id = ${show.id}
-    order by amount_cents
-  `;
-
-  // A tier is buyable if we can start a checkout for it: a catalog variation to
-  // mint a fresh on-demand link from (prod), or a stored link as a dev fallback.
-  // When a cap is set and reached, nothing is buyable.
+  // Each tier a buyer can start a checkout for; nothing when the cap is reached.
   const soldOut = availability.soldOut;
-  const tiers = soldOut ? [] : links.filter((l) => l.variationId || l.url);
+  const tiers = soldOut ? [] : await getDonationTiers(show.id);
 
   // Cap the qty selector to what's left (never above 10, always at least 1).
-  const maxQty = capped && remaining !== null ? Math.min(10, Math.max(1, remaining)) : 10;
+  const maxQty = maxCheckoutQty(capped ? remaining : null);
 
   return (
     <SiteFrame stats={null} navPath="/shows">
@@ -205,44 +177,13 @@ export default async function TicketsPage({
             <ul className="border-surface-ink/20 flex flex-col border-t">
               {tiers.map((tier) => (
                 <li key={tier.amountCents} className="border-surface-ink/20 border-b">
-                  {/* A GET <form> (not next/link) so the route handler isn't
-                      prefetched — each submit mints a fresh Square link, so we
-                      only want it on click. The quantity <select> lets buyers
-                      cover their whole party in one checkout (Square's own page
-                      has no quantity field, so we set it here). */}
-                  <form
+                  <TierCheckoutForm
                     action={`/shows/${show.slug}/checkout`}
-                    method="GET"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-4"
-                  >
-                    <input type="hidden" name="tier" value={tier.amountCents} />
-                    <span className="text-ui-nav-item-14 min-w-0 leading-[1.3] font-bold tracking-[--spacing(0.25)] uppercase">
-                      {tierName(tier.tierLabel)}
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <label className="flex items-center gap-2">
-                        <span className="text-data-overline-11 font-bold tracking-[--spacing(0.625)] uppercase">Qty</span>
-                        <select
-                          name="qty"
-                          defaultValue="1"
-                          aria-label={`Quantity for ${tierName(tier.tierLabel)}`}
-                          className={`${FORM.field} w-auto py-1.5 font-bold`}
-                        >
-                          {Array.from({ length: maxQty }, (_, i) => i + 1).map((n) => (
-                            <option key={n} value={n}>
-                              {n}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button type="submit" className={`${buttonClassName('primary', 's')} cursor-pointer`}>
-                        {dollars(tier.amountCents)}
-                        <ButtonArrow size="s" />
-                      </button>
-                    </div>
-                  </form>
+                    name={tier.name}
+                    amountCents={tier.amountCents}
+                    maxQty={maxQty}
+                    defaultQty={defaultQty}
+                  />
                 </li>
               ))}
             </ul>

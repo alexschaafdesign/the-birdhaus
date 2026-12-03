@@ -1,4 +1,5 @@
 import { getResendClient } from './email';
+import { isOwnTicketsUrl } from './donation-tiers';
 import type { Show } from './shows';
 import { splitName } from './name';
 import { SITE_URL } from './site';
@@ -23,7 +24,9 @@ function formatShowDate(isoDate: string): string {
 // link, and the doors line only when both times are set.
 export function renderRsvpConfirmationEmail(
   show: Show,
-  name: string
+  name: string,
+  // The party size RSVP'd, so the donate link opens /tickets at that quantity.
+  guests = 1
 ): { subject: string; html: string; text: string } {
   const showName = show.title;
   const formattedDate = formatShowDate(show.date);
@@ -31,7 +34,9 @@ export function renderRsvpConfirmationEmail(
   const flyerUrl = show.flyer;
   // Off production lib/shows' guard may have turned a Square link into a
   // relative /checkout path; an email needs it absolute.
-  const ticketUrl = show.ticketUrl?.startsWith('/') ? `${SITE_URL}${show.ticketUrl}` : show.ticketUrl;
+  const absTicketUrl = show.ticketUrl?.startsWith('/') ? `${SITE_URL}${show.ticketUrl}` : show.ticketUrl;
+  const ticketUrl =
+    absTicketUrl && guests > 1 && isOwnTicketsUrl(absTicketUrl) ? `${absTicketUrl}?qty=${guests}` : absTicketUrl;
   const firstName = splitName(name).firstName;
   const greeting = firstName ? `hi ${firstName}!` : 'hi there!';
   const e = escapeEmail;
@@ -180,15 +185,17 @@ export async function sendRsvpConfirmationEmail({
   show,
   name,
   email,
+  guests = 1,
 }: {
   show: Show;
   name: string;
   email: string;
+  guests?: number;
 }): Promise<void> {
   const from = process.env.RESEND_FROM_EMAIL;
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
-  const { subject, html, text } = renderRsvpConfirmationEmail(show, name);
+  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests);
   const { error } = await getResendClient('rsvp-confirmation').emails.send({
     from,
     to: email,

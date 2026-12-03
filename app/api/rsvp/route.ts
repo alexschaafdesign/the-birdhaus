@@ -82,7 +82,7 @@ export async function POST(request: Request) {
   `;
 
   try {
-    await sendRsvpConfirmationEmail({ show, name, email });
+    await sendRsvpConfirmationEmail({ show, name, email, guests });
     await sql`update rsvps set confirmation_email_sent_at = now() where id = ${rsvp.id}`;
   } catch (err) {
     console.error('[rsvp] Failed to send confirmation email:', err);
