@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react';
 import { getAllShows, getNightDateCentral } from '@/lib/shows';
 import { getOpenDates } from '@/lib/available-dates';
 import { isAdminSession } from '@/lib/admin-session';
+import { isStaging } from '@/lib/staging';
 import type { Show } from '@/lib/shows';
 import {
   bandNames,
@@ -31,9 +32,11 @@ import {
 
 // The home page (2027), composed from the DS primitives in components/ui —
 // Figma THE BIRDHAUS, "Home / Desktop 1440 — components" (235:8286). It
-// replaced the old home, /upcoming and /shows (both 308 here). Admins also get
-// a preview of what the public can't see: unannounced upcoming shows and open
-// dates, each linking into admin. ?sample swaps in the mockup's placeholder
+// replaced the old home, /upcoming and /shows (both 308 here). Admins can also
+// get a preview of what the public can't see: unannounced upcoming shows and
+// open dates, each linking into admin. On the live site it's off unless asked
+// for with ?preview, so the page looks as the public sees it; on dev and
+// staging it's always on. ?sample swaps in the mockup's placeholder
 // content (components/night/home-sample.ts) to check the layout against Figma.
 
 export const metadata: Metadata = {
@@ -85,7 +88,7 @@ const SAMPLE: Model = {
   preview: null,
 };
 
-async function liveModel(): Promise<Model> {
+async function liveModel(wantPreview: boolean): Promise<Model> {
   const [shows, isAdmin] = await Promise.all([getAllShows(), isAdminSession()]);
   // A night runs until 5am, so a late show stays the next show past midnight
   // (same rule as the show page).
@@ -134,7 +137,7 @@ async function liveModel(): Promise<Model> {
         title: video.title || bandNames(show).join(' · ') || show.title,
         thumbnail: `https://i.ytimg.com/vi/${video.youtube}/mqdefault.jpg`,
       })),
-    preview: isAdmin ? await adminPreview(shows, today) : null,
+    preview: isAdmin && wantPreview ? await adminPreview(shows, today) : null,
   };
 }
 
@@ -175,9 +178,10 @@ export default async function HomePage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { sample } = await searchParams;
+  const { sample, preview: previewParam } = await searchParams;
+  const live = process.env.VERCEL_ENV === 'production' && !isStaging();
   const { stats, next, rows, recordings, preview } =
-    sample !== undefined ? SAMPLE : await liveModel();
+    sample !== undefined ? SAMPLE : await liveModel(!live || previewParam !== undefined);
 
   return (
     <main
