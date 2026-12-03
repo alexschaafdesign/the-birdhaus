@@ -531,43 +531,10 @@ export default function ShowForm({
     todos.bands && bandsShort > 0 ? `Need ${bandsShort} more band${bandsShort === 1 ? '' : 's'}` : null;
 
   // Once saved as announced, or once it's happened, the date is frozen with
-  // the show's /shows/ id: moving it is a Postpone (a new night with its own
-  // id), never an edit. Judged on what's saved, not the unsaved checkbox, so
-  // a draft can still be re-dated and announced in one save.
-  const savedDate = initialValues?.date ?? '';
+  // the show's /shows/ id: a show that moves is cancelled and created again on
+  // the new date. Judged on what's saved, not the unsaved checkbox, so a draft
+  // can still be re-dated and announced in one save.
   const dateFrozen = mode === 'edit' && (Boolean(initialValues?.announced) || isPast);
-  const [postponeDate, setPostponeDate] = useState('');
-  const [postponing, setPostponing] = useState(false);
-  const [showPostpone, setShowPostpone] = useState(false);
-
-  async function handlePostpone() {
-    if (!initialValues?.id || !/^\d{4}-\d{2}-\d{2}$/.test(postponeDate)) return;
-    if (
-      !confirm(
-        `Postpone to ${postponeDate}? This creates the new night as its own show and marks this one postponed. ` +
-          'Square tickets are not moved: set them up on the new show, and handle refunds in Square.'
-      )
-    ) {
-      return;
-    }
-    setPostponing(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/admin/shows/${initialValues.id}/postpone`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: postponeDate }),
-      });
-      const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(body?.error || 'Failed to postpone');
-      router.push(`/admin/shows/${body.id}`);
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to postpone');
-      setPostponing(false);
-    }
-  }
-
   // Cancel (or restore) at once, like Delete: a cancelled show keeps its page
   // with a notice and stops selling tickets. Sends only the status.
   const [statusBusy, setStatusBusy] = useState(false);
@@ -1527,7 +1494,8 @@ export default function ShowForm({
           {dateFrozen && (
             <p className="mt-1 text-data-caption-13 text-surface-ink/60">
               {initialValues?.announced ? 'Announced' : 'Past'}: the date is locked to this night&apos;s page.
-              {!isPastShow && form.status === 'scheduled' && ' To move it, use Postpone at the bottom.'}
+              {!isPastShow && form.status === 'scheduled' &&
+                ' If the show moves, cancel it (at the bottom) and create the new date.'}
             </p>
           )}
         </div>
@@ -1921,19 +1889,8 @@ export default function ShowForm({
       <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-surface-ink">
         {mode === 'edit' && (!section || section === 'overview') ? (
           // The show's fate, kept apart from its details. Each acts at once,
-          // with a confirm. Postpone only once the date is locked (announced):
-          // before that, just change the date.
+          // with a confirm.
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-body-3">
-            {dateFrozen && !isPastShow && form.status === 'scheduled' && (
-              <button
-                type="button"
-                onClick={() => setShowPostpone((v) => !v)}
-                aria-expanded={showPostpone}
-                className="cursor-pointer hover:text-accent-red hover:underline"
-              >
-                Postpone…
-              </button>
-            )}
             {form.status === 'scheduled' && !isPastShow && (
               <button
                 type="button"
@@ -1976,28 +1933,6 @@ export default function ShowForm({
           </button>
         </div>
       </div>
-      {showPostpone && dateFrozen && !isPastShow && form.status === 'scheduled' && (
-        <div className="flex flex-wrap items-center gap-2 text-data-caption-13">
-          <label htmlFor="postpone-date" className="text-surface-ink/60">
-            New date
-          </label>
-          <input
-            id="postpone-date"
-            type="date"
-            value={postponeDate}
-            onChange={(e) => setPostponeDate(e.target.value)}
-            className={`${inputClass} min-w-0 appearance-none`}
-          />
-          <button
-            type="button"
-            onClick={handlePostpone}
-            disabled={postponing || !postponeDate || postponeDate === savedDate}
-            className={buttonClassName('primary', 's')}
-          >
-            {postponing ? 'Postponing…' : 'Postpone to this date'}
-          </button>
-        </div>
-      )}
     </form>
     </>
   );
