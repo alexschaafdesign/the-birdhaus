@@ -320,56 +320,61 @@ export function NightNotes({ description, html }: { description?: string; html?:
   );
 }
 
+type SeriesStripItem = {
+  name: string;
+  slug: string;
+  number: number;
+  total: number;
+  prev: { catalogueId: string; number: number } | null;
+  next: { catalogueId: string; number: number } | null;
+};
+
 // "PART OF WINTER SHINDIG · NIGHT 2 OF 4", linking to the series page, with
-// the series' previous / next nights. Any state, under the header.
-export function SeriesStrip({
-  series,
-}: {
-  series: {
-    name: string;
-    slug: string;
-    number: number;
-    total: number;
-    prev: { catalogueId: string; number: number } | null;
-    next: { catalogueId: string; number: number } | null;
-  };
-}) {
+// the series' previous / next nights: one line per series the night is in
+// (Winter Shindig and Fresh Cuts, say). Any state, under the header.
+export function SeriesStrip({ series }: { series: SeriesStripItem[] }) {
+  if (series.length === 0) return null;
   return (
-    <nav
-      aria-label={`${series.name} series`}
-      className="border-surface-ink text-ui-nav-item-14 -mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-y-2 py-3 leading-[1.3] tracking-[--spacing(0.25)] uppercase"
-    >
-      <p>
-        Part of{' '}
-        <Link href={`/series/${series.slug}`} className="ui-hover:text-accent-red font-bold underline underline-offset-4">
-          {series.name}
-        </Link>
-        {series.number > 0 && (
-          <span>
-            {' '}
-            · Night {series.number}
-            {series.total > 1 ? ` of ${series.total}` : ''}
-          </span>
-        )}
-      </p>
-      {(series.prev || series.next) && (
-        <span className="flex gap-6">
-          {series.prev && (
-            <NavLink href={`/shows/${series.prev.catalogueId}`} className="flex items-center gap-2">
-              <span className="inline-flex rotate-180">
-                <ButtonArrow size="s" />
+    <div className="border-surface-ink divide-surface-ink -mt-4 flex flex-col divide-y border-y-2">
+      {series.map((s) => (
+        <nav
+          key={s.slug}
+          aria-label={`${s.name} series`}
+          className="text-ui-nav-item-14 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 leading-[1.3] tracking-[--spacing(0.25)] uppercase"
+        >
+          <p>
+            Part of{' '}
+            <Link href={`/series/${s.slug}`} className="ui-hover:text-accent-red font-bold underline underline-offset-4">
+              {s.name}
+            </Link>
+            {s.number > 0 && (
+              <span>
+                {' '}
+                · Night {s.number}
+                {s.total > 1 ? ` of ${s.total}` : ''}
               </span>
-              Night {series.prev.number}
-            </NavLink>
+            )}
+          </p>
+          {(s.prev || s.next) && (
+            <span className="flex gap-6">
+              {s.prev && (
+                <NavLink href={`/shows/${s.prev.catalogueId}`} className="flex items-center gap-2">
+                  <span className="inline-flex rotate-180">
+                    <ButtonArrow size="s" />
+                  </span>
+                  Night {s.prev.number}
+                </NavLink>
+              )}
+              {s.next && (
+                <NavLink href={`/shows/${s.next.catalogueId}`} className="flex items-center gap-2">
+                  Night {s.next.number}
+                  <ButtonArrow size="s" />
+                </NavLink>
+              )}
+            </span>
           )}
-          {series.next && (
-            <NavLink href={`/shows/${series.next.catalogueId}`} className="flex items-center gap-2">
-              Night {series.next.number}
-              <ButtonArrow size="s" />
-            </NavLink>
-          )}
-        </span>
-      )}
-    </nav>
+        </nav>
+      ))}
+    </div>
   );
 }

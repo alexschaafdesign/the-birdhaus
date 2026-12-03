@@ -76,6 +76,7 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
           phone: band.phone,
           notes: band.notes,
           rateNotes: band.rateNotes,
+          comped: band.comped,
           doorCode: band.doorCode,
           archived: band.archived,
           url: band.token ? bookingUrl(band.token) : null,

@@ -1,8 +1,11 @@
+import type postgres from 'postgres';
 import { sql } from './db';
+import type { ShowSeries } from './shows';
 
-// Series (132_series.sql): a named run of shows, e.g. Winter Shindig. A series
-// only groups shows; each night keeps its own lineup, tickets and settlement.
-// shows.series_id points at the series, shows.series_number is "Night 2".
+// Series (132_series.sql, 133_show_series.sql): a named run of shows, e.g.
+// Winter Shindig or Fresh Cuts. A series only groups shows; each night keeps
+// its own lineup, tickets and settlement. A show can be in several series
+// (show_series), with its own "Night N" in each.
 
 export interface SeriesOption {
   id: number;
@@ -16,7 +19,7 @@ export interface SeriesOption {
 export async function getSeriesOptions(): Promise<SeriesOption[]> {
   const rows = await sql<Array<{ id: string; name: string; slug: string; max_number: number | null }>>`
     select s.id, s.name, s.slug,
-      (select max(sh.series_number) from shows sh where sh.series_id = s.id) as max_number
+      (select max(ss.night_number) from show_series ss where ss.series_id = s.id) as max_number
     from series s
     order by s.name asc
   `;
@@ -46,7 +49,8 @@ export async function getSeriesList(): Promise<SeriesListItem[]> {
       min(sh.date)::text as first_date,
       max(sh.date)::text as last_date
     from series s
-    left join shows sh on sh.series_id = s.id
+    left join show_series ss on ss.series_id = s.id
+    left join shows sh on sh.id = ss.show_id
     group by s.id
     order by max(sh.date) desc nulls first, s.name asc
   `;
@@ -69,13 +73,16 @@ export interface SeriesProfile {
   flyer: string | null;
 }
 
-export async function getSeriesProfile(id: number): Promise<SeriesProfile | null> {
-  const [row] = await sql<
-    Array<{ id: string; name: string; slug: string; tagline: string | null; description_markdown: string; flyer: string | null }>
-  >`
-    select id, name, slug, tagline, description_markdown, flyer from series where id = ${id}
-  `;
-  if (!row) return null;
+type SeriesRow = {
+  id: string;
+  name: string;
+  slug: string;
+  tagline: string | null;
+  description_markdown: string;
+  flyer: string | null;
+};
+
+function toProfile(row: SeriesRow): SeriesProfile {
   return {
     id: Number(row.id),
     name: row.name,
@@ -84,6 +91,20 @@ export async function getSeriesProfile(id: number): Promise<SeriesProfile | null
     description: row.description_markdown,
     flyer: row.flyer,
   };
+}
+
+export async function getSeriesProfile(id: number): Promise<SeriesProfile | null> {
+  const [row] = await sql<SeriesRow[]>`
+    select id, name, slug, tagline, description_markdown, flyer from series where id = ${id}
+  `;
+  return row ? toProfile(row) : null;
+}
+
+export async function getSeriesBySlug(slug: string): Promise<SeriesProfile | null> {
+  const [row] = await sql<SeriesRow[]>`
+    select id, name, slug, tagline, description_markdown, flyer from series where slug = ${slug.toLowerCase()}
+  `;
+  return row ? toProfile(row) : null;
 }
 
 export interface SeriesShow {
@@ -91,102 +112,108 @@ export interface SeriesShow {
   slug: string;
   title: string;
   date: string;
-  seriesNumber: number | null;
+  nightNumber: number | null;
   status: 'scheduled' | 'cancelled' | 'postponed';
 }
 
 // The series' nights in date order (night number breaks a same-day tie).
 export async function getSeriesShows(seriesId: number): Promise<SeriesShow[]> {
   const rows = await sql<
-    Array<{ id: string; slug: string; title: string; date: string; series_number: number | null; status: SeriesShow['status'] }>
+    Array<{ id: string; slug: string; title: string; date: string; night_number: number | null; status: SeriesShow['status'] }>
   >`
-    select id, slug, title, date::text as date, series_number, status
-    from shows
-    where series_id = ${seriesId}
-    order by date asc, series_number asc nulls last, id asc
+    select sh.id, sh.slug, sh.title, sh.date::text as date, ss.night_number, sh.status
+    from show_series ss
+    join shows sh on sh.id = ss.show_id
+    where ss.series_id = ${seriesId}
+    order by sh.date asc, ss.night_number asc nulls last, sh.id asc
   `;
   return rows.map((r) => ({
     id: Number(r.id),
     slug: r.slug,
     title: r.title,
     date: r.date,
-    seriesNumber: r.series_number,
+    nightNumber: r.night_number,
     status: r.status,
   }));
 }
 
-// Validates the show form's series fields. undefined = not sent (leave alone).
-export function parseSeriesId(input: unknown): number | null | undefined | 'invalid' {
-  if (input === undefined) return undefined;
-  if (input === null || input === '') return null;
-  const n = Number(input);
-  return Number.isInteger(n) && n > 0 ? n : 'invalid';
+// ---- show form input -------------------------------------------------------------
+
+export interface SeriesMembershipInput {
+  seriesId: number;
+  nightNumber: number | null;
 }
 
-export function parseSeriesNumber(input: unknown): number | null | undefined | 'invalid' {
+// The show form sends `series: [{ seriesId, nightNumber }]`. undefined = not
+// sent (leave memberships alone); 'invalid' = reject the save.
+export function parseSeriesMemberships(input: unknown): SeriesMembershipInput[] | undefined | 'invalid' {
   if (input === undefined) return undefined;
-  if (input === null || input === '') return null;
-  const n = Number(input);
-  return Number.isInteger(n) && n > 0 ? n : 'invalid';
+  if (!Array.isArray(input)) return 'invalid';
+  const out: SeriesMembershipInput[] = [];
+  const seen = new Set<number>();
+  for (const item of input) {
+    const seriesId = Number(item?.seriesId);
+    if (!Number.isInteger(seriesId) || seriesId <= 0) return 'invalid';
+    const raw = item?.nightNumber;
+    const nightNumber = raw === null || raw === undefined || raw === '' ? null : Number(raw);
+    if (nightNumber !== null && (!Number.isInteger(nightNumber) || nightNumber <= 0)) return 'invalid';
+    if (seen.has(seriesId)) continue;
+    seen.add(seriesId);
+    out.push({ seriesId, nightNumber });
+  }
+  return out;
+}
+
+// Replaces a show's memberships. Pass the transaction it saves in. An unknown
+// series id fails the insert (FK show_series_series_id_fkey).
+export async function setShowSeries(
+  showId: number,
+  memberships: SeriesMembershipInput[],
+  tx: postgres.TransactionSql
+): Promise<void> {
+  await tx`delete from show_series where show_id = ${showId}`;
+  for (const m of memberships) {
+    await tx`
+      insert into show_series (show_id, series_id, night_number)
+      values (${showId}, ${m.seriesId}, ${m.nightNumber})
+    `;
+  }
+}
+
+// For the admin show form: the show's memberships.
+export async function getShowSeriesMemberships(showId: number): Promise<SeriesMembershipInput[]> {
+  const rows = await sql<Array<{ series_id: string; night_number: number | null }>>`
+    select series_id, night_number from show_series where show_id = ${showId} order by created_at, series_id
+  `;
+  return rows.map((r) => ({ seriesId: Number(r.series_id), nightNumber: r.night_number }));
 }
 
 // ---- public -------------------------------------------------------------------
-
-export interface PublicSeries {
-  id: number;
-  name: string;
-  slug: string;
-  tagline: string | null;
-  description: string;
-  flyer: string | null;
-}
-
-export async function getSeriesBySlug(slug: string): Promise<PublicSeries | null> {
-  const [row] = await sql<
-    Array<{ id: string; name: string; slug: string; tagline: string | null; description_markdown: string; flyer: string | null }>
-  >`
-    select id, name, slug, tagline, description_markdown, flyer from series where slug = ${slug.toLowerCase()}
-  `;
-  if (!row) return null;
-  return {
-    id: Number(row.id),
-    name: row.name,
-    slug: row.slug,
-    tagline: row.tagline,
-    description: row.description_markdown,
-    flyer: row.flyer,
-  };
-}
 
 export interface SeriesNight {
   id: number;
   catalogueId: string;
   date: string;
-  seriesNumber: number | null;
-  status: 'scheduled' | 'cancelled' | 'postponed';
-  announced: boolean;
+  nightNumber: number | null;
 }
 
 // A series' nights the public may see, in date order: past nights and
 // announced upcoming ones (lib/nights isPrivateBooking is the same rule).
 // `nightDate` is today's night (getNightDateCentral).
-export async function getPublicSeriesNights(seriesId: number, nightDate: string): Promise<SeriesNight[]> {
-  const rows = await sql<
-    Array<{ id: string; catalogue_id: string; date: string; series_number: number | null; status: SeriesNight['status']; announced: boolean }>
-  >`
-    select id, catalogue_id, date::text as date, series_number, status, announced
-    from shows
-    where series_id = ${seriesId}
-      and (announced or date < ${nightDate})
-    order by date asc, series_number asc nulls last, id asc
+async function getPublicSeriesNights(seriesId: number, nightDate: string): Promise<SeriesNight[]> {
+  const rows = await sql<Array<{ id: string; catalogue_id: string; date: string; night_number: number | null }>>`
+    select sh.id, sh.catalogue_id, sh.date::text as date, ss.night_number
+    from show_series ss
+    join shows sh on sh.id = ss.show_id
+    where ss.series_id = ${seriesId}
+      and (sh.announced or sh.date < ${nightDate})
+    order by sh.date asc, ss.night_number asc nulls last, sh.id asc
   `;
   return rows.map((r) => ({
     id: Number(r.id),
     catalogueId: r.catalogue_id,
     date: r.date,
-    seriesNumber: r.series_number,
-    status: r.status,
-    announced: r.announced,
+    nightNumber: r.night_number,
   }));
 }
 
@@ -194,34 +221,28 @@ export interface SeriesContext {
   name: string;
   slug: string;
   // "Night 2 of 4": the stored night number, else the night's place in order.
+  // 0 = not numbered here (an admin viewing an unannounced night).
   number: number;
   total: number;
   prev: { catalogueId: string; number: number } | null;
   next: { catalogueId: string; number: number } | null;
 }
 
-// The "Part of WINTER SHINDIG · Night 2 of 4" line on a show page.
+// The "Part of WINTER SHINDIG · Night 2 of 4" line for one of the show's series.
 export async function getSeriesContext(
-  show: { id: number; seriesId?: number },
+  showId: number,
+  membership: ShowSeries,
   nightDate: string
-): Promise<SeriesContext | null> {
-  if (show.seriesId == null) return null;
-  const [series] = await sql<Array<{ name: string; slug: string }>>`
-    select name, slug from series where id = ${show.seriesId}
-  `;
-  if (!series) return null;
-  const nights = await getPublicSeriesNights(show.seriesId, nightDate);
-  const numbered = nights.map((n, i) => ({ ...n, number: n.seriesNumber ?? i + 1 }));
+): Promise<SeriesContext> {
+  const nights = await getPublicSeriesNights(membership.seriesId, nightDate);
+  const numbered = nights.map((n, i) => ({ ...n, number: n.nightNumber ?? i + 1 }));
   // Show.id is typed number but bigint ids arrive as strings at runtime.
-  const i = numbered.findIndex((n) => n.id === Number(show.id));
-  // An admin looking at an unannounced night: it isn't in the public list.
-  if (i === -1) {
-    return { name: series.name, slug: series.slug, number: 0, total: numbered.length, prev: null, next: null };
-  }
+  const i = numbered.findIndex((n) => n.id === Number(showId));
+  const base = { name: membership.name, slug: membership.slug };
+  if (i === -1) return { ...base, number: 0, total: numbered.length, prev: null, next: null };
   const pick = (n: (typeof numbered)[number] | undefined) => (n ? { catalogueId: n.catalogueId, number: n.number } : null);
   return {
-    name: series.name,
-    slug: series.slug,
+    ...base,
     number: numbered[i].number,
     total: Math.max(numbered.length, ...numbered.map((n) => n.number)),
     prev: pick(numbered[i - 1]),
@@ -229,19 +250,14 @@ export async function getSeriesContext(
   };
 }
 
-// id → name, for labelling home-page rows.
-export async function getSeriesNames(): Promise<Map<number, string>> {
-  const rows = await sql<Array<{ id: string; name: string }>>`select id, name from series`;
-  return new Map(rows.map((r) => [Number(r.id), r.name]));
-}
-
 // Series with at least one public night, for the sitemap.
 export async function getPublicSeriesSlugs(nightDate: string): Promise<string[]> {
   const rows = await sql<Array<{ slug: string }>>`
     select s.slug from series s
     where exists (
-      select 1 from shows sh
-      where sh.series_id = s.id and (sh.announced or sh.date < ${nightDate})
+      select 1 from show_series ss
+      join shows sh on sh.id = ss.show_id
+      where ss.series_id = s.id and (sh.announced or sh.date < ${nightDate})
     )
     order by s.slug
   `;

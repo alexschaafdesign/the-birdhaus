@@ -13,6 +13,7 @@ import { guardTicketUrl } from '@/lib/staging';
 import type { ShowFormInitialValues } from '@/components/admin/ShowForm';
 import { getSavedScheduleRows } from '@/lib/advance';
 import { timesFromSchedule } from '@/lib/schedule-board';
+import { getShowSeriesMemberships } from '@/lib/series';
 
 // Everything the show form needs, shared by the Overview, RSVPs and
 // Archive tabs (each renders its own section of the same form).
@@ -51,8 +52,6 @@ export interface ShowRow {
   square_item_id: string | null;
   square_image_id: string | null;
   ticket_limit: number | null;
-  series_id: string | null;
-  series_number: number | null;
 }
 
 export interface ShowFormData {
@@ -127,6 +126,7 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     : [];
 
   const scheduleTimes = timesFromSchedule(await getSavedScheduleRows(showId));
+  const seriesMemberships = await getShowSeriesMemberships(showId);
 
   const initialValues: ShowFormInitialValues = {
     id: row.id,
@@ -177,8 +177,7 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     squareLinks,
     ticketsSold,
     scheduleTimes,
-    seriesId: row.series_id != null ? Number(row.series_id) : null,
-    seriesNumber: row.series_number,
+    series: seriesMemberships,
   };
 
   return { row, initialValues, isPastShow, nightDate, confirmedEngineer, assignedPhotographerName };

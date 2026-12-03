@@ -189,7 +189,7 @@ export async function getLiveNights(): Promise<Night[]> {
 
     const rig = extras.rig.get(Number(show.id));
     const ops = extras.cameraOps.get(Number(show.id));
-    const fc = freshCutsTag(show.slug);
+    const fc = freshCutsTag(show);
     return {
       id,
       kind: 'bh',

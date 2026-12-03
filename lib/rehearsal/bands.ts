@@ -128,6 +128,7 @@ export async function revokeBandLink(bandId: number): Promise<boolean> {
 
 export interface BandDetail extends BandListRow {
   rateNotes: string; // private: how this band pays (sliding scale, by hand)
+  comped: boolean; // private: not charged; every session counts $0 on Income
   doorCode: string; // shown to the band on their page while they have a confirmed session
   defaultGearNeeded: string[];
   defaultGearNotes: string;
@@ -138,7 +139,7 @@ export async function getBand(id: number): Promise<BandDetail | null> {
     select b.id::int as id, b.name, b.contact_name as "contactName", b.email, b.phone, b.notes,
            l.token, b.archived_at is not null as archived, b.created_at::text as "createdAt",
            b.default_gear_needed as "defaultGearNeeded", b.default_gear_notes as "defaultGearNotes",
-           b.rate_notes as "rateNotes", b.door_code as "doorCode"
+           b.rate_notes as "rateNotes", b.door_code as "doorCode", b.comped
     from rehearsal_bands b
     left join rehearsal_band_links l on l.band_id = b.id and l.revoked_at is null
     where b.id = ${id}
@@ -150,13 +151,14 @@ export async function getBand(id: number): Promise<BandDetail | null> {
 // link off (getBandByToken ignores archived bands) without losing history.
 export async function updateBand(
   id: number,
-  v: NewBand & { archived: boolean; rateNotes: string; doorCode: string },
+  v: NewBand & { archived: boolean; rateNotes: string; doorCode: string; comped: boolean },
 ): Promise<boolean> {
   const rows = await sql`
     update rehearsal_bands set
       name = ${v.name}, contact_name = ${v.contactName}, email = ${v.email}, phone = ${v.phone}, notes = ${v.notes},
       rate_notes = ${v.rateNotes.trim().slice(0, 2000)},
       door_code = ${v.doorCode.trim().slice(0, 100)},
+      comped = ${v.comped},
       archived_at = case when ${v.archived} then coalesce(archived_at, now()) else null end,
       updated_at = now()
     where id = ${id}

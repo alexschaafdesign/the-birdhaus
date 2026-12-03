@@ -12,7 +12,7 @@
 // RH ids are minted and stored by the database (rehearsal_bookings trigger,
 // migration 109) and never change. Also used as the Venmo memo prefix.
 
-import type { Show } from './shows';
+import type { Show, ShowSeries } from './shows';
 
 // "2026-07-25" -> "BH-260725". Treats the date string positionally so it never
 // depends on Date parsing / timezone (show.date is always "YYYY-MM-DD").
@@ -32,24 +32,30 @@ export function setCatalogueId(nightId: string, order: number): string {
   return `${nightId}-${order}`;
 }
 
-// Fresh Cuts installments carry "fresh-cuts" in the slug and a version number
-// (…-fresh-cuts-v10). Same detection the old /fresh-cuts page used.
-export function isFreshCuts(slug: string): boolean {
-  return slug.toLowerCase().includes('fresh-cuts');
+// Fresh Cuts is a series (133_show_series.sql): a night in it is a Fresh Cuts
+// installment, numbered by its night number in that series.
+export const FRESH_CUTS_SLUG = 'fresh-cuts';
+
+export function freshCutsNight(show: Pick<Show, 'series'>): ShowSeries | undefined {
+  return show.series.find((m) => m.slug === FRESH_CUTS_SLUG);
 }
 
-// "…-fresh-cuts-v10" -> "FC 010". Returns null for non-series shows.
-export function freshCutsTag(slug: string): string | null {
-  const match = slug.toLowerCase().match(/fresh-cuts-v(\d+)/);
-  if (!match) return null;
-  return `FC ${match[1].padStart(3, '0')}`;
+export function isFreshCuts(show: Pick<Show, 'series'>): boolean {
+  return freshCutsNight(show) !== undefined;
+}
+
+// Night 10 of Fresh Cuts -> "FC 010". Null for other nights, or a Fresh Cuts
+// night with no number yet.
+export function freshCutsTag(show: Pick<Show, 'series'>): string | null {
+  const n = freshCutsNight(show)?.nightNumber;
+  return n != null ? `FC ${String(n).padStart(3, '0')}` : null;
 }
 
 // The full catalogue field for a show: the BH id, plus the series tag when it's
 // a Fresh Cuts night. "BH-260725 · FC 010" or just "BH-260815".
 export function fullCatalogue(show: Show): string {
   const id = catalogueId(show.date);
-  const tag = freshCutsTag(show.slug);
+  const tag = freshCutsTag(show);
   return tag ? `${id} · ${tag}` : id;
 }
 

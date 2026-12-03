@@ -58,15 +58,16 @@ export default async function SeriesPage({ params }: { params: Params }) {
 
   const [isAdmin, shows] = await Promise.all([isAdminSession(), getAllShows()]);
   const nightDate = getNightDateCentral();
+  const nightNumber = (s: Show) => s.series.find((m) => m.seriesId === series.id)?.nightNumber;
   const nights = shows
-    .filter((s) => s.seriesId === series.id && (isAdmin || !isPrivateBooking(s, nightDate)))
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.seriesNumber ?? 1e9) - (b.seriesNumber ?? 1e9));
+    .filter((s) => s.series.some((m) => m.seriesId === series.id) && (isAdmin || !isPrivateBooking(s, nightDate)))
+    .sort((a, b) => a.date.localeCompare(b.date) || (nightNumber(a) ?? 1e9) - (nightNumber(b) ?? 1e9));
   if (nights.length === 0 && !isAdmin) notFound();
 
   // Night numbers count public nights only, so an admin's view of a hidden
   // night doesn't shift everyone else's numbering.
   const publicIds = nights.filter((s) => !isPrivateBooking(s, nightDate)).map((s) => s.id);
-  const numberOf = (s: Show) => s.seriesNumber ?? publicIds.indexOf(s.id) + 1;
+  const numberOf = (s: Show) => nightNumber(s) ?? publicIds.indexOf(s.id) + 1;
 
   const upcoming = nights.filter((s) => s.date >= nightDate);
   const past = nights.filter((s) => s.date < nightDate).reverse();
@@ -81,7 +82,7 @@ export default async function SeriesPage({ params }: { params: Params }) {
         catalogueId={s.catalogueId}
         date={shortDate(s.date)}
         lineup={bandNames(s).join(' · ') || s.title}
-        series={isFreshCuts(s.slug) ? 'fc' : 'bh'}
+        series={isFreshCuts(s) ? 'fc' : 'bh'}
         meta={nightMeta(s, numberOf(s), isPrivate)}
         thumb={s.flyer ?? null}
       />

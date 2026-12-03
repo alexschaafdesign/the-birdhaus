@@ -61,9 +61,16 @@ export interface Show {
   // Cap on online ticket sales. undefined = no cap. See migration 073 and
   // getTicketAvailability().
   ticketLimit?: number;
-  // The series this night belongs to (132_series.sql) and its "Night N".
-  seriesId?: number;
-  seriesNumber?: number;
+  // The series this night is part of (show_series, 133), each with its own
+  // "Night N". Fresh Cuts is one of them (slug 'fresh-cuts').
+  series: ShowSeries[];
+}
+
+export interface ShowSeries {
+  seriesId: number;
+  slug: string;
+  name: string;
+  nightNumber?: number;
 }
 
 interface ShowRow {
@@ -97,8 +104,7 @@ interface ShowRow {
   ignored_health_checks: unknown;
   advance_sent: boolean;
   ticket_limit: number | null;
-  series_id: number | string | null;
-  series_number: number | null;
+  series?: unknown;
 }
 
 export async function renderMarkdown(markdown: string): Promise<string> {
@@ -145,8 +151,9 @@ async function rowToShow(row: ShowRow, renderContent = false): Promise<Show> {
     ignoredHealthChecks: (row.ignored_health_checks as string[]) ?? [],
     advanceSent: row.advance_sent,
     ticketLimit: row.ticket_limit ?? undefined,
-    seriesId: row.series_id != null ? Number(row.series_id) : undefined,
-    seriesNumber: row.series_number ?? undefined,
+    series: ((row.series as Array<{ seriesId: number | string; slug: string; name: string; nightNumber?: number }>) ?? []).map(
+      (m) => ({ ...m, seriesId: Number(m.seriesId) })
+    ),
   };
 }
 
@@ -226,8 +233,22 @@ export const SHOW_COLUMNS = [
   'photo_credit', 'content_markdown', 'announced', 'created_at', 'updated_at', 'sound_engineer_name',
   'target_band_count', 'ignored_health_checks', 'advance_sent', 'square_item_id', 'square_image_id',
   'share_token', 'walkin_count', 'door_token', 'door_person_name', 'ticket_limit', 'photographer_id',
-  'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer', 'series_id', 'series_number',
+  'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer',
 ];
+
+// The show's series memberships as JSON (Show.series), first-joined first.
+export function seriesJoinFragment() {
+  return sql`
+    coalesce((
+      select json_strip_nulls(json_agg(json_build_object(
+        'seriesId', se.id, 'slug', se.slug, 'name', se.name, 'nightNumber', ss.night_number
+      ) order by ss.created_at, se.id))
+      from show_series ss
+      join series se on se.id = ss.series_id
+      where ss.show_id = shows.id
+    ), '[]'::json) as series
+  `;
+}
 
 // A fresh fragment per call site, per postgres.js's dynamic composition pattern.
 // Exported so other raw-SQL reads of shows (admin routes/pages) can reuse it.
@@ -271,7 +292,7 @@ export function videosJoinFragment() {
 
 export async function getAllShows(): Promise<Show[]> {
   const rows = await sql<ShowRow[]>`
-    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}
+    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}, ${seriesJoinFragment()}
     from shows
     order by shows.date asc
   `;
@@ -292,7 +313,7 @@ export async function findShowSlugIgnoringCase(slug: string): Promise<string | n
 
 export async function getShowBySlug(slug: string): Promise<Show | null> {
   const [row] = await sql<ShowRow[]>`
-    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}
+    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}, ${seriesJoinFragment()}
     from shows
     where slug = ${slug}
     limit 1
@@ -304,7 +325,7 @@ export async function getShowBySlug(slug: string): Promise<Show | null> {
 // The show page's own read (/shows/BH-…): the stored catalogue id, exactly.
 export async function getShowByCatalogueId(catalogueId: string): Promise<Show | null> {
   const [row] = await sql<ShowRow[]>`
-    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}
+    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}, ${seriesJoinFragment()}
     from shows
     where catalogue_id = ${catalogueId}
     limit 1
@@ -352,7 +373,7 @@ export async function slugForShowParam(param: string): Promise<string> {
 
 export async function getShowById(id: number): Promise<Show | null> {
   const [row] = await sql<ShowRow[]>`
-    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}
+    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}, ${seriesJoinFragment()}
     from shows
     where id = ${id}
     limit 1

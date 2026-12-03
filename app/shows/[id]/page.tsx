@@ -190,7 +190,7 @@ async function ShowNight({
     ahead ? getTicketAvailability(show.id, show.ticketLimit ?? null) : null,
     state === 'postponed' && show.rescheduledTo ? getShowById(show.rescheduledTo) : null,
     sellsInForm ? getDonationTiers(show.id) : ([] as DonationTier[]),
-    getSeriesContext(show, getNightDateCentral()),
+    Promise.all(show.series.map((m) => getSeriesContext(show.id, m, getNightDateCentral()))),
   ]);
   const donation: RsvpDonation | undefined =
     tiers.length > 0
@@ -226,7 +226,7 @@ async function ShowNight({
       ? { id: replacement.catalogueId, date: replacement.date, tickets: Boolean(replacement.ticketUrl) }
       : null;
 
-  const fc = freshCutsTag(show.slug);
+  const fc = freshCutsTag(show);
   const notice = state === 'cancelled' || state === 'postponed';
 
   return (
@@ -234,7 +234,7 @@ async function ShowNight({
       {isAdmin && <AdminEditFAB href={`/admin/shows/${show.id}`} label="Edit Show" />}
       <NightHeader
         id={show.catalogueId}
-        tick={isFreshCuts(show.slug) ? 'fc' : 'bh'}
+        tick={isFreshCuts(show) ? 'fc' : 'bh'}
         tag={fc}
         date={show.date}
         lineup={bandNames(show).join(' · ') || show.title}
@@ -244,7 +244,7 @@ async function ShowNight({
           state === 'upcoming' ? <DoorDetails doorsTime={show.doorsTime} showTime={show.showTime} /> : undefined
         }
       />
-      {series && <SeriesStrip series={series} />}
+      <SeriesStrip series={series} />
 
       {state === 'tonight' && acts.length > 0 && (
         <section className="flex flex-col gap-3">
@@ -362,7 +362,7 @@ async function ArchivedNight({
   const [gallery, folderPhotos, series] = await Promise.all([
     show ? showPhotoGallery(show) : Promise.resolve({ photos: [] as GalleryPhoto[], credit: null as PhotoCredit | null }),
     night.media.photoFolder ? getPhotosFromFolder(night.media.photoFolder) : Promise.resolve([] as CloudinaryPhoto[]),
-    show ? getSeriesContext(show, getNightDateCentral()) : Promise.resolve(null),
+    show ? Promise.all(show.series.map((m) => getSeriesContext(show.id, m, getNightDateCentral()))) : Promise.resolve([]),
   ]);
   const hasGallery = gallery.photos.length > 0 || folderPhotos.length > 0;
 
@@ -393,7 +393,7 @@ async function ArchivedNight({
           {counts}
         </p>
       )}
-      {series && <SeriesStrip series={series} />}
+      <SeriesStrip series={series} />
 
       {(night.sets.length > 0 || hasNightMedia) && (
         <NightBand label="The night">

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { to12h, to24h } from './catalogue.ts';
+import { to12h, to24h, freshCutsTag, isFreshCuts } from './catalogue.ts';
 
 test('to12h shows times the standard way, dropping :00', () => {
   assert.equal(to12h('7pm'), '7PM');
@@ -48,4 +48,16 @@ test('namedTitle keeps a real title and drops the auto lineup one', async () => 
   assert.equal(namedTitle(show('Yellow Ostrich and Ghosting Merit')), null);
   assert.equal(namedTitle(show('Alex Schaaf (Yellow Ostrich) and Ghosting Merit')), null);
   assert.equal(namedTitle(show('')), null);
+});
+
+test('Fresh Cuts comes from series membership, tagged by its night number', () => {
+  const shindig = { seriesId: 2, slug: 'winter-shindig-2026', name: 'Winter Shindig 2026', nightNumber: 2 };
+  const fc = (nightNumber?: number) => ({ seriesId: 1, slug: 'fresh-cuts', name: 'Fresh Cuts', nightNumber });
+  assert.equal(isFreshCuts({ series: [] }), false);
+  assert.equal(isFreshCuts({ series: [shindig] }), false);
+  assert.equal(isFreshCuts({ series: [shindig, fc(7)] }), true);
+  assert.equal(freshCutsTag({ series: [shindig, fc(7)] }), 'FC 007');
+  assert.equal(freshCutsTag({ series: [fc(11)] }), 'FC 011');
+  assert.equal(freshCutsTag({ series: [fc()] }), null);
+  assert.equal(freshCutsTag({ series: [shindig] }), null);
 });

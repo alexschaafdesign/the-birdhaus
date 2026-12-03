@@ -49,7 +49,8 @@ const nextConfig: NextConfig = {
       { source: '/upcoming', destination: '/', permanent: true },
       { source: '/shows', destination: '/', permanent: true },
       { source: '/redesign/home', destination: '/', permanent: true },
-      { source: '/fresh-cuts', destination: '/archive?series=fc', permanent: true },
+      // Fresh Cuts is a series now (133_show_series.sql), with its own page.
+      { source: '/fresh-cuts', destination: '/series/fresh-cuts', permanent: true },
     ];
   },
   images: {

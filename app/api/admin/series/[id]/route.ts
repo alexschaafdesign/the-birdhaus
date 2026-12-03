@@ -80,8 +80,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 }
 
-// Deleting a series leaves its shows alone: the FK is on delete set null, so
-// each night just drops out of the group (its night number is cleared too).
+// Deleting a series leaves its shows alone: their show_series rows cascade
+// away, so each night just drops out of the group.
 export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin();
   if (denied) return denied;
@@ -90,9 +90,6 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   if (seriesId === null) {
     return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
   }
-  await sql.begin(async (tx) => {
-    await tx`update shows set series_number = null where series_id = ${seriesId}`;
-    await tx`delete from series where id = ${seriesId}`;
-  });
+  await sql`delete from series where id = ${seriesId}`;
   return NextResponse.json({ ok: true });
 }

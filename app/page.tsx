@@ -4,7 +4,6 @@ import { getAllShows, getNightDateCentral } from '@/lib/shows';
 import { getOpenDates } from '@/lib/available-dates';
 import { isAdminSession } from '@/lib/admin-session';
 import { isStaging } from '@/lib/staging';
-import { getSeriesNames } from '@/lib/series';
 import type { Show } from '@/lib/shows';
 import {
   bandNames,
@@ -90,15 +89,13 @@ const SAMPLE: Model = {
 };
 
 async function liveModel(wantPreview: boolean): Promise<Model> {
-  const [shows, isAdmin, seriesNames] = await Promise.all([getAllShows(), isAdminSession(), getSeriesNames()]);
-  // "WINTER SHINDIG · NIGHT 2" for a night in a series, else undefined.
-  const seriesLabel = (show: Show) => {
-    const name = show.seriesId != null ? seriesNames.get(show.seriesId) : undefined;
-    if (!name) return undefined;
-    return [name.toUpperCase(), show.seriesNumber != null ? `NIGHT ${show.seriesNumber}` : null]
-      .filter(Boolean)
-      .join(' · ');
-  };
+  const [shows, isAdmin] = await Promise.all([getAllShows(), isAdminSession()]);
+  // "WINTER SHINDIG · NIGHT 2 / FRESH CUTS · NIGHT 11" for a night in a
+  // series, else undefined.
+  const seriesLabel = (show: Show) =>
+    show.series
+      .map((m) => [m.name.toUpperCase(), m.nightNumber != null ? `NIGHT ${m.nightNumber}` : null].filter(Boolean).join(' · '))
+      .join(' / ') || undefined;
   // A night runs until 5am, so a late show stays the next show past midnight
   // (same rule as the show page).
   const today = getNightDateCentral();
@@ -136,7 +133,7 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
       catalogueId: show.catalogueId,
       date: shortDate(show.date),
       lineup: bandNames(show).join(' · ') || show.title,
-      series: isFreshCuts(show.slug) ? 'fc' : 'bh',
+      series: isFreshCuts(show) ? 'fc' : 'bh',
       meta: seriesLabel(show),
       thumb: show.flyer ?? null,
     })),
@@ -168,7 +165,7 @@ async function adminPreview(shows: Show[], today: string): Promise<NonNullable<M
         catalogueId: show.catalogueId,
         date: shortDate(show.date),
         lineup: bandNames(show).join(' · ') || show.title,
-        series: isFreshCuts(show.slug) ? 'fc' : 'bh',
+        series: isFreshCuts(show) ? 'fc' : 'bh',
         meta: 'UNANNOUNCED',
       },
     ]);

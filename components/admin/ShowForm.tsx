@@ -194,9 +194,8 @@ export interface ShowFormInitialValues {
   // lib/schedule-board timesFromSchedule). Where one is set, the schedule is
   // where that time lives: the field shows it read-only, and a save writes it.
   scheduleTimes?: { doorsTime: string | null; showTime: string | null };
-  // The series this night belongs to (shows.series_id) and its "Night N".
-  seriesId?: number | null;
-  seriesNumber?: number | null;
+  // The series this night is part of (show_series), each with its "Night N".
+  series?: Array<{ seriesId: number; nightNumber: number | null }>;
 }
 
 interface FormState {
@@ -233,9 +232,9 @@ interface FormState {
   // Opt-in: puts the show in the sound-coverage queue and emails that crew.
   needsSoundEngineer: boolean;
   status: 'scheduled' | 'cancelled' | 'postponed';
-  // '' = not in a series. Strings so the select / number input can be cleared.
-  seriesId: string;
-  seriesNumber: string;
+  // Series memberships. Strings so the select / number input can be cleared;
+  // a row with no series picked is dropped on save.
+  series: Array<{ seriesId: string; nightNumber: string }>;
 }
 
 // How a show sells advance tickets. Not stored on its own: it's read off the
@@ -309,7 +308,7 @@ type FormPart = 'overview' | 'lineup' | 'tickets' | 'archive';
 const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
   overview: [
     'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'status',
-    'advanceSent', 'bands', 'targetBandCount', 'description', 'seriesId', 'seriesNumber',
+    'advanceSent', 'bands', 'targetBandCount', 'description', 'series',
   ],
   // Not 'announced': an existing show is announced from the workspace header
   // (AnnounceButton), which saves at once. Sending it here would let a form
@@ -418,8 +417,10 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
     advanceSent: initial?.advanceSent ?? false,
     needsSoundEngineer: initial?.needsSoundEngineer ?? false,
     status: initial?.status ?? 'scheduled',
-    seriesId: initial?.seriesId != null ? String(initial.seriesId) : '',
-    seriesNumber: initial?.seriesNumber != null ? String(initial.seriesNumber) : '',
+    series: (initial?.series ?? []).map((m) => ({
+      seriesId: String(m.seriesId),
+      nightNumber: m.nightNumber != null ? String(m.nightNumber) : '',
+    })),
   };
 }
 
@@ -510,7 +511,7 @@ export default function ShowForm({
         if (!cancelled && Array.isArray(data)) setSeriesOptions(data);
       })
       .catch(() => {
-        // picker shows only "None"; saving leaves the series as it was loaded
+        // picker lists nothing new; saved rows show as "Current series"
       });
     return () => {
       cancelled = true;
@@ -944,8 +945,12 @@ export default function ShowForm({
       targetBandCount: form.targetBandCount,
       advanceSent: form.advanceSent,
       needsSoundEngineer: form.needsSoundEngineer,
-      seriesId: form.seriesId ? Number(form.seriesId) : null,
-      seriesNumber: form.seriesId && form.seriesNumber.trim() ? Number(form.seriesNumber.trim()) : null,
+      series: form.series
+        .filter((m) => m.seriesId)
+        .map((m) => ({
+          seriesId: Number(m.seriesId),
+          nightNumber: m.nightNumber.trim() ? Number(m.nightNumber.trim()) : null,
+        })),
       // Cancel / un-cancel on edit. 'postponed' only comes from Postpone.
       ...(mode === 'edit' && form.status !== 'postponed' ? { status: form.status } : {}),
     };
@@ -1700,51 +1705,74 @@ export default function ShowForm({
           />
         </div>
         <div className="col-span-full">
-          <div className="flex gap-3">
-            <div className="flex-1">
-              <label htmlFor="show-series" className={FORM.label}>Series</label>
-              <select
-                id="show-series"
-                value={form.seriesId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  const option = seriesOptions.find((o) => String(o.id) === id);
+          <span className={FORM.label}>Series</span>
+          {form.series.length > 0 && (
+            <div className="flex flex-col gap-2">
+              {form.series.map((m, index) => {
+                const taken = new Set(form.series.filter((_, j) => j !== index).map((o) => o.seriesId));
+                const updateRow = (patch: Partial<{ seriesId: string; nightNumber: string }>) =>
                   setForm((prev) => ({
                     ...prev,
-                    seriesId: id,
-                    // Picking a different series suggests its next night number.
-                    seriesNumber: !id ? '' : id === prev.seriesId ? prev.seriesNumber : String(option?.nextNumber ?? ''),
+                    series: prev.series.map((row, j) => (j === index ? { ...row, ...patch } : row)),
                   }));
-                }}
-                className={`${inputClass} w-full`}
-              >
-                <option value="">None</option>
-                {form.seriesId && !seriesOptions.some((o) => String(o.id) === form.seriesId) && (
-                  <option value={form.seriesId}>Current series</option>
-                )}
-                {seriesOptions.map((o) => (
-                  <option key={o.id} value={String(o.id)}>{o.name}</option>
-                ))}
-              </select>
+                return (
+                  <div key={index} className="flex items-center gap-3">
+                    <select
+                      aria-label="Series"
+                      value={m.seriesId}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        const option = seriesOptions.find((o) => String(o.id) === id);
+                        // Picking a series suggests its next night number.
+                        updateRow({ seriesId: id, nightNumber: id ? String(option?.nextNumber ?? '') : '' });
+                      }}
+                      className={`${inputClass} min-w-0 flex-1`}
+                    >
+                      <option value="">Pick a series…</option>
+                      {m.seriesId && !seriesOptions.some((o) => String(o.id) === m.seriesId) && (
+                        <option value={m.seriesId}>Current series</option>
+                      )}
+                      {seriesOptions
+                        .filter((o) => !taken.has(String(o.id)))
+                        .map((o) => (
+                          <option key={o.id} value={String(o.id)}>{o.name}</option>
+                        ))}
+                    </select>
+                    <label className="flex items-center gap-2 text-data-caption-13">
+                      Night #
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        aria-label="Night number"
+                        value={m.nightNumber}
+                        onChange={(e) => updateRow({ nightNumber: e.target.value })}
+                        className={`${inputClass} w-20`}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, series: prev.series.filter((_, j) => j !== index) }))}
+                      className="text-data-caption-13 text-accent-red underline underline-offset-2"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                );
+              })}
             </div>
-            {form.seriesId && (
-              <div className="w-28">
-                <label htmlFor="show-series-number" className={FORM.label}>Night #</label>
-                <input
-                  id="show-series-number"
-                  type="number"
-                  min={1}
-                  step={1}
-                  value={form.seriesNumber}
-                  onChange={(e) => set('seriesNumber', e.target.value)}
-                  className={`${inputClass} w-full`}
-                />
-              </div>
-            )}
-          </div>
+          )}
           <p className="mt-1 text-data-caption-13 text-surface-ink/60">
-            Groups this show with the other nights of a series (Winter Shindig, say). Lineup and tickets stay this
-            show&apos;s own. <Link href="/admin/series" className="underline underline-offset-2 hover:text-accent-red">Manage series</Link>
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, series: [...prev.series, { seriesId: '', nightNumber: '' }] }))}
+              className="underline underline-offset-2 hover:text-accent-red"
+            >
+              + Add to a series
+            </button>{' '}
+            Groups this show with the other nights of a series (Winter Shindig, Fresh Cuts). A night can be in more
+            than one. Lineup and tickets stay this show&apos;s own.{' '}
+            <Link href="/admin/series" className="underline underline-offset-2 hover:text-accent-red">Manage series</Link>
           </p>
         </div>
       </div>

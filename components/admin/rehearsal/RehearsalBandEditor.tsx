@@ -13,6 +13,7 @@ interface Band {
   phone: string;
   notes: string;
   rateNotes: string;
+  comped: boolean;
   doorCode: string;
   archived: boolean;
   url: string | null;
@@ -149,6 +150,10 @@ export default function RehearsalBandEditor({ band }: { band: Band }) {
             placeholder="$20 a session, pays cash · trading for a mix · free this month"
             className={input}
           />
+        </label>
+        <label className="text-body-3 flex cursor-pointer flex-wrap items-center gap-2 sm:col-span-2">
+          <input type="checkbox" className="accent-surface-ink size-4" checked={form.comped} onChange={(e) => setForm({ ...form, comped: e.target.checked })} />
+          Comped <span className="text-surface-ink/60">(not charged: every session counts $0 on Income; only you see this)</span>
         </label>
         <label className="space-y-1.5 sm:col-span-2">
           <span className={label}>Notes (only you see these)</span>

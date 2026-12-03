@@ -192,8 +192,8 @@ export default function SeriesForm({
                   className="flex items-center gap-3 text-body-3 hover:text-accent-red"
                 >
                   <span className="text-surface-ink/60 text-data-caption-13 tabular-nums">{show.date}</span>
-                  {show.seriesNumber != null && (
-                    <span className="text-data-caption-13 font-bold">Night {show.seriesNumber}</span>
+                  {show.nightNumber != null && (
+                    <span className="text-data-caption-13 font-bold">Night {show.nightNumber}</span>
                   )}
                   <span className="truncate">{show.title}</span>
                   {show.status !== 'scheduled' && (
