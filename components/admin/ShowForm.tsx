@@ -12,6 +12,7 @@ import { FORM } from '@/components/night/form';
 import { Panel as Section, TodoMark, PageHeader, ADMIN_TYPE, FIELD_INLINE, StatusMark, buttonClassName } from './ui';
 import { downscaleImage } from '@/lib/downscale-image';
 import { SITE_URL } from '@/lib/site';
+import { lineupTitle } from '@/lib/catalogue';
 
 const inputClass = FORM.field;
 
@@ -277,12 +278,6 @@ function padSlots(bands: Band[], target: number): Band[] {
 
 // The default show title, from the lineup in bill order: "A", "A and B",
 // "A, B, and C".
-function lineupTitle(names: string[]): string {
-  const n = names.map((x) => x.trim()).filter(Boolean);
-  if (n.length <= 1) return n[0] ?? '';
-  if (n.length === 2) return `${n[0]} and ${n[1]}`;
-  return `${n.slice(0, -1).join(', ')}, and ${n[n.length - 1]}`;
-}
 
 // Moves one lineup position and returns where every old position lands, so
 // position-based tags (videos, photos) can follow their band.

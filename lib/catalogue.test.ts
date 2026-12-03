@@ -39,3 +39,13 @@ test('billedName prefers the show billing, else the band name', async () => {
     'Alex Schaaf (Yellow Ostrich)'
   );
 });
+
+test('namedTitle keeps a real title and drops the auto lineup one', async () => {
+  const { namedTitle } = await import('./catalogue.ts');
+  const bands = [{ name: 'Yellow Ostrich', billedAs: 'Alex Schaaf (Yellow Ostrich)' }, { name: 'Ghosting Merit' }];
+  const show = (title: string) => ({ title, bands }) as unknown as Parameters<typeof namedTitle>[0];
+  assert.equal(namedTitle(show('FRESH CUTS XI')), 'FRESH CUTS XI');
+  assert.equal(namedTitle(show('Yellow Ostrich and Ghosting Merit')), null);
+  assert.equal(namedTitle(show('Alex Schaaf (Yellow Ostrich) and Ghosting Merit')), null);
+  assert.equal(namedTitle(show('')), null);
+});

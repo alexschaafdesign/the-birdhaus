@@ -3,11 +3,12 @@ import type { ComponentProps } from 'react';
 import { ButtonArrow, buttonClassName } from './Button';
 
 // Birdhaus DS primitive — Content / Next Show (Figma 224:10635). The hero for the
-// next booked night. Chassis rule, top to bottom: marks → date/ID → lineup →
-// data band → action → marks. Acts are listed headliner-first, as passed.
+// next booked night. Chassis rule, top to bottom: marks → date/ID → title →
+// lineup → data band → action → marks. Acts are listed headliner-first, as passed.
 //
 // Type follows the Figma text styles: date Data/Timecode 15, ID Data/Catalogue
-// ID 16, set time Data/Set Time 20, band Display/2 (lh 0.9), data band Body/3 +
+// ID 16, title Header/2, set time Data/Set Time 20, band Display/3 (Header/1 on
+// small screens; was Display/2, brought down 2026-12-03), data band Body/3 +
 // Data/Spec 12. Set times / ID are accent-red, band names text-primary.
 // Corner marks are 26×26 L's (size-6.5, 2px arms = 0.5) — the Chassis
 // component — rotated per corner. The content overlaps the marks by 16 (-my-4),
@@ -15,12 +16,14 @@ import { ButtonArrow, buttonClassName } from './Button';
 
 export type NextShowAct = { name: string; time?: string | null };
 
-export type NextShowProps = Omit<ComponentProps<'article'>, 'children'> & {
+export type NextShowProps = Omit<ComponentProps<'article'>, 'children' | 'title'> & {
   /** Display date, e.g. "FRI 04 SEP 2026". */
   date: string;
   /** ISO date for the <time> element. */
   dateTime?: string;
   catalogueId: string;
+  /** The night's own title, e.g. "FRESH CUTS XI"; omit when it's just the lineup. */
+  title?: string | null;
   acts: NextShowAct[];
   /** First data-band line, e.g. "DOORS 19:00 · ENTRY BY DONATION · ALL AGES". */
   details?: string;
@@ -37,6 +40,13 @@ const CORNERS = {
   br: 'rotate-180',
 } as const;
 
+// A billing written "Name (Band)", e.g. a solo set "Alex Schaaf (Yellow
+// Ostrich)", sets like the flyer: the name large, the band small after it.
+function splitBilling(name: string): { main: string; sub: string | null } {
+  const m = name.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
+  return m ? { main: m[1], sub: m[2] } : { main: name, sub: null };
+}
+
 function Mark({ corner }: { corner: keyof typeof CORNERS }) {
   return (
     <span aria-hidden className={`relative block size-6.5 shrink-0 ${CORNERS[corner]}`}>
@@ -50,6 +60,7 @@ export function NextShow({
   date,
   dateTime,
   catalogueId,
+  title,
   acts,
   details,
   spec,
@@ -72,6 +83,12 @@ export function NextShow({
           <span className="text-data-catalogue-id-16 text-accent-red font-bold">{catalogueId}</span>
         </div>
 
+        {title && (
+          <h3 className="text-header-2 text-accent-red leading-[1.1] font-bold break-words uppercase">
+            {title}
+          </h3>
+        )}
+
         <ol className="flex flex-col gap-4">
           {acts.map((act, i) => (
             <li key={`${act.name}-${i}`} className="flex flex-col gap-1">
@@ -80,8 +97,20 @@ export function NextShow({
                   {act.time}
                 </span>
               )}
-              <span className="text-display-2 text-text-primary leading-[0.9] break-words uppercase">
-                {act.name}
+              <span className="text-header-1 sm:text-display-3 text-text-primary leading-none tracking-[-1px] break-words uppercase">
+                {(() => {
+                  const { main, sub } = splitBilling(act.name);
+                  return (
+                    <>
+                      {main}
+                      {sub && (
+                        <span className="text-body-2 sm:text-header-4 text-surface-ink/60 ml-3 inline-block tracking-[--spacing(0.25)] whitespace-nowrap">
+                          {sub}
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
               </span>
             </li>
           ))}

@@ -110,6 +110,27 @@ export function billedName(band: Show['bands'][number]): string {
   return band.billedAs?.trim() || band.name;
 }
 
+// The title a show gets automatically from its lineup ("A, B, and C"), the
+// same rule the admin form uses until the title is edited.
+export function lineupTitle(names: string[]): string {
+  const n = names.map((x) => x.trim()).filter(Boolean);
+  if (n.length <= 1) return n[0] ?? '';
+  if (n.length === 2) return `${n[0]} and ${n[1]}`;
+  return `${n.slice(0, -1).join(', ')}, and ${n[n.length - 1]}`;
+}
+
+// The show's own title ("FRESH CUTS XI"), or null when it's only the lineup
+// spelled out, which the lineup already shows.
+export function namedTitle(show: Show): string | null {
+  const title = show.title?.trim();
+  if (!title) return null;
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const names = show.bands.map((b) => (typeof b === 'string' ? b : b.name));
+  const billed = bandNames(show);
+  const auto = [lineupTitle(billed), lineupTitle(names), billed.join(' '), names.join(' ')].map(norm);
+  return auto.includes(norm(title)) ? null : title;
+}
+
 // The lineup names, as billed, as a plain string[] regardless of which shape
 // the show carries (older string[] rows vs the joined {name} objects).
 export function bandNames(show: Show): string[] {
