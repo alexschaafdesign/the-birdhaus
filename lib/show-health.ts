@@ -139,13 +139,13 @@ export function categoriesFor(show: Pick<ShowHealthFacts, 'date'>, today: string
 
 // Which show tab fixes each issue — drives the to-do dot on the tab bar and the
 // links on the Overview checklist.
-export type ShowTabKey = 'overview' | 'lineup' | 'advance' | 'door' | 'settlement' | 'archive';
+export type ShowTabKey = 'overview' | 'lineup' | 'day-of' | 'door' | 'settlement' | 'archive';
 export const ISSUE_TAB: Record<string, ShowTabKey> = {
   sound: 'lineup',
   bands: 'overview',
   flyer: 'overview',
   advance: 'overview',
-  inputs: 'advance',
+  inputs: 'day-of',
   'rsvp-off': 'door',
   tickets: 'door',
   'no-rsvps': 'door',
@@ -159,7 +159,7 @@ export const ISSUE_TAB: Record<string, ShowTabKey> = {
 const TAB_PATH: Record<ShowTabKey, string> = {
   overview: '',
   lineup: '/lineup',
-  advance: '/advance',
+  'day-of': '/day-of',
   archive: '/archive',
   door: '/door',
   settlement: '/settlement',

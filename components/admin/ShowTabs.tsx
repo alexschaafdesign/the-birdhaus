@@ -14,7 +14,7 @@ const CLS = {
 // Tab nav for the per-show workspace, grouped by job:
 //   Overview    — the essentials: checklist, basics, bands, schedule, notes
 //   Crew        — sound, door, photographer
-//   Advance     — the Portal as bands see it, and their input lists
+//   Day of      — the night's reference: schedule and each band's inputs
 //   RSVPs       — tickets & the RSVP form, then the RSVP / door list
 //   Settlement  — after
 //   Archive     — videos and photos, pinned to the right end of the bar
@@ -23,7 +23,7 @@ const CLS = {
 const TABS: Array<{ key: ShowTabKey; label: string }> = [
   { key: 'overview', label: 'Overview' },
   { key: 'lineup', label: 'Crew' },
-  { key: 'advance', label: 'Advance' },
+  { key: 'day-of', label: 'Day of' },
   { key: 'door', label: 'RSVPs' },
   { key: 'settlement', label: 'Settlement' },
   { key: 'archive', label: 'Archive' },
