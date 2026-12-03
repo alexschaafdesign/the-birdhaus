@@ -12,7 +12,7 @@ import { FORM } from '@/components/night/form';
 import { Panel as Section, TodoMark, PageHeader, ADMIN_TYPE, FIELD_INLINE, StatusMark, buttonClassName } from './ui';
 import { downscaleImage } from '@/lib/downscale-image';
 import { SITE_URL } from '@/lib/site';
-import { lineupTitle } from '@/lib/catalogue';
+import { isLineupTitle, lineupTitle } from '@/lib/catalogue';
 
 const inputClass = FORM.field;
 
@@ -281,9 +281,6 @@ function padSlots(bands: Band[], target: number): Band[] {
   return [...bands, ...Array.from({ length: target - bands.length }, emptyBand)];
 }
 
-// The default show title, from the lineup in bill order: "A", "A and B",
-// "A, B, and C".
-
 // Moves one lineup position and returns where every old position lands, so
 // position-based tags (videos, photos) can follow their band.
 function reorderMap(length: number, from: number, to: number): number[] {
@@ -365,8 +362,9 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
     slug: initial?.slug ?? '',
     slugTouched: Boolean(initial?.slug),
     title: savedTitle,
-    // A saved title that isn't the lineup's default was written by hand: keep it.
-    titleTouched: Boolean(savedTitle) && savedTitle !== lineupTitle(bands.map(billedName)),
+    // A saved title that isn't the lineup spelled out was written by hand: keep
+    // it. One saved in the older "A, B, and C" form still follows the lineup.
+    titleTouched: Boolean(savedTitle) && !isLineupTitle(savedTitle, bands.map(billedName)),
     date: initial?.date ?? '',
     doorsTime: initial?.scheduleTimes?.doorsTime ?? initial?.doorsTime ?? '',
     showTime: initial?.scheduleTimes?.showTime ?? initial?.showTime ?? '',

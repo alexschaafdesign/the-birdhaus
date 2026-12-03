@@ -47,7 +47,18 @@ test('namedTitle keeps a real title and drops the auto lineup one', async () => 
   assert.equal(namedTitle(show('FRESH CUTS XI')), 'FRESH CUTS XI');
   assert.equal(namedTitle(show('Yellow Ostrich and Ghosting Merit')), null);
   assert.equal(namedTitle(show('Alex Schaaf (Yellow Ostrich) and Ghosting Merit')), null);
+  assert.equal(namedTitle(show('Alex Schaaf (Yellow Ostrich) · Ghosting Merit')), null);
   assert.equal(namedTitle(show('')), null);
+});
+
+test('lineupTitle joins with dots; the old comma-and form still counts as the lineup', async () => {
+  const { lineupTitle, isLineupTitle } = await import('./catalogue.ts');
+  const names = ['Mary Jam', 'Refute', 'Gauze'];
+  assert.equal(lineupTitle(names), 'Mary Jam · Refute · Gauze');
+  assert.equal(lineupTitle(['Mary Jam', ' ']), 'Mary Jam');
+  assert.equal(isLineupTitle('Mary Jam · Refute · Gauze', names), true);
+  assert.equal(isLineupTitle('Mary Jam, Refute, and Gauze', names), true);
+  assert.equal(isLineupTitle('Winter Shindig', names), false);
 });
 
 test('Fresh Cuts comes from series membership, tagged by its night number', () => {
