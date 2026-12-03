@@ -1936,7 +1936,7 @@ export default function ShowForm({
                         className={`${FIELD_INLINE} w-40`}
                       />
                       <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
-                        Leave blank for no cap. Counts online sales only, not the door. Once it&apos;s reached, the
+                        New shows start at 50. Leave blank for no cap. Counts online sales only, not the door. Once it&apos;s reached, the
                         tickets page says sold out and points people to the door.
                       </p>
                     </div>
