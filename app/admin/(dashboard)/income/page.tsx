@@ -27,7 +27,7 @@ export const dynamic = 'force-dynamic';
 
 // Money → Rehearsal Income: what rehearsals should bring in, month by month
 // and band by band (lib/rehearsal/income.ts). Each session is worth the rate
-// card's price for its length, weekly series at 4 for 3; comped sessions and
+// card's price for its length (or the band's special rate); comped sessions and
 // comped bands count $0. Internal only: payments stay off, bands see none of
 // this. Shows' money stays on Settlements.
 //
@@ -139,7 +139,7 @@ export default async function IncomePage({
             <Link href="/admin/rehearsal/settings" className={ADMIN_TYPE.link}>
               rate card
             </Link>{' '}
-            price for its length (weekly regulars at 4 for 3). Comped sessions and comped bands count $0. Click any
+            price for its length, repeating or not, unless the band has a special rate. Comped sessions and comped bands count $0. Click any
             number to see the sessions behind it. Only you see this.
           </>
         }
@@ -240,7 +240,13 @@ export default async function IncomePage({
                         </Link>
                       </td>
                       <td className="max-w-48 px-3 py-2 text-left">
-                        {b.bandComped ? <StatusMark tone="neutral">comped band</StatusMark> : <span className="text-surface-ink/70">Rate card</span>}
+                        {b.bandComped ? (
+                          <StatusMark tone="neutral">comped band</StatusMark>
+                        ) : b.bandRateCents !== null ? (
+                          <span className="text-surface-ink/70">Special rate: {money(b.bandRateCents)} a session</span>
+                        ) : (
+                          <span className="text-surface-ink/70">Rate card</span>
+                        )}
                         {notes && (
                           <span className="text-data-caption-13 block truncate text-surface-ink/60" title={notes}>
                             {notes}
@@ -339,9 +345,6 @@ export default async function IncomePage({
                                 )}
                               </span>
                             </div>
-                            {s.seriesFreq === 'weekly' && (
-                              <p className="text-data-caption-13 text-surface-ink/60">↻ weekly, 4 for 3</p>
-                            )}
                             {s.status === 'pending' ? (
                               <StatusMark tone="attention">request, not confirmed</StatusMark>
                             ) : (

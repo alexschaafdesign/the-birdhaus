@@ -27,6 +27,7 @@ function s(over: Partial<IncomeSession> & { start: string; hours?: number }): In
     paymentMethod: 'venmo',
     paymentProvider: null,
     seriesFreq: null,
+    bandRateCents: null,
     bandComped: false,
     rateNotes: '',
     month: over.start.slice(0, 7),
@@ -34,10 +35,12 @@ function s(over: Partial<IncomeSession> & { start: string; hours?: number }): In
   };
 }
 
-test('a session is worth the rate card; weekly series is 4 for the price of 3', () => {
+test('a session is worth the rate card, repeating or not, unless the band has a special rate', () => {
   assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z' }), CARD), 5000);
   assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', hours: 2 }), CARD), 4000);
-  assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', seriesFreq: 'weekly' }), CARD), 3750);
+  assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', seriesFreq: 'weekly' }), CARD), 5000);
+  assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', seriesFreq: 'weekly', bandRateCents: 3750 }), CARD), 3750);
+  assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', hours: 2, bandRateCents: 3750 }), CARD), 3750);
   assert.equal(rateCardCents(s({ start: '2026-12-01T23:00:00Z', seriesFreq: 'biweekly' }), CARD), 5000);
 });
 

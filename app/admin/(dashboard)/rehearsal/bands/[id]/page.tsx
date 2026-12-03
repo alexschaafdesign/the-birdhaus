@@ -77,6 +77,7 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
           notes: band.notes,
           rateNotes: band.rateNotes,
           comped: band.comped,
+          specialRate: band.specialRateCents === null ? '' : (band.specialRateCents / 100).toFixed(band.specialRateCents % 100 ? 2 : 0),
           doorCode: band.doorCode,
           archived: band.archived,
           url: band.token ? bookingUrl(band.token) : null,

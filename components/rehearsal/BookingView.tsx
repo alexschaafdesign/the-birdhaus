@@ -1443,7 +1443,7 @@ export default function BookingView(props: BookingViewProps) {
                     )}
                     {props.rates && !props.paymentsEnabled && (
                       <span className="text-data-caption-13 opacity-70">
-                        {estimateLine(i.minutes, i.repeat?.freq ?? null, props.rates)}
+                        {estimateLine(i.minutes, props.rates)}
                         {SOFT}
                       </span>
                     )}

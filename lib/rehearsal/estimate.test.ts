@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateCents, estimateLine, rateCardLines, weeklyEstimateCents } from './estimate.ts';
+import { estimateCents, estimateLine, rateCardLines } from './estimate.ts';
 
 const CARD = {
   rateHourlyCents: 2000,
@@ -23,15 +23,10 @@ test('no packages = hourly; a package can cover a shorter session if cheaper', (
   assert.equal(estimateCents(120, { rateHourlyCents: 3000, ratePackages: [{ minutes: 180, cents: 5000 }] }), 5000);
 });
 
-test('weekly series = 3 of every 4 sessions', () => {
-  assert.equal(weeklyEstimateCents(180, CARD), 15000);
-});
-
 test('estimate lines', () => {
-  assert.equal(estimateLine(180, null, CARD), 'Usual rate for 3 hours: $50');
-  assert.equal(estimateLine(60, 'biweekly', CARD), 'Usual rate for 1 hour: $20');
-  assert.equal(estimateLine(180, 'weekly', CARD), 'Regular rate: $150 / 4 weeks');
-  assert.equal(estimateLine(90, null, CARD), 'Usual rate for 1.5 hours: $30');
+  assert.equal(estimateLine(180, CARD), 'Usual rate for 3 hours: $50');
+  assert.equal(estimateLine(60, CARD), 'Usual rate for 1 hour: $20');
+  assert.equal(estimateLine(90, CARD), 'Usual rate for 1.5 hours: $30');
 });
 
 test('rate card lines', () => {

@@ -152,9 +152,8 @@ export default function RatesEditor({ initial }: { initial: RateCard }) {
 
       {typeof preview !== 'string' && (
         <p className="text-data-caption-13 text-surface-ink/60">
-          Estimates: {[60, 120, 180, 240, 360].map((m) => estimateLine(m, null, preview).replace('Usual rate for ', '')).join(' · ')} ·{' '}
-          weekly 3 h → {estimateLine(180, 'weekly', preview).replace('Regular rate: ', '')}. Cheapest mix of packages and
-          hourly; a weekly slot pays for 3 of every 4.
+          Estimates: {[60, 120, 180, 240, 360].map((m) => estimateLine(m, preview).replace('Usual rate for ', '')).join(' · ')}.
+          Cheapest mix of packages and hourly, per session; repeating bookings pay the same.
         </p>
       )}
 

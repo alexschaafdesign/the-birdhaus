@@ -14,6 +14,7 @@ interface Band {
   notes: string;
   rateNotes: string;
   comped: boolean;
+  specialRate: string; // dollars per session, '' = the rate card
   doorCode: string;
   archived: boolean;
   url: string | null;
@@ -154,6 +155,19 @@ export default function RehearsalBandEditor({ band }: { band: Band }) {
         <label className="text-body-3 flex cursor-pointer flex-wrap items-center gap-2 sm:col-span-2">
           <input type="checkbox" className="accent-surface-ink size-4" checked={form.comped} onChange={(e) => setForm({ ...form, comped: e.target.checked })} />
           Comped <span className="text-surface-ink/60">(not charged: every session counts $0 on Rehearsal Income; only you see this)</span>
+        </label>
+        <label className="space-y-1.5 sm:col-span-2">
+          <span className={label}>Special rate per session (only you see this; blank = the rate card)</span>
+          <input
+            value={form.specialRate}
+            inputMode="decimal"
+            onChange={(e) => setForm({ ...form, specialRate: e.target.value })}
+            placeholder="37.50"
+            className={`${input} sm:max-w-xs`}
+          />
+          <span className="text-data-caption-13 block text-surface-ink/60">
+            Each session counts this on Rehearsal Income, whatever its length. E.g. $150 for 4 sessions → 37.50.
+          </span>
         </label>
         <label className="space-y-1.5 sm:col-span-2">
           <span className={label}>Notes (only you see these)</span>

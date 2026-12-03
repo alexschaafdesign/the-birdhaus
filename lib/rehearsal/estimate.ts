@@ -3,8 +3,8 @@
 //
 // Cheapest mix of packages and the hourly rate (hourly charged per half hour).
 // A package may cover more time than asked for (a 2.5-hour session can use a
-// 3-hour package if that's cheaper). A weekly series is "4 for the price of
-// 3": three sessions' worth per four weeks.
+// 3-hour package if that's cheaper). Repeating bookings get no discount: every
+// session is priced the same way (a band's special rate, if set, overrides it).
 
 export interface RateCardInput {
   rateHourlyCents: number;
@@ -27,11 +27,6 @@ export function estimateCents(minutes: number, r: RateCardInput): number {
   return Math.round(best[units]);
 }
 
-// Per four weeks, for a weekly series: pay for 3 of every 4 sessions.
-export function weeklyEstimateCents(minutes: number, r: RateCardInput): number {
-  return estimateCents(minutes, r) * 3;
-}
-
 export function dollars(cents: number): string {
   return `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
 }
@@ -42,13 +37,10 @@ export function hoursLabel(minutes: number): string {
   return `${n} hour${h === 1 ? '' : 's'}`;
 }
 
-// The soft line shown on the review sheet and to Alex.
-//   once / every other / monthly: "Usual rate for 3 hours: $50"
-//   weekly:                        "Regular rate: $150 / 4 weeks"
-export function estimateLine(minutes: number, freq: string | null, r: RateCardInput): string {
-  return freq === 'weekly'
-    ? `Regular rate: ${dollars(weeklyEstimateCents(minutes, r))} / 4 weeks`
-    : `Usual rate for ${hoursLabel(minutes)}: ${dollars(estimateCents(minutes, r))}`;
+// The soft line shown on the review sheet and to Alex, per session:
+//   "Usual rate for 3 hours: $50"
+export function estimateLine(minutes: number, r: RateCardInput): string {
+  return `Usual rate for ${hoursLabel(minutes)}: ${dollars(estimateCents(minutes, r))}`;
 }
 
 // The rate card as short lines, for /rehearsal and the invite email:
@@ -65,11 +57,10 @@ export function rateCardLines(r: RateCardInput): string[] {
 export function usualRateFor(
   start: Date,
   end: Date,
-  freq: string | null,
   s: RateCardInput & { paymentsEnabled: boolean; estimatesEnabled: boolean },
 ): string | null {
   if (s.paymentsEnabled || !s.estimatesEnabled) return null;
-  return estimateLine(Math.round((end.getTime() - start.getTime()) / 60_000), freq, s);
+  return estimateLine(Math.round((end.getTime() - start.getTime()) / 60_000), s);
 }
 
 // "3 h", "1.5 h"

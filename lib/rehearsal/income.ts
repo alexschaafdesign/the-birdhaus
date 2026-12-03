@@ -5,8 +5,8 @@ import { estimateCents, type RateCardInput } from './estimate.ts';
 // no price: a session's value is the rate card's estimate for its length,
 // worked out now from the current rate card.
 //
-//   one-off / every other week / monthly  estimateCents(minutes)
-//   weekly series                         3/4 of that ("4 for the price of 3")
+//   any session                           estimateCents(minutes), repeating or not
+//   band with a special rate              that rate, per session
 //   comped session or comped band         $0
 //   refunded                              $0 (counted as neither expected nor received)
 //
@@ -31,6 +31,7 @@ export interface IncomeSession {
   paymentProvider: string | null;
   seriesFreq: string | null;
   bandComped: boolean;
+  bandRateCents: number | null; // the band's special rate per session, overriding the rate card
   rateNotes: string; // private free text: how this band pays
   month: string; // "YYYY-MM", Chicago
 }
@@ -43,15 +44,16 @@ export function sessionKind(s: Pick<IncomeSession, 'paymentStatus' | 'bandComped
   return 'charged';
 }
 
-// What the session is worth at the rate card, before any comp.
-export function rateCardCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'seriesFreq'>, rates: RateCardInput): number {
+// What the session is worth before any comp: the band's special rate if it
+// has one, otherwise the rate card for its length.
+export function rateCardCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'bandRateCents'>, rates: RateCardInput): number {
+  if (s.bandRateCents !== null) return s.bandRateCents;
   const minutes = Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000);
-  const one = estimateCents(minutes, rates);
-  return s.seriesFreq === 'weekly' ? Math.round((one * 3) / 4) : one;
+  return estimateCents(minutes, rates);
 }
 
 // What it's expected to bring in: the rate card, or $0 when comped/refunded.
-export function sessionCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'seriesFreq' | 'paymentStatus' | 'bandComped'>, rates: RateCardInput): number {
+export function sessionCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'bandRateCents' | 'paymentStatus' | 'bandComped'>, rates: RateCardInput): number {
   return sessionKind(s) === 'charged' ? rateCardCents(s, rates) : 0;
 }
 
@@ -111,6 +113,7 @@ export interface BandIncome extends Tally {
   bandId: number;
   bandName: string;
   bandComped: boolean;
+  bandRateCents: number | null;
 }
 
 export function tally(sessions: IncomeSession[], rates: RateCardInput, now: Date): Tally {
@@ -159,6 +162,7 @@ export function incomeByBand(sessions: IncomeSession[], rates: RateCardInput, no
       bandId: list[0].bandId,
       bandName: list[0].bandName,
       bandComped: list[0].bandComped,
+      bandRateCents: list[0].bandRateCents,
       ...tally(list, rates, now),
     }))
     .sort((a, b) => b.owedCents - a.owedCents || b.expectedCents - a.expectedCents || a.bandName.localeCompare(b.bandName));

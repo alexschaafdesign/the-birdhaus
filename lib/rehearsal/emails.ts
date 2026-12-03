@@ -24,7 +24,7 @@ import { getLead, leadSummary } from './leads';
 import { FREQUENCY_LABEL } from './lead-rules.ts';
 import { chicagoDate } from './availability.ts';
 import { buildIcs } from './ics-out.ts';
-import { lengthLabel, rateCardLines, usualRateFor, type RateCardInput } from './estimate.ts';
+import { dollars, estimateCents, lengthLabel, rateCardLines, usualRateFor, type RateCardInput } from './estimate.ts';
 import { longDay, money, sessionLabel, shortDay, timeRange } from './format.ts';
 import type { Reason } from './availability.ts';
 
@@ -169,8 +169,13 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
   const settings = await getRehearsalSettings();
   const { paymentsEnabled } = settings;
   const rate = list[0].rateNotes;
-  // Soft usual-rate lines (one per distinct length/repeat), beside the rate notes.
-  const usual = [...new Set(list.map((b) => usualRateFor(b.startsAt, b.endsAt, b.seriesFreq, settings)).filter((x): x is string => Boolean(x)))];
+  // Soft usual-rate lines (one per distinct length), beside the rate notes; plus
+  // the total when there's more than one session.
+  const usual = [...new Set(list.map((b) => usualRateFor(b.startsAt, b.endsAt, settings)).filter((x): x is string => Boolean(x)))];
+  if (usual.length && list.length > 1) {
+    const sum = list.reduce((t, b) => t + estimateCents(Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000), settings), 0);
+    usual.push(`${list.length} sessions: ${dollars(sum)}`);
+  }
   // The band name, with Alex's private rate notes beside it.
   const bandHtml = `<strong>${esc(band.name)}</strong>${rate ? ` <span style="color:${EMAIL_COLORS.meta};">(${esc(rate)})</span>` : ''}`;
   const bandText = `${band.name}${rate ? ` (${rate})` : ''}`;
@@ -625,8 +630,8 @@ export interface MorningData {
 function sessionLine(b: AdminBooking, d: MorningData): string {
   const g = gearLine(b);
   const pay = !d.paymentsEnabled ? '' : ` · ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`;
-  const usual = usualRateFor(b.startsAt, b.endsAt, b.seriesFreq, d.rates);
-  const notes = [b.rateNotes, usual && usual.replace(/^Usual rate for .*?: /, 'usual ').replace(/^Regular rate: /, 'regular ')]
+  const usual = usualRateFor(b.startsAt, b.endsAt, d.rates);
+  const notes = [b.rateNotes, usual && usual.replace(/^Usual rate for .*?: /, 'usual ')]
     .filter(Boolean)
     .join('; ');
   return `${timeRange(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)}) · ${b.bandName}${notes ? ` (${notes})` : ''} · ${b.catalogueId} · gear: ${g || 'none'}${pay}${
