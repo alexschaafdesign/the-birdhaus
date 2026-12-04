@@ -102,3 +102,62 @@ export async function resolveHero(blocks: HomeBlock[], shows: Show[], nightDate:
 
   return { kind: 'next' };
 }
+
+// ---- admin ------------------------------------------------------------------
+
+export type HeroInput =
+  | { kind: 'next' }
+  | { kind: 'series'; seriesId: number; label: string | null }
+  | { kind: 'show'; showId: number; label: string | null };
+
+// The admin sends { kind, seriesId | showId, label }. null = reject.
+export function parseHeroInput(body: unknown): HeroInput | null {
+  if (!body || typeof body !== 'object') return null;
+  const b = body as Record<string, unknown>;
+  const label = typeof b.label === 'string' && b.label.trim() ? b.label.trim().slice(0, 60) : null;
+  const id = (v: unknown) => {
+    const n = Number(v);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  };
+  if (b.kind === 'next') return { kind: 'next' };
+  if (b.kind === 'series') {
+    const seriesId = id(b.seriesId);
+    return seriesId ? { kind: 'series', seriesId, label } : null;
+  }
+  if (b.kind === 'show') {
+    const showId = id(b.showId);
+    return showId ? { kind: 'show', showId, label } : null;
+  }
+  return null;
+}
+
+// Replaces the hero: one row at most, none for the next show. An unknown
+// series or show id fails the insert (its foreign key).
+export async function setHero(input: HeroInput): Promise<void> {
+  await sql.begin(async (tx) => {
+    await tx`delete from home_blocks where slot = 'hero'`;
+    if (input.kind === 'series') {
+      await tx`insert into home_blocks (slot, kind, series_id, label) values ('hero', 'series', ${input.seriesId}, ${input.label})`;
+    } else if (input.kind === 'show') {
+      await tx`insert into home_blocks (slot, kind, show_id, label) values ('hero', 'show', ${input.showId}, ${input.label})`;
+    }
+  });
+}
+
+// For a Feature on home button: is this series/show the hero, and if not,
+// what is (a name for the confirm), or null for the next show.
+export async function getHeroForButton(
+  kind: 'series' | 'show',
+  id: number
+): Promise<{ featured: boolean; replacing: string | null }> {
+  const hero = (await getHomeBlocks()).find((b) => b.slot === 'hero');
+  if (!hero) return { featured: false, replacing: null };
+  if ((kind === 'series' ? hero.seriesId : hero.showId) === id && hero.kind === kind) {
+    return { featured: true, replacing: null };
+  }
+  const [row] =
+    hero.kind === 'series'
+      ? await sql<Array<{ name: string }>>`select name from series where id = ${hero.seriesId}`
+      : await sql<Array<{ name: string }>>`select title as name from shows where id = ${hero.showId}`;
+  return { featured: false, replacing: row ? `“${row.name}”` : 'what is featured now' };
+}
