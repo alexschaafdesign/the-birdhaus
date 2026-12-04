@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import type { ComponentProps } from 'react';
 import { getAllShows, getNightDateCentral } from '@/lib/shows';
 import { getOpenDates } from '@/lib/available-dates';
@@ -21,6 +22,7 @@ import { SiteFooter } from '@/components/night/SiteFrame';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { NextShow, type NextShowAct } from '@/components/ui/NextShow';
 import { SeriesHero } from '@/components/ui/SeriesHero';
+import { ButtonArrow, buttonClassName } from '@/components/ui/Button';
 import { getHomeBlocks, resolveHero, type HeroPick } from '@/lib/home';
 import { ShowRow } from '@/components/ui/ShowRow';
 import { RecordingCard } from '@/components/ui/RecordingCard';
@@ -361,7 +363,13 @@ export default async function HomePage({
       {/* ---- latest recordings ----------------------------------------- */}
       {recordings.length > 0 && (
         <section className="flex flex-col gap-6">
-          <SectionHeader label="Latest recordings" rule="none" />
+          <div className="flex items-baseline justify-between gap-4">
+            <SectionHeader label="Latest recordings" rule="none" className="w-auto" />
+            <Link href="/archive" className={buttonClassName('ghost', 's')}>
+              See all in the archive
+              <ButtonArrow size="s" />
+            </Link>
+          </div>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
             {recordings.map(({ key, ...card }) => (
               <RecordingCard key={key} {...card} />
