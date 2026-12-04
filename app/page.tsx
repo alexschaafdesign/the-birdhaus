@@ -188,7 +188,8 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
 
   // The hero. When something else is featured, the next show is still
   // highlighted: tagged inside a series hero that includes it, else its own
-  // row under the hero. Upcoming leaves out whatever is already shown above.
+  // row under the hero. Upcoming always lists every upcoming show, even
+  // ones the blocks above already show.
   const pick = await resolveHero(blocks, shows, today);
   let hero: Hero;
   let nextInHero: boolean;
@@ -202,7 +203,6 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
     hero = { kind: 'next', label: 'Next show', card: next && showCard(next) };
     nextInHero = true;
   }
-  const featuredId = pick.kind === 'show' ? Number(pick.show.id) : null;
   const nextRow = next && !nextInHero ? showRow(next) : null;
 
   return {
@@ -214,9 +214,7 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
       : null,
     hero,
     nextRow,
-    rows: upcoming
-      .filter((show) => show !== next && Number(show.id) !== featuredId)
-      .map((show) => ({ ...showRow(show), key: String(show.id) })),
+    rows: upcoming.map((show) => ({ ...showRow(show), key: String(show.id) })),
     recordings: past
       .flatMap((show) => show.videos.map((video) => ({ show, video })))
       .slice(0, RECORDING_COUNT)
