@@ -57,6 +57,12 @@ export type SettlementValues = {
   doorPaidMethod: PaidMethod | null;
 } & Record<NumericField, number>;
 
+// The sound engineer's flat fee, pre-filled on a new settlement. It dropped
+// from $150 to $125 for shows from 2027 on; earlier shows keep the old rate.
+export function defaultSoundEngineerFee(showDate: string | null | undefined): number {
+  return showDate && showDate < '2027-01-01' ? 150 : 125;
+}
+
 export const DEFAULT_SETTLEMENT_VALUES: SettlementValues = {
   dealType: 'venue_guarantee_then_split',
   dealThreshold: 100,
@@ -67,7 +73,7 @@ export const DEFAULT_SETTLEMENT_VALUES: SettlementValues = {
   incomeCash: 0,
   expSquareFees: 0,
   expVenmoFees: 0,
-  expSoundEngineer: 150,
+  expSoundEngineer: 125,
   expPhotos: 0,
   expDoorPerson: 0,
   expAdPrint: 0,
