@@ -306,17 +306,6 @@ export default async function HomePage({
             )}
           </div>
 
-          <section
-            aria-label="The space"
-            className="text-body-3 mt-8 flex flex-col gap-1.5 leading-normal lg:col-start-1 lg:row-start-2"
-          >
-            <p>
-              The Birdhaus is a DIY basement venue in South Minneapolis. Donation at the door. All
-              ages.
-            </p>
-            <p>RSVP to an event to receive the address and other details.</p>
-          </section>
-
           <section className="mt-8 flex flex-col gap-6 lg:col-start-1 lg:row-start-3">
             <SectionHeader label={hero.label} rule="none" />
             {hero.kind === 'series' ? (
