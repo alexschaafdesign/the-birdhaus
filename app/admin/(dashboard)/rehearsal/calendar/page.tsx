@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
-import { addDays, chicagoDate, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
+import { addDays, chicagoDate, chicagoTime, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
 import { listBlackouts } from '@/lib/rehearsal/blackouts';
 import { listHolds } from '@/lib/rehearsal/holds';
 import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
@@ -130,6 +130,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
           conflict: b.conflict,
           started: b.startsAt <= now,
           cancelLabel: `${b.bandName}, ${sessionLabel(b.startsAt, b.endsAt)}`,
+          edit: { date: chicagoDate(b.startsAt), from: chicagoTime(b.startsAt), to: chicagoTime(b.endsAt), note: b.note },
         })),
         holds: drawer.holds.map((h) => ({
           id: h.id,

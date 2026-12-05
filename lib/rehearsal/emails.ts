@@ -296,9 +296,13 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
 
 // --- 2. Approved -> band --------------------------------------------------------
 
-export async function sendApprovedEmail(ids: number[]): Promise<boolean> {
+// `was`: Alex moved this one booking in place (admin Edit), so there's no
+// replaced booking to read the old time from.
+export async function sendApprovedEmail(ids: number[], opts: { was?: { start: Date; end: Date } } = {}): Promise<boolean> {
   const list = (await bookingsByIds(ids)).filter((b) => b.status === 'confirmed');
   if (list.length === 0) return false;
+  const movedFrom = (b: AdminBooking) =>
+    opts.was && list.length === 1 ? sessionLabel(opts.was.start, opts.was.end) : wasLabel(b);
   const s = await getRehearsalSettings();
   const band = await bandContact(list[0].bandId);
   const link = await liveLink(list[0].bandId);
@@ -324,7 +328,7 @@ export async function sendApprovedEmail(ids: number[]): Promise<boolean> {
     .map((b) => {
       const g = gearLine(b);
       const memo = venmoMemo(b.catalogueId, band.name);
-      const was = wasLabel(b);
+      const was = movedFrom(b);
       return (
         emailP(
           `<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong>${was ? `<br>Moved from ${esc(was)} — that time's released.` : ''}${g ? `<br>Gear: ${esc(g)}` : ''}`,
@@ -367,7 +371,7 @@ export async function sendApprovedEmail(ids: number[]): Promise<boolean> {
       ...(series ? [] : list).flatMap((b) => {
         const g = gearLine(b);
         const memo = venmoMemo(b.catalogueId, band.name);
-        const was = wasLabel(b);
+        const was = movedFrom(b);
         return [
           sessionLabel(b.startsAt, b.endsAt),
           ...(was ? [`Moved from ${was} — that time's released.`] : []),
@@ -404,7 +408,7 @@ export async function sendApprovedEmail(ids: number[]): Promise<boolean> {
     to: band.email,
     subject:
       list.length === 1
-        ? `${wasLabel(list[0]) ? 'Moved' : "You're on"}: ${shortDay(list[0].startsAt)}, ${timeRange(list[0].startsAt, list[0].endsAt)}`
+        ? `${movedFrom(list[0]) ? 'Moved' : "You're on"}: ${shortDay(list[0].startsAt)}, ${timeRange(list[0].startsAt, list[0].endsAt)}`
         : `You're on: ${list.length} rehearsals at the BIRDHAUS`,
     html,
     text,

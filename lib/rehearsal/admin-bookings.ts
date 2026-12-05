@@ -34,11 +34,8 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const PAID: Array<Exclude<PaidAs, null>> = ['venmo', 'cash', 'square', 'comped'];
 
-// { bandId, date: YYYY-MM-DD, from: HH:MM, to: HH:MM ('00:00' = midnight), note, email, paid }
-export function parseAdminBooking(body: unknown): Result<AdminBookingInput> {
-  const b = (body ?? {}) as Record<string, unknown>;
-  const bandId = Number(b.bandId);
-  if (!Number.isInteger(bandId) || bandId <= 0) return { ok: false, error: 'Pick a band.' };
+// date: YYYY-MM-DD, from/to: HH:MM ('00:00' as the end = midnight).
+function parseWhen(b: Record<string, unknown>): Result<{ start: Date; end: Date }> {
   const date = String(b.date ?? '');
   if (!DATE.test(date)) return { ok: false, error: 'Pick a day.' };
   const from = String(b.from ?? '');
@@ -50,9 +47,22 @@ export function parseAdminBooking(body: unknown): Result<AdminBookingInput> {
   const end = to === '00:00' ? wallTimeToUtc(addDays(date, 1), 0, 0, TIME_ZONE) : wallTimeToUtc(date, th, tm, TIME_ZONE);
   if (end <= start) return { ok: false, error: 'The end has to be after the start.' };
   if (end.getTime() - start.getTime() > 24 * 3_600_000) return { ok: false, error: 'That’s longer than a day.' };
-  const note = typeof b.note === 'string' ? b.note.trim().slice(0, 2000) : '';
+  return { ok: true, value: { start, end } };
+}
+
+function parseNote(b: Record<string, unknown>): string {
+  return typeof b.note === 'string' ? b.note.trim().slice(0, 2000) : '';
+}
+
+// { bandId, date: YYYY-MM-DD, from: HH:MM, to: HH:MM ('00:00' = midnight), note, email, paid }
+export function parseAdminBooking(body: unknown): Result<AdminBookingInput> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const bandId = Number(b.bandId);
+  if (!Number.isInteger(bandId) || bandId <= 0) return { ok: false, error: 'Pick a band.' };
+  const when = parseWhen(b);
+  if (!when.ok) return when;
   const paid = PAID.includes(b.paid as Exclude<PaidAs, null>) ? (b.paid as Exclude<PaidAs, null>) : null;
-  return { ok: true, value: { bandId, start, end, note, email: b.email === true, paid } };
+  return { ok: true, value: { bandId, ...when.value, note: parseNote(b), email: b.email === true, paid } };
 }
 
 export type AdminBookingOutcome =
@@ -145,4 +155,78 @@ export async function cancelAdminBooking(
   await syncSeriesStatus([id]);
   const emailed = opts.email && !res.past ? await sendAdminCancelledEmail(id, opts.reason) : false;
   return { ok: true, emailed, past: res.past };
+}
+
+// Alex edits a confirmed rehearsal: new day, times and/or note. The booking is
+// changed in place, so it keeps its catalogue ID, price, payment record, gear
+// and series. Admin rules as when adding: blocks and the turnover buffer don't
+// stop it (reported back as a heads-up), only an overlap with another live
+// booking does. A change the band asked for on it is withdrawn (it was asking
+// to move the old time). A moved upcoming session can email the band the
+// usual confirmation, headed "Moved"; past ones are just a record fix.
+export interface AdminEditInput {
+  start: Date;
+  end: Date;
+  note: string;
+  email: boolean;
+}
+
+// { date: YYYY-MM-DD, from: HH:MM, to: HH:MM ('00:00' = midnight), note, email }
+export function parseAdminEdit(body: unknown): Result<AdminEditInput> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const when = parseWhen(b);
+  if (!when.ok) return when;
+  return { ok: true, value: { ...when.value, note: parseNote(b), email: b.email === true } };
+}
+
+export type AdminEditOutcome =
+  | { ok: true; moved: boolean; emailed: boolean; past: boolean; clash: string[]; withdrawn: number }
+  | { ok: false; error: string; status: number };
+
+export async function editAdminBooking(id: number, v: AdminEditInput, now = new Date()): Promise<AdminEditOutcome> {
+  let res: { was: { start: Date; end: Date }; moved: boolean; withdrawn: number } | { error: string; status: number };
+  try {
+    res = await sql.begin(async (tx) => {
+      await lockBookings(tx);
+      const [b] = await tx<{ status: string; startsAt: Date; endsAt: Date }[]>`
+        select status, starts_at as "startsAt", ends_at as "endsAt"
+        from rehearsal_bookings where id = ${id} for update
+      `;
+      if (!b) return { status: 404, error: 'That booking wasn’t found.' };
+      if (b.status !== 'confirmed') return { status: 409, error: 'Only a confirmed booking can be edited.' };
+      const moved = b.startsAt.getTime() !== v.start.getTime() || b.endsAt.getTime() !== v.end.getTime();
+      // A moved session gets a fresh day-before reminder for its new time.
+      await tx`
+        update rehearsal_bookings
+        set starts_at = ${v.start}, ends_at = ${v.end}, note = ${v.note},
+            reminder_sent_at = case when ${moved} then null else reminder_sent_at end,
+            updated_at = now()
+        where id = ${id}
+      `;
+      let withdrawn = 0;
+      if (moved) {
+        const rows = await tx`
+          update rehearsal_bookings
+          set status = 'cancelled', cancelled_at = ${now}, cancelled_by = 'admin', updated_at = now()
+          where replaces_booking_id = ${id} and status = 'pending'
+          returning id
+        `;
+        withdrawn = rows.length;
+      }
+      return { was: { start: b.startsAt, end: b.endsAt }, moved, withdrawn };
+    });
+  } catch (e) {
+    // exclusion_violation: the new time overlaps another pending/confirmed booking.
+    if ((e as { code?: string }).code === '23P01') {
+      return { ok: false, status: 409, error: 'That overlaps another booking. Pick a different time.' };
+    }
+    throw e;
+  }
+  if ('error' in res) return { ok: false, ...res };
+
+  const past = v.start <= now;
+  const { reasons } = res.moved && !past ? await clashesFor([{ id, startsAt: v.start, endsAt: v.end }]) : { reasons: new Map() };
+  const clash = ((reasons.get(id) ?? []) as string[]).map((r) => REASON[r] ?? r);
+  const emailed = v.email && res.moved && !past ? await sendApprovedEmail([id], { was: res.was }) : false;
+  return { ok: true, moved: res.moved, emailed, past, clash, withdrawn: res.withdrawn };
 }

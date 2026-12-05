@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { ADMIN_TYPE, FIELD_INLINE, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 import CancelBooking from './CancelBooking';
+import EditBooking from './EditBooking';
+import { END_TIMES, TIMES, clock, endClock } from './times';
 
 // The Rehearsal calendar's day drawer: what's on the day, its open stretches,
 // and "Add a rehearsal" (a band + time, confirmed straight away: future ones
@@ -20,7 +22,16 @@ export interface DrawerDay {
   open: string[]; // "10am–5:30pm"
   shows: string[];
   blocks: Array<{ id: number; label: string; note: string; multiDay: boolean }>;
-  bookings: Array<{ id: number; bandId: number; label: string; status: string; conflict: boolean; started: boolean; cancelLabel: string }>;
+  bookings: Array<{
+    id: number;
+    bandId: number;
+    label: string;
+    status: string;
+    conflict: boolean;
+    started: boolean;
+    cancelLabel: string;
+    edit: { date: string; from: string; to: string; note: string };
+  }>;
   holds: Array<{ id: number; label: string; note: string; removeLabel: string }>;
 }
 
@@ -29,16 +40,6 @@ const TYPED = 'typed';
 
 const label = FORM.label;
 const input = `${FIELD_INLINE} disabled:opacity-40`;
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const TIMES = Array.from({ length: 48 }, (_, i) => `${pad(Math.floor(i / 2))}:${i % 2 ? '30' : '00'}`);
-
-function clock(hhmm: string): string {
-  const [h, m] = hhmm.split(':').map(Number);
-  const suffix = h < 12 ? 'am' : 'pm';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return m === 0 ? `${h12}${suffix}` : `${h12}:${pad(m)}${suffix}`;
-}
 
 const PAID: Array<[string, string]> = [
   ['', 'Not yet'],
@@ -111,7 +112,7 @@ export default function CalendarDayDrawer({
   async function addRehearsal(e: React.FormEvent) {
     e.preventDefault();
     if (!bandId) return setAddMsg({ ok: false, text: 'Pick a band.' });
-    const when = `${clock(rFrom)}–${rTo === '00:00' ? 'midnight' : clock(rTo)}`;
+    const when = `${clock(rFrom)}–${endClock(rTo)}`;
     if (typed) return addHold(when);
     const emailing = sendEmail && !past;
     if (!confirm(`Add ${bandName}, ${day.title} ${when}${emailing ? ` and email ${bandName} the confirmation` : ''}?`)) return;
@@ -203,6 +204,7 @@ export default function CalendarDayDrawer({
                     {b.conflict ? '⚠ ' : ''}
                     {b.label} · {b.status}
                   </Link>
+                  {b.status === 'confirmed' && <EditBooking id={b.id} label={b.cancelLabel} {...b.edit} />}
                   {b.status === 'confirmed' && <CancelBooking id={b.id} label={b.cancelLabel} started={b.started} />}
                 </li>
               ))}
@@ -260,9 +262,9 @@ export default function CalendarDayDrawer({
             </select>
             <span>to</span>
             <select aria-label="End" value={rTo} onChange={(e) => setRTo(e.target.value)} className={input}>
-              {[...TIMES.slice(1), '00:00'].map((t) => (
+              {END_TIMES.map((t) => (
                 <option key={t} value={t}>
-                  {t === '00:00' ? 'midnight' : clock(t)}
+                  {endClock(t)}
                 </option>
               ))}
             </select>

@@ -7,11 +7,12 @@ import GearEdit from '@/components/admin/rehearsal/GearEdit';
 import SeriesList from '@/components/rehearsal/SeriesList';
 import { listBandSeries } from '@/lib/rehearsal/series-extend';
 import { describeEnd, describeRule } from '@/lib/rehearsal/series';
-import { chicagoDate } from '@/lib/rehearsal/availability';
+import { chicagoDate, chicagoTime } from '@/lib/rehearsal/availability';
 import { money, sessionLabel } from '@/lib/rehearsal/format';
 import RehearsalBandEditor from '@/components/admin/rehearsal/RehearsalBandEditor';
 import PaymentButtons from '@/components/rehearsal/PaymentButtons';
 import CancelBooking from '@/components/admin/rehearsal/CancelBooking';
+import EditBooking from '@/components/admin/rehearsal/EditBooking';
 import { ADMIN_TYPE, PageHeader, StatusMark, type StatusTone } from '@/components/admin/ui';
 
 export const dynamic = 'force-dynamic';
@@ -130,6 +131,16 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
                     <span className="ml-auto">
                       <PaymentButtons id={b.id} status={b.paymentStatus} method={b.paymentMethod} provider={b.paymentProvider} />
                     </span>
+                  )}
+                  {status === 'confirmed' && (
+                    <EditBooking
+                      id={b.id}
+                      label={sessionLabel(b.startsAt, b.endsAt)}
+                      date={chicagoDate(b.startsAt)}
+                      from={chicagoTime(b.startsAt)}
+                      to={chicagoTime(b.endsAt)}
+                      note={b.note}
+                    />
                   )}
                   {status === 'confirmed' && (
                     <CancelBooking id={b.id} label={sessionLabel(b.startsAt, b.endsAt)} started={b.startsAt <= now} />
