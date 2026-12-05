@@ -1,6 +1,6 @@
 import { sql } from '../db';
 import { TIME_ZONE } from '../rehearsal/availability';
-import { blankPlan, type Plan } from './plan';
+import { blankPlan, validatePlan, type Plan } from './plan';
 
 // Loads and saves Money → Budget's plans (the budgets table, migration 137).
 
@@ -47,6 +47,30 @@ function fromRow(r: Row): Plan {
 export async function getPlan(year: number): Promise<Plan | null> {
   const [row] = await sql<Row[]>`select ${COLUMNS} from budgets where year = ${year}`;
   return row ? fromRow(row) : null;
+}
+
+// The year's plan and, once locked, the frozen copy the Budget compares
+// against (migration 139). A snapshot that no longer validates (a field
+// added since) is normalised the same way a save would be.
+export async function getBudget(year: number): Promise<{ plan: Plan | null; locked: Plan | null; lockedAt: Date | null }> {
+  const [row] = await sql<(Row & { locked_plan: unknown; locked_at: Date | null })[]>`
+    select ${COLUMNS}, locked_plan, locked_at from budgets where year = ${year}
+  `;
+  if (!row) return { plan: null, locked: null, lockedAt: null };
+  const snap = row.locked_plan ? validatePlan({ ...(row.locked_plan as object), year }) : null;
+  return { plan: fromRow(row), locked: snap?.ok ? snap.value : null, lockedAt: snap?.ok ? row.locked_at : null };
+}
+
+// Freeze the saved plan as the year's budget (replacing any earlier lock).
+export async function lockPlan(year: number): Promise<boolean> {
+  const plan = await getPlan(year);
+  if (!plan) return false;
+  await sql`update budgets set locked_plan = ${sql.json(JSON.parse(JSON.stringify(plan)))}, locked_at = now() where year = ${year}`;
+  return true;
+}
+
+export async function unlockPlan(year: number): Promise<void> {
+  await sql`update budgets set locked_plan = null, locked_at = null where year = ${year}`;
 }
 
 // A starting point for a year with no plan: the nearest earlier plan's

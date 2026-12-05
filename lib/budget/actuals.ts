@@ -120,6 +120,7 @@ export interface MonthActuals {
   month: string; // YYYY-MM
   lines: Lines;
   shows: number; // settled shows (money on the settlement)
+  settledLines: Lines; // the show lines of settled shows only, for per-show averages
   sessions: number; // charged rehearsal sessions counted
   owedCents: number; // played, not marked paid (inside lines.rehearsal)
 }
@@ -147,6 +148,7 @@ export function actualsByMonth(
     month: `${year}-${String(i + 1).padStart(2, '0')}`,
     lines: emptyLines(),
     shows: 0,
+    settledLines: emptyLines(),
     sessions: 0,
     owedCents: 0,
   }));
@@ -157,7 +159,10 @@ export function actualsByMonth(
     if (!m) continue;
     const l = showLines(show);
     addInto(m.lines, l);
-    if (isSettled(l)) m.shows++;
+    if (isSettled(l)) {
+      m.shows++;
+      addInto(m.settledLines, l);
+    }
   }
 
   for (const s of sessions) {
@@ -175,9 +180,10 @@ export function actualsByMonth(
 }
 
 export function sumMonths(months: MonthActuals[]): Omit<MonthActuals, 'month'> {
-  const total = { lines: emptyLines(), shows: 0, sessions: 0, owedCents: 0 };
+  const total = { lines: emptyLines(), shows: 0, settledLines: emptyLines(), sessions: 0, owedCents: 0 };
   for (const m of months) {
     addInto(total.lines, m.lines);
+    addInto(total.settledLines, m.settledLines);
     total.shows += m.shows;
     total.sessions += m.sessions;
     total.owedCents += m.owedCents;

@@ -30,7 +30,17 @@ function dollars(cents: number) {
   return cents < 0 ? `($${abs})` : `$${abs}`;
 }
 
-export default function PlanForm({ initial, saved, booked }: { initial: Plan; saved: boolean; booked: { shows: number[]; sessions: number[] } }) {
+export default function PlanForm({
+  initial,
+  saved,
+  booked,
+  lockedAt,
+}: {
+  initial: Plan;
+  saved: boolean;
+  booked: { shows: number[]; sessions: number[] };
+  lockedAt: string | null; // e.g. "Jan 1, 2027" when the budget is locked
+}) {
   const router = useRouter();
   const [plan, setPlan] = useState(initial);
   const [money, setMoney] = useState<Record<MoneyKey, string>>({
@@ -85,19 +95,47 @@ export default function PlanForm({ initial, saved, booked }: { initial: Plan; sa
   const invalid =
     (Object.keys(money) as MoneyKey[]).some(bad) || (Object.keys(pcts) as PctKey[]).some(badPct) || producing.some(producingBad);
 
-  async function save() {
-    setSaving(true);
-    setError(null);
+  async function put(): Promise<boolean> {
     const res = await fetch('/api/admin/budget', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(plan),
-    });
-    setSaving(false);
-    if (!res.ok) {
-      setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Couldn’t save.');
-      return;
+    }).catch(() => null);
+    if (!res?.ok) {
+      setError(((await res?.json().catch(() => null)) as { error?: string } | null)?.error ?? 'Couldn’t save.');
+      return false;
     }
+    return true;
+  }
+
+  async function save() {
+    setSaving(true);
+    setError(null);
+    const ok = await put();
+    setSaving(false);
+    if (!ok) return;
+    router.push(`/admin/budget?year=${plan.year}`);
+    router.refresh();
+  }
+
+  // Lock (or re-lock) saves first, so the frozen budget is exactly what's on screen.
+  async function lock(on: boolean) {
+    const question = on
+      ? lockedAt
+        ? `Replace the budget locked on ${lockedAt} with these numbers?`
+        : `Lock these numbers as the ${plan.year} budget? Actuals will be compared against them from now on; later edits here only change the forecast.`
+      : `Unlock the ${plan.year} budget? The Budget page will compare against the live plan again until you lock it.`;
+    if (!confirm(question)) return;
+    setSaving(true);
+    setError(null);
+    if (on && !(await put())) return setSaving(false);
+    const res = await fetch('/api/admin/budget/lock', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ year: plan.year, lock: on }),
+    }).catch(() => null);
+    setSaving(false);
+    if (!res?.ok) return setError('Couldn’t change the lock. Try again.');
     router.push(`/admin/budget?year=${plan.year}`);
     router.refresh();
   }
@@ -150,6 +188,11 @@ export default function PlanForm({ initial, saved, booked }: { initial: Plan; sa
   return (
     <div className="space-y-8">
       {!saved && <Notice>No plan for {plan.year} yet. These numbers are a starting point; nothing is saved until you save.</Notice>}
+      {lockedAt && (
+        <Notice>
+          The {plan.year} budget was locked on {lockedAt}. Changes here update the forecast, not the budget actuals are measured against.
+        </Notice>
+      )}
 
       <fieldset className="min-w-0 space-y-4 border border-surface-ink p-4">
         <legend className={`${ADMIN_TYPE.overline} px-1`}>Per show</legend>
@@ -265,8 +308,16 @@ export default function PlanForm({ initial, saved, booked }: { initial: Plan; sa
 
       <div className="flex flex-wrap items-center gap-4">
         <Button size="s" arrow={false} onClick={save} disabled={saving || invalid}>
-          {saving ? 'Saving…' : `Save the ${plan.year} plan`}
+          {saving ? 'Saving…' : lockedAt ? 'Save the forecast' : `Save the ${plan.year} plan`}
         </Button>
+        <Button size="s" variant="secondary" arrow={false} onClick={() => lock(true)} disabled={saving || invalid}>
+          {lockedAt ? 'Re-lock the budget with these numbers' : `Save and lock as the ${plan.year} budget`}
+        </Button>
+        {lockedAt && (
+          <button type="button" onClick={() => lock(false)} disabled={saving} className={`${ADMIN_TYPE.link} text-body-3`}>
+            Unlock
+          </button>
+        )}
         {error && (
           <span role="alert" className="text-accent-red text-body-3 font-bold">
             {error}

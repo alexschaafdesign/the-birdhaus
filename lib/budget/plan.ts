@@ -77,6 +77,76 @@ export function planByMonth(p: Plan): Lines[] {
   return Array.from({ length: 12 }, (_, i) => planMonth(p, i));
 }
 
+// ── Forecast ────────────────────────────────────────────────────────────────
+// Where the year will land: actuals for the months already finished, then the
+// live plan for the rest, with each remaining month's shows and sessions
+// raised to what's actually booked when that's more than planned.
+
+export function forecastPlan(p: Plan, booked: { shows: number[]; sessions: number[] }): Plan {
+  return {
+    ...p,
+    showsByMonth: p.showsByMonth.map((n, i) => Math.max(n, booked.shows[i] ?? 0)),
+    sessionsByMonth: p.sessionsByMonth.map((n, i) => Math.max(n, booked.sessions[i] ?? 0)),
+  };
+}
+
+// `done` = how many months (from January) count as finished and use actuals.
+export function forecastByMonth(actual: Lines[], p: Plan, booked: { shows: number[]; sessions: number[] }, done: number): Lines[] {
+  const ahead = planByMonth(forecastPlan(p, booked));
+  return ahead.map((l, i) => (i < done ? actual[i] : l));
+}
+
+// Months finished on `today`: all 12 for a past year, none for a future one,
+// the months before the current one otherwise.
+export function monthsDone(year: number, today: string): number {
+  const y = Number(today.slice(0, 4));
+  if (year < y) return 12;
+  if (year > y) return 0;
+  return Number(today.slice(5, 7)) - 1;
+}
+
+// ── Per-show check ──────────────────────────────────────────────────────────
+// The plan's per-show figures against what settled shows actually averaged,
+// so "more shows than planned" doesn't hide whether the shows themselves
+// did what the plan assumed. Rehearsal is per session.
+
+export type PerShowKey = 'door' | 'cooler' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'net';
+
+export const PER_SHOW_ROWS: { key: PerShowKey; label: string; more: 'better' | 'worse' }[] = [
+  { key: 'door', label: 'Door (gross)', more: 'better' },
+  { key: 'cooler', label: 'Cooler / donations', more: 'better' },
+  { key: 'payouts', label: 'Band payouts', more: 'worse' },
+  { key: 'sound', label: 'Sound engineer', more: 'worse' },
+  { key: 'supplies', label: 'Supplies', more: 'worse' },
+  { key: 'fees', label: 'Processing fees', more: 'worse' },
+  { key: 'net', label: 'House net per show', more: 'better' },
+];
+
+function showNet(l: Pick<Lines, 'door' | 'cooler' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'redirect'>): number {
+  return l.door + l.cooler - l.payouts - l.sound - l.supplies - l.fees - l.redirect;
+}
+
+// One average show under the plan.
+export function planPerShow(p: Plan): Record<PerShowKey, number> {
+  const l = planMonth({ ...p, showsByMonth: [1, ...Array(11).fill(0)], sessionsByMonth: Array(12).fill(0), producingByMonth: Array(12).fill(0) }, 0);
+  return { door: l.door, cooler: l.cooler, payouts: l.payouts, sound: l.sound, supplies: l.supplies, fees: l.fees, net: showNet(l) };
+}
+
+// What settled shows actually averaged; null with no settled shows yet.
+export function actualPerShow(settled: Lines, shows: number): Record<PerShowKey, number> | null {
+  if (shows === 0) return null;
+  const avg = (c: number) => Math.round(c / shows);
+  return {
+    door: avg(settled.door),
+    cooler: avg(settled.cooler),
+    payouts: avg(settled.payouts),
+    sound: avg(settled.sound),
+    supplies: avg(settled.supplies),
+    fees: avg(settled.fees),
+    net: avg(showNet(settled)),
+  };
+}
+
 // Actual against plan, signed so that positive is better: more income than
 // planned, or less spent.
 export function variance(key: LineKey, budget: number, actual: number): number {

@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { emptyLines } from './actuals.ts';
+import { actualPerShow, forecastByMonth, forecastPlan, monthsDone, planPerShow } from './plan.ts';
 import { blankPlan, monthsSoFar, payoutPerShowCents, planByMonth, planMonth, validatePlan, variance, type Plan } from './plan.ts';
 import { net, totalExpenses, totalIncome } from './actuals.ts';
 
@@ -57,6 +59,32 @@ test('variance is positive when better: more income, or less cost', () => {
   assert.equal(variance('door', 1000, 800), -200);
   assert.equal(variance('sound', 1000, 800), 200);
   assert.equal(variance('sound', 1000, 1200), -200);
+});
+
+test('forecast: actuals for finished months, then plan raised to bookings', () => {
+  const booked = { shows: [10, 6, ...Array(10).fill(0)], sessions: Array(12).fill(0) };
+  assert.deepEqual(forecastPlan(sheet, booked).showsByMonth.slice(0, 3), [10, 6, 4]);
+  const actual = Array.from({ length: 12 }, () => ({ ...emptyLines(), door: 111 }));
+  const f = forecastByMonth(actual, sheet, booked, 1);
+  assert.equal(f[0].door, 111); // January done: actual
+  assert.equal(f[1].door, 6 * 37000); // February: 6 booked beats 4 planned
+  assert.equal(f[2].door, 4 * 37000);
+});
+
+test('monthsDone', () => {
+  assert.equal(monthsDone(2027, '2027-03-02'), 2);
+  assert.equal(monthsDone(2027, '2027-01-15'), 0);
+  assert.equal(monthsDone(2026, '2027-03-02'), 12);
+  assert.equal(monthsDone(2028, '2027-03-02'), 0);
+});
+
+test('per-show check: plan per show vs settled averages', () => {
+  const p = planPerShow({ ...sheet, feePct: 0 });
+  assert.deepEqual(p, { door: 37000, cooler: 3300, payouts: 20250, sound: 12500, supplies: 6200, fees: 0, net: 37000 + 3300 - 20250 - 12500 - 6200 });
+  assert.equal(actualPerShow(emptyLines(), 0), null);
+  const a = actualPerShow({ ...emptyLines(), door: 90000, cooler: 9000, payouts: 45000, sound: 37500, supplies: 15000, fees: 1500 }, 3)!;
+  assert.equal(a.door, 30000);
+  assert.equal(a.net, Math.round((90000 + 9000 - 45000 - 37500 - 15000 - 1500) / 3));
 });
 
 test('monthsSoFar', () => {
