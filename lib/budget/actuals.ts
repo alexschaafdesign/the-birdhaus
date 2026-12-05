@@ -44,6 +44,12 @@ export function emptyLines(): Lines {
   return { door: 0, cooler: 0, rehearsal: 0, payouts: 0, sound: 0, supplies: 0, fees: 0, redirect: 0 };
 }
 
+export function sumLines(list: Lines[]): Lines {
+  const out = emptyLines();
+  for (const l of list) for (const k of Object.keys(out) as LineKey[]) out[k] += l[k];
+  return out;
+}
+
 export function totalIncome(l: Lines): number {
   return INCOME_LINES.reduce((t, { key }) => t + l[key], 0);
 }
