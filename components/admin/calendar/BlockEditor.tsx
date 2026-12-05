@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FIELD_INLINE, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
@@ -11,6 +12,9 @@ import { FORM } from '@/components/night/form';
 // added or removed. All day, either kind closes the date for shows; only an
 // "everything" block closes the time for rehearsals, and one over a confirmed
 // rehearsal flags it, never cancels it.
+//
+// A block can be a producing session (Money → Producing), optionally on one
+// of the active projects. It blocks time exactly like any other block.
 
 const input = `${FIELD_INLINE} disabled:opacity-40`;
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -34,10 +38,20 @@ export interface DayBlock {
   note: string;
   multiDay: boolean;
   showsOnly: boolean;
+  producing: boolean;
+  projectLabel: string | null;
 }
 
-export default function BlockEditor({ date, blocks }: { date: string; blocks: DayBlock[] }) {
+export interface ProjectOption {
+  id: number;
+  artist: string;
+  title: string;
+}
+
+export default function BlockEditor({ date, blocks, projects }: { date: string; blocks: DayBlock[]; projects: ProjectOption[] }) {
   const router = useRouter();
+  const [producing, setProducing] = useState(false);
+  const [projectId, setProjectId] = useState<number | null>(null);
   const [allDay, setAllDay] = useState(true);
   const [through, setThrough] = useState(date);
   const [from, setFrom] = useState('16:00');
@@ -65,6 +79,8 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
               : { fromDate: date, toDate: date, allDay: false, fromTime: from, toTime: to }),
           note,
           appliesTo,
+          category: producing ? 'producing' : 'block',
+          projectId: producing ? projectId : null,
         }),
       });
       const d = await res.json().catch(() => null);
@@ -72,7 +88,7 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
       setMsg(
         d.conflicts?.length
           ? { ok: false, text: `Blocked. It overlaps confirmed rehearsal(s) — flagged, not cancelled: ${d.conflicts.join('; ')}` }
-          : { ok: true, text: showsOnly ? 'Blocked for shows. Rehearsals stay open.' : 'Blocked.' },
+          : { ok: true, text: producing ? 'Producing session added.' : showsOnly ? 'Blocked for shows. Rehearsals stay open.' : 'Blocked.' },
       );
       setNote('');
       router.refresh();
@@ -81,8 +97,9 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
     }
   }
 
-  async function remove(id: number, multiDay: boolean) {
-    if (!confirm(multiDay ? 'Remove this block? It covers more than this day — all of it goes.' : 'Remove this block?')) return;
+  async function remove(id: number, multiDay: boolean, isProducing: boolean) {
+    const what = isProducing ? 'this producing session' : 'this block';
+    if (!confirm(multiDay ? `Remove ${what}? It covers more than this day — all of it goes.` : `Remove ${what}?`)) return;
     const res = await fetch(`/api/admin/rehearsal/blackouts/${id}`, { method: 'DELETE' }).catch(() => null);
     if (!res?.ok) setMsg({ ok: false, text: "Didn't remove it — try again." });
     router.refresh();
@@ -95,14 +112,15 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
           {blocks.map((b) => (
             <li key={b.id} className="flex items-baseline justify-between gap-3">
               <span>
-                ■ {b.label}
+                {b.producing ? '◆' : '■'} {b.label}
+                {b.producing && <span className="font-bold"> · Producing{b.projectLabel ? `: ${b.projectLabel}` : ''}</span>}
                 {b.showsOnly && <span className="font-bold"> · shows only</span>}
                 {b.multiDay && <span className="text-surface-ink/60"> (several days)</span>}
                 {b.note && <span className="text-surface-ink/60"> · {b.note}</span>}
               </span>
               <button
                 type="button"
-                onClick={() => remove(b.id, b.multiDay)}
+                onClick={() => remove(b.id, b.multiDay, b.producing)}
                 className="text-data-caption-13 text-accent-red cursor-pointer underline underline-offset-4 hover:no-underline"
               >
                 Remove
@@ -114,6 +132,51 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
 
       <form onSubmit={block} className="space-y-3 border border-surface-ink p-4">
         <span className={FORM.label}>Block time</span>
+        <fieldset className="flex flex-wrap gap-x-4 gap-y-1">
+          <legend className="sr-only">Kind</legend>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input type="radio" name="kind" className="accent-surface-ink size-4" checked={!producing} onChange={() => setProducing(false)} />
+            Block
+          </label>
+          <label className="flex cursor-pointer items-center gap-2">
+            <input
+              type="radio"
+              name="kind"
+              className="accent-surface-ink size-4"
+              checked={producing}
+              onChange={() => {
+                setProducing(true);
+                setShowsOnly(false);
+                if (allDay) {
+                  setAllDay(false);
+                  setFrom('12:00');
+                  setTo('18:00');
+                }
+              }}
+            />
+            Producing session
+          </label>
+        </fieldset>
+        {producing && (
+          <label className="flex flex-wrap items-center gap-2">
+            <span>Project</span>
+            <select
+              value={projectId ?? ''}
+              onChange={(e) => setProjectId(e.target.value ? Number(e.target.value) : null)}
+              className={`${input} min-w-48`}
+            >
+              <option value="">No project</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.title ? `${p.artist} · ${p.title}` : p.artist}
+                </option>
+              ))}
+            </select>
+            <Link href="/admin/producing" className="text-data-caption-13 underline underline-offset-4">
+              New project
+            </Link>
+          </label>
+        )}
         <label className="flex cursor-pointer items-center gap-2">
           <input type="checkbox" className="accent-surface-ink size-4" checked={allDay} onChange={(e) => setAllDay(e.target.checked)} />
           All day
@@ -154,14 +217,14 @@ export default function BlockEditor({ date, blocks }: { date: string; blocks: Da
           </label>
         </fieldset>
         <input
-          placeholder="Private note (optional), e.g. Out of town"
+          placeholder={producing ? 'Private note (optional), e.g. Drums day' : 'Private note (optional), e.g. Out of town'}
           maxLength={500}
           value={note}
           onChange={(e) => setNote(e.target.value)}
           className={`${input} w-full`}
         />
         <button type="submit" disabled={saving} className={buttonClassName('primary', 's')}>
-          {saving ? 'Blocking…' : 'Block'}
+          {saving ? 'Saving…' : producing ? 'Add session' : 'Block'}
         </button>
         {msg && (
           <p role={msg.ok ? 'status' : 'alert'} className={msg.ok ? FORM.notice : FORM.error}>

@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { addDays, chicagoDate, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
 import { listBlackouts } from '@/lib/rehearsal/blackouts';
+import { activeProjects } from '@/lib/producing/data';
 import { listHolds } from '@/lib/rehearsal/holds';
 import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
 import { timeRange } from '@/lib/rehearsal/format';
@@ -25,12 +26,13 @@ export const dynamic = 'force-dynamic';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const LAYERS = ['shows', 'booking', 'rehearsal', 'blocks'] as const;
+const LAYERS = ['shows', 'booking', 'rehearsal', 'producing', 'blocks'] as const;
 type Layer = (typeof LAYERS)[number];
 const LAYER_LABELS: Record<Layer, string> = {
   shows: 'Shows',
   booking: 'Booking',
   rehearsal: 'Rehearsal',
+  producing: 'Producing',
   blocks: 'Blocks',
 };
 
@@ -90,7 +92,7 @@ export default async function MasterCalendarPage({
   const spanStart = startOfChicagoDay(first);
   const spanEnd = startOfChicagoDay(addDays(last, 1));
 
-  const [shows, plans, available, blackouts, rehearsals, holds, feedToken] = await Promise.all([
+  const [shows, plans, available, blackouts, rehearsals, holds, feedToken, projects] = await Promise.all([
     sql<{ id: number; date: string; title: string; announced: boolean }[]>`
       select id::int as id, date::text as date, title, announced from shows
       where status = 'scheduled' and date between ${first}::date and ${last}::date
@@ -108,6 +110,7 @@ export default async function MasterCalendarPage({
     bookingsBetween(spanStart, spanEnd),
     listHolds(spanStart, spanEnd),
     getOrCreateFeedToken(),
+    activeProjects(),
   ]);
 
   const today = chicagoDate(now);
@@ -126,6 +129,9 @@ export default async function MasterCalendarPage({
       .map(({ b, c }) => ({
         id: b.id,
         note: b.note,
+        producing: b.category === 'producing',
+        projectId: b.projectId,
+        projectLabel: b.projectLabel,
         showsOnly: b.appliesTo === 'shows',
         allDay: allDay(c!),
         multiDay: b.start < from || b.end > to,
@@ -141,7 +147,8 @@ export default async function MasterCalendarPage({
     let verdict: Verdict | null = null;
     if (dayShows.some((s) => s.announced)) verdict = { kind: 'show', label: 'Show' };
     else if (dayShows.length) verdict = { kind: 'draft', label: 'Draft show' };
-    else if (blocks.some((b) => b.allDay)) verdict = { kind: 'blocked', label: 'Blocked' };
+    else if (blocks.some((b) => b.allDay && !b.producing)) verdict = { kind: 'blocked', label: 'Blocked' };
+    else if (blocks.some((b) => b.allDay)) verdict = { kind: 'blocked', label: 'Producing' };
     else if (availableSet.has(d)) verdict = { kind: 'open', label: 'Open for a show' };
 
     // Bookings and not-signed-up holds, one list in time order.
@@ -207,6 +214,7 @@ export default async function MasterCalendarPage({
         <li><span className="bg-spectrum-violet/10 border-spectrum-violet mr-1.5 inline-block size-3 border align-middle" />Show</li>
         <li><span className="bg-spectrum-violet/5 border-spectrum-violet/60 mr-1.5 inline-block size-3 border border-dashed align-middle" />Draft show</li>
         <li><span className="bg-surface-ink/15 border-surface-ink mr-1.5 inline-block size-3 border align-middle" />Blocked all day</li>
+        <li><span className="bg-spectrum-amber/20 border-spectrum-amber mr-1.5 inline-block size-3 border-l-4 align-middle" />Producing session</li>
         <li><span className="border-surface-ink border border-dotted px-1">Open for a show</span> = marked available in Booking</li>
       </ul>
 
@@ -252,12 +260,22 @@ export default async function MasterCalendarPage({
                     ✎ {d.plan.title}
                   </p>
                 )}
+                {on('producing') &&
+                  d.blocks
+                    .filter((b) => b.producing)
+                    .map((b) => (
+                      <p key={b.id} className="bg-spectrum-amber/20 border-spectrum-amber truncate border-l-4 px-1 py-0.5" title={[b.projectLabel, b.note].filter(Boolean).join(' · ')}>
+                        {b.label} {b.projectLabel ?? 'Producing'}
+                      </p>
+                    ))}
                 {on('blocks') &&
-                  d.blocks.map((b) => (
-                    <p key={b.id} className="truncate text-surface-ink/80" title={b.note}>
-                      ■ {b.label}{b.showsOnly ? ' · shows only' : ''}{b.note ? ` · ${b.note}` : ''}
-                    </p>
-                  ))}
+                  d.blocks
+                    .filter((b) => !b.producing)
+                    .map((b) => (
+                      <p key={b.id} className="truncate text-surface-ink/80" title={b.note}>
+                        ■ {b.label}{b.showsOnly ? ' · shows only' : ''}{b.note ? ` · ${b.note}` : ''}
+                      </p>
+                    ))}
                 {on('rehearsal') &&
                   d.slots.map(({ booking: b, hold: h }) =>
                     h ? (
@@ -371,14 +389,50 @@ export default async function MasterCalendarPage({
             </section>
 
             <section className="space-y-1">
+              <span className={FORM.label}>Producing</span>
+              {drawer.blocks.filter((b) => b.producing).length ? (
+                <ul className="space-y-1">
+                  {drawer.blocks
+                    .filter((b) => b.producing)
+                    .map((b) => (
+                      <li key={b.id}>
+                        {b.label}{' '}
+                        {b.projectId ? (
+                          <Link href={`/admin/producing/${b.projectId}`} className={ADMIN_TYPE.link}>
+                            {b.projectLabel}
+                          </Link>
+                        ) : (
+                          <span className="text-surface-ink/60">no project</span>
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              ) : (
+                <p className="text-surface-ink/60">No sessions</p>
+              )}
+              <p>
+                <Link href="/admin/producing" className={ADMIN_TYPE.link}>All producing projects</Link>
+              </p>
+            </section>
+
+            <section className="space-y-1">
               <span className={FORM.label}>Blocks</span>
               <p className="text-data-caption-13 text-surface-ink/60">
-                Your own not-available time. All day closes the date for shows. Only an Everything block closes it for rehearsals.
+                Your own not-available time, or a producing session. All day closes the date for shows. Only an Everything block closes it for rehearsals.
               </p>
               <BlockEditor
                 key={drawer.date}
                 date={drawer.date}
-                blocks={drawer.blocks.map((b) => ({ id: b.id, label: b.label, note: b.note, multiDay: b.multiDay, showsOnly: b.showsOnly }))}
+                projects={projects}
+                blocks={drawer.blocks.map((b) => ({
+                  id: b.id,
+                  label: b.label,
+                  note: b.note,
+                  multiDay: b.multiDay,
+                  showsOnly: b.showsOnly,
+                  producing: b.producing,
+                  projectLabel: b.projectLabel,
+                }))}
               />
             </section>
           </aside>

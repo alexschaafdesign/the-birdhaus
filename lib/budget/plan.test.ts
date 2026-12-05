@@ -38,6 +38,15 @@ test('January (8 shows) is twice February', () => {
   assert.equal(net(feb), totalIncome(feb) - totalExpenses(feb));
 });
 
+test('producing is the month’s planned amount, outside the fee base', () => {
+  const p = { ...sheet, feePct: 2.2, producingByMonth: [0, 0, 80000, ...Array(9).fill(0)] };
+  assert.equal(planMonth(p, 2).producing, 80000);
+  assert.equal(planMonth(p, 2).fees, planMonth({ ...p, producingByMonth: Array(12).fill(0) }, 2).fees);
+  assert.equal(validatePlan({ ...p, producingByMonth: [1] }).ok, false);
+  const old = validatePlan({ ...sheet, producingByMonth: undefined });
+  assert.ok(old.ok && old.value.producingByMonth.length === 12);
+});
+
 test('fees are a share of door + cooler only', () => {
   const l = planMonth({ ...sheet, feePct: 2.2 }, 1);
   assert.equal(l.fees, Math.round((148000 + 13200) * 0.022));

@@ -8,6 +8,7 @@ import {
 import { getRehearsalSettings } from '../rehearsal/settings';
 import { incomeSessions } from '../rehearsal/income-data';
 import { sessionCents } from '../rehearsal/income';
+import { paymentsByMonth } from '../producing/data';
 import { actualsByMonth, isSettled, showLines, type MonthActuals, type RehearsalActual, type SettledShow } from './actuals';
 
 // Loads Money → Budget's actuals (lib/budget/actuals.ts) for one year: every
@@ -35,7 +36,7 @@ export async function loadYearActuals(year: number, today: string, now: Date): P
   const start = `${year}-01-01`;
   const end = `${year}-12-31`;
 
-  const [settRows, bandRows, pastShows, settings, sessions] = await Promise.all([
+  const [settRows, bandRows, pastShows, settings, sessions, producing] = await Promise.all([
     sql<Row[]>`
       select ${sql(SETTLEMENT_COLUMNS.map((c) => `s.${c}`))}, sh.date::text as show_date
       from settlements s
@@ -59,6 +60,7 @@ export async function loadYearActuals(year: number, today: string, now: Date): P
     `,
     getRehearsalSettings(),
     incomeSessions(`${year}-01`, `${year}-12`),
+    paymentsByMonth(year),
   ]);
 
   const overrides = new Map<number, (number | null)[]>();
@@ -94,7 +96,7 @@ export async function loadYearActuals(year: number, today: string, now: Date): P
     }));
 
   return {
-    months: actualsByMonth(year, shows, rehearsals),
+    months: actualsByMonth(year, shows, rehearsals, producing),
     unsettled: pastShows.filter((s) => !settledIds.has(s.id)),
   };
 }

@@ -129,6 +129,7 @@ interface FeedBlock {
   end: Date;
   note: string;
   appliesTo: 'all' | 'shows';
+  category: 'block' | 'producing';
 }
 
 function showEvent(show: FeedShow, stamp: string): string[] {
@@ -228,7 +229,7 @@ function blockEvent(block: FeedBlock, stamp: string): string[] {
   else lines.push(`DTSTART:${utcStamp(block.start)}`, `DTEND:${utcStamp(block.end)}`);
   lines.push(
     `SUMMARY:${escapeText(
-      `${block.appliesTo === 'shows' ? 'Blocked for shows' : 'Blocked'}${block.note ? `: ${block.note}` : ''}`,
+      `${block.category === 'producing' ? 'Producing' : block.appliesTo === 'shows' ? 'Blocked for shows' : 'Blocked'}${block.note ? `: ${block.note}` : ''}`,
     )}`,
     'TRANSP:OPAQUE',
     `URL:${SITE_URL}/admin/calendar`,
@@ -266,7 +267,7 @@ export async function buildBookingFeed(today: string): Promise<string> {
     `,
     bookingsBetween(wallTimeToUtc(since, 0, 0, TIME_ZONE), new Date(Date.UTC(y + 5, m - 1, d))),
     sql<FeedBlock[]>`
-      select id::int as id, starts_at as start, ends_at as "end", note, applies_to as "appliesTo"
+      select id::int as id, starts_at as start, ends_at as "end", note, applies_to as "appliesTo", category
       from rehearsal_blackouts
       where ends_at >= ${since}::date
       order by starts_at asc

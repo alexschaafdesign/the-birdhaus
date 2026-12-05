@@ -19,13 +19,16 @@
 // Rehearsals count in the Chicago month of the session: charged sessions that
 // have been played (or were paid ahead), at the rate the Rehearsal Income page
 // uses. Played-but-unpaid is in the actual, and reported apart as owed.
+//
+// Producing (Money → Producing) counts the payments received in each month.
 
-export type LineKey = 'door' | 'cooler' | 'rehearsal' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'redirect';
+export type LineKey = 'door' | 'cooler' | 'rehearsal' | 'producing' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'redirect';
 
 export const INCOME_LINES: { key: LineKey; label: string }[] = [
   { key: 'door', label: 'Show door (gross)' },
   { key: 'cooler', label: 'Cooler / donations' },
   { key: 'rehearsal', label: 'Rehearsal rental' },
+  { key: 'producing', label: 'Recording / producing' },
 ];
 
 export const EXPENSE_LINES: { key: LineKey; label: string }[] = [
@@ -41,7 +44,7 @@ const INCOME_KEYS = new Set<LineKey>(INCOME_LINES.map((l) => l.key));
 export type Lines = Record<LineKey, number>;
 
 export function emptyLines(): Lines {
-  return { door: 0, cooler: 0, rehearsal: 0, payouts: 0, sound: 0, supplies: 0, fees: 0, redirect: 0 };
+  return { door: 0, cooler: 0, rehearsal: 0, producing: 0, payouts: 0, sound: 0, supplies: 0, fees: 0, redirect: 0 };
 }
 
 export function sumLines(list: Lines[]): Lines {
@@ -134,7 +137,12 @@ export function isSettled(l: Lines): boolean {
 // its lines (a played show's costs are real even before its door is entered);
 // only settled ones add to the shows count. The loader passes played shows and
 // any later show already settled.
-export function actualsByMonth(year: number, shows: SettledShow[], sessions: RehearsalActual[]): MonthActuals[] {
+export function actualsByMonth(
+  year: number,
+  shows: SettledShow[],
+  sessions: RehearsalActual[],
+  producingByMonth: number[] = [],
+): MonthActuals[] {
   const months: MonthActuals[] = Array.from({ length: 12 }, (_, i) => ({
     month: `${year}-${String(i + 1).padStart(2, '0')}`,
     lines: emptyLines(),
@@ -160,6 +168,8 @@ export function actualsByMonth(year: number, shows: SettledShow[], sessions: Reh
     m.sessions++;
     if (!s.paid) m.owedCents += s.cents;
   }
+
+  months.forEach((m, i) => (m.lines.producing = producingByMonth[i] ?? 0));
 
   return months;
 }

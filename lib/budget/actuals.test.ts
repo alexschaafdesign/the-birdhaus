@@ -68,6 +68,13 @@ test('actualsByMonth buckets shows by date; unsettled shows add their costs but 
   assert.equal(sumMonths(months).shows, 3);
 });
 
+test('producing payments land on the producing line by month', () => {
+  const months = actualsByMonth(2027, [], [], [0, 25000, ...Array(10).fill(0)]);
+  assert.equal(months[1].lines.producing, 25000);
+  assert.equal(totalIncome(months[1].lines), 25000);
+  assert.equal(sumMonths(months).lines.producing, 25000);
+});
+
 test('rehearsals: played or prepaid sessions count; owed is played and unpaid; comped and future are left out', () => {
   const months = actualsByMonth(2027, [], [
     { month: '2027-01', cents: 5000, played: true, paid: true },

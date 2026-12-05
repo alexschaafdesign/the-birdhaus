@@ -45,6 +45,7 @@ export default function PlanForm({ initial, saved, booked }: { initial: Plan; sa
     artistSplitPct: String(initial.artistSplitPct),
     feePct: String(initial.feePct),
   });
+  const [producing, setProducing] = useState<string[]>(initial.producingByMonth.map((c) => (c ? toDollars(c) : '')));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -66,6 +67,14 @@ export default function PlanForm({ initial, saved, booked }: { initial: Plan; sa
     if (raw.trim() !== '' && Number.isFinite(n)) setPlan((p) => ({ ...p, [k]: n }));
   }
 
+  const producingBad = (raw: string) => raw.trim() !== '' && parseCents(raw) === null;
+
+  function setProducingMonth(i: number, raw: string) {
+    setProducing((list) => list.map((v, j) => (j === i ? raw : v)));
+    const c = raw.trim() === '' ? 0 : parseCents(raw);
+    if (c !== null) setPlan((p) => ({ ...p, producingByMonth: p.producingByMonth.map((v, j) => (j === i ? c : v)) }));
+  }
+
   function setCount(k: CountKey, i: number, raw: string) {
     const n = Math.max(0, Math.min(100, Math.floor(Number(raw) || 0)));
     setPlan((p) => ({ ...p, [k]: p[k].map((v, j) => (j === i ? n : v)) }));
@@ -73,7 +82,8 @@ export default function PlanForm({ initial, saved, booked }: { initial: Plan; sa
 
   const year = useMemo(() => sumLines(planByMonth(plan)), [plan]);
 
-  const invalid = (Object.keys(money) as MoneyKey[]).some(bad) || (Object.keys(pcts) as PctKey[]).some(badPct);
+  const invalid =
+    (Object.keys(money) as MoneyKey[]).some(bad) || (Object.keys(pcts) as PctKey[]).some(badPct) || producing.some(producingBad);
 
   async function save() {
     setSaving(true);
@@ -183,6 +193,52 @@ export default function PlanForm({ initial, saved, booked }: { initial: Plan; sa
             <tbody>
               {countsRow('showsByMonth', 'Shows', booked.shows)}
               {countsRow('sessionsByMonth', 'Rehearsal sessions', booked.sessions)}
+            </tbody>
+          </table>
+        </div>
+      </fieldset>
+
+      <fieldset className="min-w-0 space-y-3 border border-surface-ink p-4">
+        <legend className={`${ADMIN_TYPE.overline} px-1`}>Recording / producing income, each month</legend>
+        <p className={ADMIN_TYPE.meta}>
+          What you expect to be paid for producing work in each month, in dollars. Actuals come from the payments on Money → Producing.{' '}
+          <button
+            type="button"
+            onClick={() => producing.forEach((_, i) => setProducingMonth(i, producing[0]))}
+            className={ADMIN_TYPE.link}
+          >
+            Copy January to every month
+          </button>
+        </p>
+        <div className="overflow-x-auto">
+          <table className="text-body-3 border-collapse">
+            <thead>
+              <tr className="border-b-2 border-surface-ink">
+                {MONTHS.map((m) => (
+                  <th key={m} className={`${ADMIN_TYPE.overline} px-1 py-2 text-right`}>
+                    {m}
+                  </th>
+                ))}
+                <th className={`${ADMIN_TYPE.overline} py-2 pl-3 text-right`}>Year</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                {producing.map((v, i) => (
+                  <td key={i} className="px-1 py-2">
+                    <input
+                      inputMode="decimal"
+                      aria-label={`Producing income, ${MONTHS[i]}`}
+                      aria-invalid={producingBad(v) || undefined}
+                      placeholder="0"
+                      value={v}
+                      onChange={(e) => setProducingMonth(i, e.target.value)}
+                      className={`${FIELD_INLINE} w-20 px-2 text-right tabular-nums ${producingBad(v) ? 'border-accent-red' : ''}`}
+                    />
+                  </td>
+                ))}
+                <td className="py-2 pl-3 text-right font-bold tabular-nums">{dollars(plan.producingByMonth.reduce((a, b) => a + b, 0))}</td>
+              </tr>
             </tbody>
           </table>
         </div>

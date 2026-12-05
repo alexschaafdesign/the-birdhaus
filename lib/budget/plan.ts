@@ -5,6 +5,7 @@
 //   door        shows × avg door
 //   cooler      shows × avg cooler
 //   rehearsal   sessions × session rate
+//   producing   that month's planned amount (lumpy, so typed per month)
 //   payouts     shows × split% of (avg door − house cut)   (the door deal)
 //   sound       shows × sound fee
 //   supplies    shows × supplies per show
@@ -27,6 +28,7 @@ export interface Plan {
   sessionCents: number;
   showsByMonth: number[]; // 12, Jan..Dec
   sessionsByMonth: number[]; // 12
+  producingByMonth: number[]; // 12, cents
   notes: string;
 }
 
@@ -43,6 +45,7 @@ export function blankPlan(year: number): Plan {
     sessionCents: 0,
     showsByMonth: Array(12).fill(0),
     sessionsByMonth: Array(12).fill(0),
+    producingByMonth: Array(12).fill(0),
     notes: '',
   };
 }
@@ -62,6 +65,7 @@ export function planMonth(p: Plan, monthIndex: number): Lines {
     door,
     cooler,
     rehearsal: sessions * p.sessionCents,
+    producing: p.producingByMonth[monthIndex] ?? 0,
     payouts: shows * payoutPerShowCents(p),
     sound: shows * p.soundCents,
     supplies: shows * p.suppliesCents,
@@ -102,6 +106,12 @@ function pct(v: unknown, name: string): number | string {
   return Math.round(v * 100) / 100;
 }
 
+function centsByMonth(v: unknown, name: string): number[] | string {
+  if (!Array.isArray(v) || v.length !== 12) return `${name} needs an amount for each month.`;
+  if (!v.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= MAX_CENTS)) return `${name} must be dollar amounts.`;
+  return v as number[];
+}
+
 function counts(v: unknown, name: string): number[] | string {
   if (!Array.isArray(v) || v.length !== 12) return `${name} needs a number for each month.`;
   if (!v.every((n) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 100)) return `${name} must be whole numbers, 0–100.`;
@@ -127,6 +137,7 @@ export function validatePlan(body: unknown): { ok: true; value: Plan } | { ok: f
     sessionCents: cents(b.sessionCents, 'Session rate'),
     showsByMonth: counts(b.showsByMonth, 'Shows'),
     sessionsByMonth: counts(b.sessionsByMonth, 'Rehearsal sessions'),
+    producingByMonth: b.producingByMonth === undefined ? Array(12).fill(0) : centsByMonth(b.producingByMonth, 'Producing'),
   };
   for (const v of Object.values(fields)) if (typeof v === 'string') return { ok: false, error: v };
 
