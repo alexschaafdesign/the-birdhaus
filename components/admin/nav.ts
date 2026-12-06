@@ -3,7 +3,21 @@
 export interface AdminNavLink {
   href: string;
   label: string;
+  // Other paths that count as this link (a section with its own tabs).
+  match?: string[];
 }
+
+// Money is one sidebar link; its pages share a tab bar (MoneyTabs, from the
+// (money) route group's layout). Overview first, Expenses last (parked).
+export const MONEY_TABS: AdminNavLink[] = [
+  { href: '/admin/budget', label: 'Overview' },
+  { href: '/admin/settlements', label: 'Shows' },
+  { href: '/admin/income', label: 'Rehearsals' },
+  { href: '/admin/producing', label: 'Producing' },
+  { href: '/admin/songhaus', label: 'Songhaus' },
+  { href: '/admin/year', label: 'Year in Review' },
+  { href: '/admin/expenses', label: 'Expenses' },
+];
 
 export interface AdminNavGroup {
   label: string;
@@ -42,14 +56,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   },
   {
     label: 'Money',
-    links: [
-      { href: '/admin/income', label: 'Rehearsal Income' },
-      { href: '/admin/producing', label: 'Producing' },
-      { href: '/admin/settlements', label: 'Settlements' },
-      { href: '/admin/expenses', label: 'Expenses' },
-      { href: '/admin/budget', label: 'Budget' },
-      { href: '/admin/year', label: 'Year in Review' },
-    ],
+    links: [{ href: '/admin/budget', label: 'Money', match: MONEY_TABS.map((t) => t.href) }],
   },
   {
     label: 'Crew',
@@ -71,6 +78,10 @@ export function adminLinkActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+export function navLinkActive(pathname: string, link: AdminNavLink) {
+  return [link.href, ...(link.match ?? [])].some((href) => adminLinkActive(pathname, href));
+}
+
 export function activeAdminGroup(pathname: string) {
-  return ADMIN_NAV.find((group) => group.links.some((link) => adminLinkActive(pathname, link.href)));
+  return ADMIN_NAV.find((group) => group.links.some((link) => navLinkActive(pathname, link)));
 }

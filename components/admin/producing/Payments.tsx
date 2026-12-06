@@ -6,8 +6,9 @@ import { METHODS, METHOD_LABELS, money, parseDollars, type Method, type Payment 
 import { ADMIN_TABLE, Button, FIELD_INLINE } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 
-// A project's payments: the list (with remove) and "Record a payment".
-// Each payment counts as Producing income in the month it came in.
+// A project's payments: the list (with remove) and "Record a payment" for
+// money not tied to logged sessions (a deposit, a flat fee). Each payment
+// counts as Producing income in the month it came in.
 
 function dateLabel(d: string) {
   return new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -42,7 +43,8 @@ export default function Payments({ projectId, payments, today }: { projectId: nu
   }
 
   async function remove(p: Payment) {
-    if (!confirm(`Remove the ${money(p.amountCents)} payment from ${dateLabel(p.receivedOn)}?`)) return;
+    const back = p.sessions ? ` The ${p.sessions === 1 ? 'session' : `${p.sessions} sessions`} it paid for go back to outstanding.` : '';
+    if (!confirm(`Remove the ${money(p.amountCents)} payment from ${dateLabel(p.receivedOn)}?${back}`)) return;
     const res = await fetch(`/api/admin/producing/payments/${p.id}`, { method: 'DELETE' }).catch(() => null);
     if (!res?.ok) setError('Didn’t remove it. Try again.');
     router.refresh();
@@ -71,7 +73,9 @@ export default function Payments({ projectId, payments, today }: { projectId: nu
                 <td className={`${ADMIN_TABLE.td} whitespace-nowrap`}>{dateLabel(p.receivedOn)}</td>
                 <td className={`${ADMIN_TABLE.td} ${ADMIN_TABLE.num} font-bold`}>{money(p.amountCents)}</td>
                 <td className={ADMIN_TABLE.td}>{p.method ? METHOD_LABELS[p.method] : ''}</td>
-                <td className={`${ADMIN_TABLE.td} text-surface-ink/70`}>{p.note}</td>
+                <td className={`${ADMIN_TABLE.td} text-surface-ink/70`}>
+                  {[p.sessions ? `For ${p.sessions} session${p.sessions === 1 ? '' : 's'}` : '', p.note].filter(Boolean).join(' · ')}
+                </td>
                 <td className={`${ADMIN_TABLE.td} text-right`}>
                   <button
                     type="button"
@@ -88,7 +92,7 @@ export default function Payments({ projectId, payments, today }: { projectId: nu
       )}
 
       <form onSubmit={add} className="space-y-3 border border-surface-ink p-4">
-        <span className={FORM.label}>Record a payment</span>
+        <span className={FORM.label}>Record another payment</span>
         <div className="flex flex-wrap items-center gap-2">
           <input type="date" aria-label="Date received" value={date} onChange={(e) => setDate(e.target.value || today)} className={FIELD_INLINE} />
           <input

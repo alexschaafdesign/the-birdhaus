@@ -20,15 +20,17 @@
 // have been played (or were paid ahead), at the rate the Rehearsal Income page
 // uses. Played-but-unpaid is in the actual, and reported apart as owed.
 //
-// Producing (Money → Producing) counts the payments received in each month.
+// Producing (Money → Producing) counts the payments received in each month,
+// and Songhaus (Money → Songhaus) the donations recorded in each month.
 
-export type LineKey = 'door' | 'cooler' | 'rehearsal' | 'producing' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'redirect';
+export type LineKey = 'door' | 'cooler' | 'rehearsal' | 'producing' | 'songhaus' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'redirect';
 
 export const INCOME_LINES: { key: LineKey; label: string }[] = [
   { key: 'door', label: 'Show door (gross)' },
   { key: 'cooler', label: 'Cooler / donations' },
   { key: 'rehearsal', label: 'Rehearsal rental' },
   { key: 'producing', label: 'Recording / producing' },
+  { key: 'songhaus', label: 'Songhaus donations' },
 ];
 
 export const EXPENSE_LINES: { key: LineKey; label: string }[] = [
@@ -44,7 +46,7 @@ const INCOME_KEYS = new Set<LineKey>(INCOME_LINES.map((l) => l.key));
 export type Lines = Record<LineKey, number>;
 
 export function emptyLines(): Lines {
-  return { door: 0, cooler: 0, rehearsal: 0, producing: 0, payouts: 0, sound: 0, supplies: 0, fees: 0, redirect: 0 };
+  return { door: 0, cooler: 0, rehearsal: 0, producing: 0, songhaus: 0, payouts: 0, sound: 0, supplies: 0, fees: 0, redirect: 0 };
 }
 
 export function sumLines(list: Lines[]): Lines {
@@ -143,6 +145,7 @@ export function actualsByMonth(
   shows: SettledShow[],
   sessions: RehearsalActual[],
   producingByMonth: number[] = [],
+  songhausByMonth: number[] = [],
 ): MonthActuals[] {
   const months: MonthActuals[] = Array.from({ length: 12 }, (_, i) => ({
     month: `${year}-${String(i + 1).padStart(2, '0')}`,
@@ -174,7 +177,10 @@ export function actualsByMonth(
     if (!s.paid) m.owedCents += s.cents;
   }
 
-  months.forEach((m, i) => (m.lines.producing = producingByMonth[i] ?? 0));
+  months.forEach((m, i) => {
+    m.lines.producing = producingByMonth[i] ?? 0;
+    m.lines.songhaus = songhausByMonth[i] ?? 0;
+  });
 
   return months;
 }

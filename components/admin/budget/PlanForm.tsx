@@ -14,6 +14,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 type MoneyKey = 'avgDoorCents' | 'avgCoolerCents' | 'houseCutCents' | 'soundCents' | 'suppliesCents' | 'sessionCents';
 type PctKey = 'artistSplitPct' | 'feePct';
 type CountKey = 'showsByMonth' | 'sessionsByMonth';
+type LumpyKey = 'producingByMonth' | 'songhausByMonth';
 
 function toDollars(cents: number) {
   return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
@@ -55,7 +56,10 @@ export default function PlanForm({
     artistSplitPct: String(initial.artistSplitPct),
     feePct: String(initial.feePct),
   });
-  const [producing, setProducing] = useState<string[]>(initial.producingByMonth.map((c) => (c ? toDollars(c) : '')));
+  const [lumpy, setLumpy] = useState<Record<LumpyKey, string[]>>({
+    producingByMonth: initial.producingByMonth.map((c) => (c ? toDollars(c) : '')),
+    songhausByMonth: initial.songhausByMonth.map((c) => (c ? toDollars(c) : '')),
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -77,12 +81,19 @@ export default function PlanForm({
     if (raw.trim() !== '' && Number.isFinite(n)) setPlan((p) => ({ ...p, [k]: n }));
   }
 
-  const producingBad = (raw: string) => raw.trim() !== '' && parseCents(raw) === null;
+  const lumpyBad = (raw: string) => raw.trim() !== '' && parseCents(raw) === null;
 
-  function setProducingMonth(i: number, raw: string) {
-    setProducing((list) => list.map((v, j) => (j === i ? raw : v)));
+  function setLumpyMonth(k: LumpyKey, i: number, raw: string) {
+    setLumpy((all) => ({ ...all, [k]: all[k].map((v, j) => (j === i ? raw : v)) }));
     const c = raw.trim() === '' ? 0 : parseCents(raw);
-    if (c !== null) setPlan((p) => ({ ...p, producingByMonth: p.producingByMonth.map((v, j) => (j === i ? c : v)) }));
+    if (c !== null) setPlan((p) => ({ ...p, [k]: p[k].map((v, j) => (j === i ? c : v)) }));
+  }
+
+  // January's amount into every month (step 1) or every other month (step 2,
+  // Jan, Mar, May…; the months between are cleared).
+  function repeatJanuary(k: LumpyKey, step: number) {
+    const jan = lumpy[k][0];
+    for (let i = 1; i < 12; i++) setLumpyMonth(k, i, i % step === 0 ? jan : '');
   }
 
   function setCount(k: CountKey, i: number, raw: string) {
@@ -93,7 +104,7 @@ export default function PlanForm({
   const year = useMemo(() => sumLines(planByMonth(plan)), [plan]);
 
   const invalid =
-    (Object.keys(money) as MoneyKey[]).some(bad) || (Object.keys(pcts) as PctKey[]).some(badPct) || producing.some(producingBad);
+    (Object.keys(money) as MoneyKey[]).some(bad) || (Object.keys(pcts) as PctKey[]).some(badPct) || Object.values(lumpy).some((list) => list.some(lumpyBad));
 
   async function put(): Promise<boolean> {
     const res = await fetch('/api/admin/budget', {
@@ -151,6 +162,51 @@ export default function PlanForm({
     </Field>
   );
 
+  // A per-month dollars row for income that doesn't follow a count.
+  const lumpyFieldset = (k: LumpyKey, legend: string, help: string, aria: string, repeat: { label: string; step: number }) => (
+    <fieldset className="min-w-0 space-y-3 border border-surface-ink p-4">
+      <legend className={`${ADMIN_TYPE.overline} px-1`}>{legend}</legend>
+      <p className={ADMIN_TYPE.meta}>
+        {help}{' '}
+        <button type="button" onClick={() => repeatJanuary(k, repeat.step)} className={ADMIN_TYPE.link}>
+          {repeat.label}
+        </button>
+      </p>
+      <div className="overflow-x-auto">
+        <table className="text-body-3 border-collapse">
+          <thead>
+            <tr className="border-b-2 border-surface-ink">
+              {MONTHS.map((m) => (
+                <th key={m} className={`${ADMIN_TYPE.overline} px-1 py-2 text-right`}>
+                  {m}
+                </th>
+              ))}
+              <th className={`${ADMIN_TYPE.overline} py-2 pl-3 text-right`}>Year</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              {lumpy[k].map((v, i) => (
+                <td key={i} className="px-1 py-2">
+                  <input
+                    inputMode="decimal"
+                    aria-label={`${aria}, ${MONTHS[i]}`}
+                    aria-invalid={lumpyBad(v) || undefined}
+                    placeholder="0"
+                    value={v}
+                    onChange={(e) => setLumpyMonth(k, i, e.target.value)}
+                    className={`${FIELD_INLINE} w-20 px-2 text-right tabular-nums ${lumpyBad(v) ? 'border-accent-red' : ''}`}
+                  />
+                </td>
+              ))}
+              <td className="py-2 pl-3 text-right font-bold tabular-nums">{dollars(plan[k].reduce((a, b) => a + b, 0))}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </fieldset>
+  );
+
   const countsRow = (k: CountKey, label: string, bookedCounts: number[]) => (
     <tr className="border-surface-ink/20 border-b">
       <th scope="row" className="py-2 pr-3 text-left font-bold whitespace-nowrap">
@@ -174,7 +230,10 @@ export default function PlanForm({
             onChange={(e) => setCount(k, i, e.target.value)}
             className={`${FIELD_INLINE} w-16 px-2 text-right tabular-nums`}
           />
-          <span title="On the calendar" className={`text-data-caption-13 mt-1 block text-right ${bookedCounts[i] > v ? 'text-accent-red font-bold' : 'text-surface-ink/60'}`}>
+          <span
+            title="On the calendar"
+            className={`text-data-caption-13 mt-1 block text-right ${bookedCounts[i] > v ? 'text-accent-red font-bold' : 'text-surface-ink/60'}`}
+          >
             {bookedCounts[i]}
           </span>
         </td>
@@ -241,51 +300,21 @@ export default function PlanForm({
         </div>
       </fieldset>
 
-      <fieldset className="min-w-0 space-y-3 border border-surface-ink p-4">
-        <legend className={`${ADMIN_TYPE.overline} px-1`}>Recording / producing income, each month</legend>
-        <p className={ADMIN_TYPE.meta}>
-          What you expect to be paid for producing work in each month, in dollars. Actuals come from the payments on Money → Producing.{' '}
-          <button
-            type="button"
-            onClick={() => producing.forEach((_, i) => setProducingMonth(i, producing[0]))}
-            className={ADMIN_TYPE.link}
-          >
-            Copy January to every month
-          </button>
-        </p>
-        <div className="overflow-x-auto">
-          <table className="text-body-3 border-collapse">
-            <thead>
-              <tr className="border-b-2 border-surface-ink">
-                {MONTHS.map((m) => (
-                  <th key={m} className={`${ADMIN_TYPE.overline} px-1 py-2 text-right`}>
-                    {m}
-                  </th>
-                ))}
-                <th className={`${ADMIN_TYPE.overline} py-2 pl-3 text-right`}>Year</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                {producing.map((v, i) => (
-                  <td key={i} className="px-1 py-2">
-                    <input
-                      inputMode="decimal"
-                      aria-label={`Producing income, ${MONTHS[i]}`}
-                      aria-invalid={producingBad(v) || undefined}
-                      placeholder="0"
-                      value={v}
-                      onChange={(e) => setProducingMonth(i, e.target.value)}
-                      className={`${FIELD_INLINE} w-20 px-2 text-right tabular-nums ${producingBad(v) ? 'border-accent-red' : ''}`}
-                    />
-                  </td>
-                ))}
-                <td className="py-2 pl-3 text-right font-bold tabular-nums">{dollars(plan.producingByMonth.reduce((a, b) => a + b, 0))}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </fieldset>
+      {lumpyFieldset(
+        'producingByMonth',
+        'Recording / producing income, each month',
+        'What you expect to be paid for producing work in each month, in dollars. Actuals come from the payments on Money → Producing.',
+        'Producing income',
+        { label: 'Copy January to every month', step: 1 },
+      )}
+
+      {lumpyFieldset(
+        'songhausByMonth',
+        'Songhaus donations, each month',
+        'What you expect each Songhaus event to bring in, in the months they happen. Actuals come from Money → Songhaus.',
+        'Songhaus donations',
+        { label: 'Repeat January every other month', step: 2 },
+      )}
 
       <Field label="Notes" hint="Anything behind these numbers">
         <Textarea value={plan.notes} maxLength={4000} onChange={(e) => setPlan((p) => ({ ...p, notes: e.target.value }))} className="mt-1.5 min-h-24" />

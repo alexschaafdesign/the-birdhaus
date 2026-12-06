@@ -4,16 +4,7 @@ import { chicagoDate } from '@/lib/rehearsal/availability';
 import { loadYearActuals } from '@/lib/budget/actuals-data';
 import { bookedByMonth, getBudget } from '@/lib/budget/plan-data';
 import { EXPENSE_LINES, INCOME_LINES, net, sumLines, totalExpenses, totalIncome, type Lines } from '@/lib/budget/actuals';
-import {
-  PER_SHOW_ROWS,
-  actualPerShow,
-  forecastByMonth,
-  forecastPlan,
-  monthsDone,
-  monthsSoFar,
-  planByMonth,
-  planPerShow,
-} from '@/lib/budget/plan';
+import { PER_SHOW_ROWS, actualPerShow, forecastByMonth, forecastPlan, monthsDone, monthsSoFar, planByMonth, planPerShow } from '@/lib/budget/plan';
 import { ADMIN_TABLE, ADMIN_TYPE, PageHeader, StatusMark, buttonClassName } from '@/components/admin/ui';
 
 export const dynamic = 'force-dynamic';
@@ -239,7 +230,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
         title={`Budget ${year}`}
         description={
           <>
-            The operating plan against what shows, rehearsals and producing actually brought in and cost. Shows come from their{' '}
+            The operating plan against what shows, rehearsals, producing and Songhaus actually brought in and cost. Shows come from their{' '}
             <Link href="/admin/settlements" className={ADMIN_TYPE.link}>
               settlements
             </Link>{' '}
@@ -251,7 +242,11 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
             <Link href="/admin/producing" className={ADMIN_TYPE.link}>
               Producing
             </Link>{' '}
-            in the month they came in. Gear and other expenses aren&apos;t here.
+            in the month they came in; Songhaus is the donations on{' '}
+            <Link href="/admin/songhaus" className={ADMIN_TYPE.link}>
+              Songhaus
+            </Link>
+            . Gear and other expenses aren&apos;t here.
           </>
         }
         actions={yearNav}
@@ -344,7 +339,16 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
             <table className="text-body-3 w-full min-w-[60rem] border-collapse">
               <thead>
                 <tr className="border-b-2 border-surface-ink">
-                  {['Line', `${year} budget`, 'Budget so far', 'Actual so far', 'Better / (worse)', 'Left in budget', 'Year forecast', 'Forecast vs budget'].map((h, i) => (
+                  {[
+                    'Line',
+                    `${year} budget`,
+                    'Budget so far',
+                    'Actual so far',
+                    'Better / (worse)',
+                    'Left in budget',
+                    'Year forecast',
+                    'Forecast vs budget',
+                  ].map((h, i) => (
                     <th key={h} className={`${ADMIN_TYPE.overline} px-3 py-2 ${i === 0 ? 'text-left' : 'text-right'}`}>
                       {h}
                     </th>
@@ -378,8 +382,8 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
             </p>
           </div>
           <p className="text-body-3 text-surface-ink/70">
-            Whether the shows themselves did what the budget assumed, whatever their number. More shows than planned raises income and costs on
-            the lines above; this shows if each one paid off.
+            Whether the shows themselves did what the budget assumed, whatever their number. More shows than planned raises income and costs on the lines above;
+            this shows if each one paid off.
           </p>
           {perShowActual ? (
             <div className="overflow-x-auto border border-surface-ink">

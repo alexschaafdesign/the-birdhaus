@@ -2,25 +2,32 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { chicagoDate } from '@/lib/rehearsal/availability';
 import { sessionLabel } from '@/lib/rehearsal/format';
-import { getProject, listPayments, listSessions } from '@/lib/producing/data';
+import { getProject, listPayments, listSessions, listWork } from '@/lib/producing/data';
 import { kindsLabel, money, owedCents, projectLabel } from '@/lib/producing/shared';
 import ProjectForm from '@/components/admin/producing/ProjectForm';
 import Payments from '@/components/admin/producing/Payments';
+import WorkLog from '@/components/admin/producing/WorkLog';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
 
 export const dynamic = 'force-dynamic';
 
-// Money → Producing → one project: money (fee, paid, owed, payments),
-// its sessions (Producing blocks on the Calendar, added there), and details.
+// Money → Producing → one project: money (billed, paid, owed), logged
+// sessions (hours + what's owed, marked paid), payments, the Calendar's
+// Producing blocks for it (scheduling, added there), and details.
 
 export default async function ProducingProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const raw = (await params).id;
   const project = /^\d+$/.test(raw) ? await getProject(Number(raw)) : null;
   if (!project) notFound();
   const now = new Date();
-  const [payments, sessions] = await Promise.all([listPayments(project.id), listSessions(project.id)]);
+  const [payments, sessions, work] = await Promise.all([listPayments(project.id), listSessions(project.id), listWork(project.id)]);
   const paidCents = payments.reduce((t, p) => t + p.amountCents, 0);
-  const owed = owedCents({ feeCents: project.feeCents, paidCents });
+  const billedCents = work.reduce((t, w) => t + w.amountCents, 0);
+  const owed = owedCents({ feeCents: project.feeCents, paidCents, billedCents });
+  const billedParts = [
+    project.feeCents !== null ? `${money(project.feeCents)} fee` : null,
+    work.length ? `${work.length} session${work.length === 1 ? '' : 's'}` : null,
+  ];
   const upcoming = sessions.filter((s) => s.start > now).reverse();
   const past = sessions.filter((s) => s.start <= now);
   const minutes = (list: typeof sessions) => list.reduce((t, s) => t + (s.end.getTime() - s.start.getTime()) / 60_000, 0);
@@ -52,8 +59,9 @@ export default async function ProducingProjectPage({ params }: { params: Promise
 
       <section className="grid gap-4 sm:grid-cols-3">
         <div className="border border-surface-ink px-4 py-3">
-          <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>Agreed fee</p>
-          <p className="text-header-3 font-bold tabular-nums">{project.feeCents === null ? 'Open' : money(project.feeCents)}</p>
+          <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>Billed</p>
+          <p className="text-header-3 font-bold tabular-nums">{owed === null ? 'Open' : money((project.feeCents ?? 0) + billedCents)}</p>
+          <p className={ADMIN_TYPE.meta}>{billedParts.filter(Boolean).join(' + ') || 'No fee or sessions yet'}</p>
         </div>
         <div className="border border-surface-ink px-4 py-3">
           <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>Paid</p>
@@ -65,8 +73,13 @@ export default async function ProducingProjectPage({ params }: { params: Promise
         <div className="border border-surface-ink px-4 py-3">
           <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>Still owed</p>
           <p className={`text-header-3 font-bold tabular-nums ${owed ? 'text-accent-red' : ''}`}>{owed === null ? '—' : money(owed)}</p>
-          {owed === null && <p className={ADMIN_TYPE.meta}>No agreed fee</p>}
+          {owed === null && <p className={ADMIN_TYPE.meta}>Nothing billed yet</p>}
         </div>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className={ADMIN_TYPE.heading}>Sessions</h2>
+        <WorkLog projectId={project.id} work={work} today={chicagoDate(now)} />
       </section>
 
       <section className="space-y-3">
@@ -76,13 +89,11 @@ export default async function ProducingProjectPage({ params }: { params: Promise
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className={ADMIN_TYPE.heading}>Sessions</h2>
-          <p className={ADMIN_TYPE.meta}>
-            {sessions.length ? `${sessions.length} · ${hrs(minutes(sessions))} in all` : 'None yet'}
-          </p>
+          <h2 className={ADMIN_TYPE.heading}>On the calendar</h2>
+          <p className={ADMIN_TYPE.meta}>{sessions.length ? `${sessions.length} · ${hrs(minutes(sessions))} in all` : 'None yet'}</p>
         </div>
         <p className="text-body-3 text-surface-ink/70">
-          Add a session on the{' '}
+          Booking time? Add it on the{' '}
           <Link href="/admin/calendar" className={ADMIN_TYPE.link}>
             Calendar
           </Link>
@@ -106,8 +117,15 @@ export default async function ProducingProjectPage({ params }: { params: Promise
         <h2 className={ADMIN_TYPE.heading}>Details</h2>
         <ProjectForm
           id={project.id}
-          canDelete={payments.length === 0}
-          initial={{ artist: project.artist, title: project.title, kinds: project.kinds, feeCents: project.feeCents, status: project.status, notes: project.notes }}
+          canDelete={payments.length === 0 && work.length === 0}
+          initial={{
+            artist: project.artist,
+            title: project.title,
+            kinds: project.kinds,
+            feeCents: project.feeCents,
+            status: project.status,
+            notes: project.notes,
+          }}
         />
       </section>
     </main>

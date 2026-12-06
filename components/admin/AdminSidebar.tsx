@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { ADMIN_NAV, activeAdminGroup, adminLinkActive } from './nav';
+import { ADMIN_NAV, activeAdminGroup, navLinkActive } from './nav';
 import { ADMIN_TYPE } from './ui/styles';
 
 // The 2027 admin nav: a left sidebar on desktop (lg+), with every section's
@@ -22,16 +22,14 @@ function NavList({ pathname }: { pathname: string }) {
           <p className={`${ADMIN_TYPE.overline} text-surface-ink/60 mb-1 px-4`}>{group.label}</p>
           <ul>
             {group.links.map((link) => {
-              const active = adminLinkActive(pathname, link.href);
+              const active = navLinkActive(pathname, link);
               return (
                 <li key={link.href}>
                   <Link
                     href={link.href}
                     aria-current={active ? 'page' : undefined}
                     className={`text-body-3 block border-l-4 py-1 pr-4 pl-3 leading-normal ${ADMIN_TYPE.focus} focus-visible:-outline-offset-2 ${
-                      active
-                        ? 'border-accent-red bg-surface-paper-shade text-accent-red font-bold'
-                        : 'hover:bg-surface-paper-shade border-transparent'
+                      active ? 'border-accent-red bg-surface-paper-shade text-accent-red font-bold' : 'hover:bg-surface-paper-shade border-transparent'
                     }`}
                   >
                     {link.label}
@@ -54,15 +52,12 @@ export function AdminSidebar() {
   const open = openFor === pathname;
 
   const group = activeAdminGroup(pathname);
-  const page = group?.links.find((link) => adminLinkActive(pathname, link.href));
+  const page = group?.links.find((link) => navLinkActive(pathname, link));
   const here = group && page ? (group.label === page.label ? page.label : `${group.label} / ${page.label}`) : 'Home';
 
   return (
     <>
-      <nav
-        aria-label="Admin"
-        className="border-surface-ink hidden border-r-2 lg:sticky lg:top-0 lg:block lg:max-h-screen lg:overflow-y-auto"
-      >
+      <nav aria-label="Admin" className="border-surface-ink hidden border-r-2 lg:sticky lg:top-0 lg:block lg:max-h-screen lg:overflow-y-auto">
         <NavList pathname={pathname} />
       </nav>
 

@@ -37,8 +37,14 @@ export interface Project extends ProjectInput {
 }
 
 // A project row as the list shows it: money and session totals added up.
+// sessions / sessionMinutes / last / next are Calendar blocks (scheduling);
+// workHours / billedCents / openWork / openCents are logged sessions (billing).
 export interface ProjectSummary extends Project {
   paidCents: number;
+  billedCents: number;
+  workHours: number;
+  openWork: number;
+  openCents: number;
   payments: number;
   sessions: number;
   sessionMinutes: number;
@@ -56,6 +62,30 @@ export interface PaymentInput {
 
 export interface Payment extends PaymentInput {
   id: number;
+  sessions: number; // logged sessions this payment covers ("Mark paid")
+}
+
+// A logged session: time worked and what it's billed at. Outstanding until a
+// payment covers it (paymentId).
+export interface WorkInput {
+  projectId: number;
+  workedOn: string; // YYYY-MM-DD
+  hours: number;
+  amountCents: number;
+  note: string;
+}
+
+export interface Work extends WorkInput {
+  id: number;
+  paymentId: number | null;
+  paidOn: string | null;
+}
+
+export interface PayWorkInput {
+  workIds: number[];
+  receivedOn: string;
+  method: Method;
+  note: string;
 }
 
 export interface Session {
@@ -65,10 +95,18 @@ export interface Session {
   note: string;
 }
 
-// What's still owed on a project: the agreed fee less what's been paid. Null
-// when there's no agreed fee. Never negative (an overpayment owes nothing).
-export function owedCents(p: Pick<ProjectSummary, 'feeCents' | 'paidCents'>): number | null {
-  return p.feeCents === null ? null : Math.max(p.feeCents - p.paidCents, 0);
+// What's still owed on a project: the agreed fee plus logged sessions, less
+// what's been paid. Null when there's nothing to owe against (no fee and no
+// sessions). Never negative (an overpayment owes nothing).
+export function owedCents(p: { feeCents: number | null; paidCents: number; billedCents?: number }): number | null {
+  const billed = p.billedCents ?? 0;
+  if (p.feeCents === null && billed === 0) return null;
+  return Math.max((p.feeCents ?? 0) + billed - p.paidCents, 0);
+}
+
+// "4 hr", "2.5 hr", "1.25 hr".
+export function hoursLabel(h: number): string {
+  return `${Number(h.toFixed(2))} hr`;
 }
 
 export function kindsLabel(kinds: Kind[]): string {
@@ -120,6 +158,42 @@ export function validatePayment(body: unknown, projectId: number): Result<Paymen
   const note = text(b.note, 500);
   if (note === null) return { ok: false, error: 'The note is too long.' };
   return { ok: true, value: { projectId, receivedOn, amountCents: b.amountCents, method, note } };
+}
+
+export function validateWork(body: unknown, projectId: number): Result<WorkInput> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const workedOn = typeof b.workedOn === 'string' ? b.workedOn : '';
+  if (!DATE.test(workedOn)) return { ok: false, error: 'Pick the day you worked.' };
+  if (typeof b.hours !== 'number' || !Number.isFinite(b.hours) || b.hours <= 0 || b.hours > 100)
+    return { ok: false, error: 'Hours must be a number, like 3 or 2.5.' };
+  const hours = Math.round(b.hours * 100) / 100;
+  if (hours <= 0) return { ok: false, error: 'Hours must be a number, like 3 or 2.5.' };
+  if (typeof b.amountCents !== 'number' || !Number.isInteger(b.amountCents) || b.amountCents < 0 || b.amountCents > MAX_CENTS)
+    return { ok: false, error: 'What’s owed must be a dollar amount.' };
+  const note = text(b.note, 500);
+  if (note === null) return { ok: false, error: 'The note is too long.' };
+  return { ok: true, value: { projectId, workedOn, hours, amountCents: b.amountCents, note } };
+}
+
+export function validatePayWork(body: unknown): Result<PayWorkInput> {
+  const b = (body ?? {}) as Record<string, unknown>;
+  const ids = Array.isArray(b.workIds) ? b.workIds : [];
+  if (ids.length === 0 || ids.length > 200 || !ids.every((n) => typeof n === 'number' && Number.isInteger(n) && n > 0))
+    return { ok: false, error: 'Pick the sessions this pays for.' };
+  const receivedOn = typeof b.receivedOn === 'string' ? b.receivedOn : '';
+  if (!DATE.test(receivedOn)) return { ok: false, error: 'Pick the date it came in.' };
+  const method = (b.method ?? '') as Method;
+  if (method !== '' && !(METHODS as readonly string[]).includes(method)) return { ok: false, error: 'Unknown payment method.' };
+  const note = text(b.note, 500);
+  if (note === null) return { ok: false, error: 'The note is too long.' };
+  return { ok: true, value: { workIds: [...new Set(ids as number[])], receivedOn, method, note } };
+}
+
+export function parseHours(raw: string): number | null {
+  const t = raw.trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(t)) return null;
+  const n = Number(t);
+  return n > 0 && n <= 100 ? n : null;
 }
 
 // "$1,250" or "$62.50", for display. Dollars typed in forms go through parseDollars.

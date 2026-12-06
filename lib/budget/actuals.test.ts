@@ -76,13 +76,17 @@ test('producing payments land on the producing line by month', () => {
 });
 
 test('rehearsals: played or prepaid sessions count; owed is played and unpaid; comped and future are left out', () => {
-  const months = actualsByMonth(2027, [], [
-    { month: '2027-01', cents: 5000, played: true, paid: true },
-    { month: '2027-01', cents: 5000, played: true, paid: false },
-    { month: '2027-01', cents: 0, played: true, paid: false }, // comped
-    { month: '2027-02', cents: 5000, played: false, paid: false }, // still to come
-    { month: '2027-02', cents: 5000, played: false, paid: true }, // paid ahead
-  ]);
+  const months = actualsByMonth(
+    2027,
+    [],
+    [
+      { month: '2027-01', cents: 5000, played: true, paid: true },
+      { month: '2027-01', cents: 5000, played: true, paid: false },
+      { month: '2027-01', cents: 0, played: true, paid: false }, // comped
+      { month: '2027-02', cents: 5000, played: false, paid: false }, // still to come
+      { month: '2027-02', cents: 5000, played: false, paid: true }, // paid ahead
+    ],
+  );
   assert.equal(months[0].lines.rehearsal, 10000);
   assert.equal(months[0].sessions, 2);
   assert.equal(months[0].owedCents, 5000);

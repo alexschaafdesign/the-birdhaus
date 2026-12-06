@@ -27,7 +27,14 @@ test('payout per show follows the door deal: split of what is left after the hou
 
 test('the year matches the sheet’s Budget tab (without its fee line)', () => {
   const year = planByMonth(sheet).reduce(
-    (t, l) => ({ door: t.door + l.door, cooler: t.cooler + l.cooler, rehearsal: t.rehearsal + l.rehearsal, payouts: t.payouts + l.payouts, sound: t.sound + l.sound, supplies: t.supplies + l.supplies }),
+    (t, l) => ({
+      door: t.door + l.door,
+      cooler: t.cooler + l.cooler,
+      rehearsal: t.rehearsal + l.rehearsal,
+      payouts: t.payouts + l.payouts,
+      sound: t.sound + l.sound,
+      supplies: t.supplies + l.supplies,
+    }),
     { door: 0, cooler: 0, rehearsal: 0, payouts: 0, sound: 0, supplies: 0 },
   );
   assert.deepEqual(year, { door: 1924000, cooler: 171600, rehearsal: 180000, payouts: 1053000, sound: 650000, supplies: 322400 });

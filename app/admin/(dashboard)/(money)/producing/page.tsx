@@ -25,9 +25,8 @@ export default async function ProducingPage() {
   const [projects, byMonth] = await Promise.all([listProjects(), paymentsByMonth(year)]);
   const received = byMonth.reduce((a, b) => a + b, 0);
   const owed = projects.filter((p) => p.status === 'active').reduce((t, p) => t + (owedCents(p) ?? 0), 0);
-  const next = projects
-    .filter((p) => p.nextSession)
-    .sort((a, b) => a.nextSession!.getTime() - b.nextSession!.getTime())[0];
+  const openSessions = projects.reduce((t, p) => t + p.openWork, 0);
+  const next = projects.filter((p) => p.nextSession).sort((a, b) => a.nextSession!.getTime() - b.nextSession!.getTime())[0];
 
   return (
     <main className="mx-auto max-w-6xl space-y-8 px-4 pt-8 pb-16 sm:px-8">
@@ -36,11 +35,11 @@ export default async function ProducingPage() {
         title="Producing"
         description={
           <>
-            Recording, producing and mixing for other artists. Only you see this. Add sessions on the{' '}
+            Recording, producing and mixing for other artists. Only you see this. Log sessions and what&apos;s owed on each project; book time on the{' '}
             <Link href="/admin/calendar" className={ADMIN_TYPE.link}>
               Calendar
             </Link>{' '}
-            as a Producing session; payments count toward the{' '}
+            as a Producing session. Payments count toward the{' '}
             <Link href={`/admin/budget?year=${year}`} className={ADMIN_TYPE.link}>
               Budget
             </Link>{' '}
@@ -57,7 +56,9 @@ export default async function ProducingPage() {
         <div className="border border-surface-ink px-4 py-3">
           <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>Still owed on active projects</p>
           <p className={`text-header-3 font-bold tabular-nums ${owed > 0 ? 'text-accent-red' : ''}`}>{money(owed)}</p>
-          <p className={ADMIN_TYPE.meta}>Agreed fees less payments</p>
+          <p className={ADMIN_TYPE.meta}>
+            Fees and sessions less payments{openSessions ? ` · ${openSessions} session${openSessions === 1 ? '' : 's'} unpaid` : ''}
+          </p>
         </div>
         <div className="border border-surface-ink px-4 py-3">
           <p className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>Next session</p>
@@ -84,7 +85,7 @@ export default async function ProducingPage() {
                   <th className={ADMIN_TABLE.th}>Project</th>
                   <th className={ADMIN_TABLE.th}>Work</th>
                   <th className={ADMIN_TABLE.th}>Sessions</th>
-                  <th className={`${ADMIN_TABLE.th} ${ADMIN_TABLE.num}`}>Fee</th>
+                  <th className={`${ADMIN_TABLE.th} ${ADMIN_TABLE.num}`}>Billed</th>
                   <th className={`${ADMIN_TABLE.th} ${ADMIN_TABLE.num}`}>Paid</th>
                   <th className={`${ADMIN_TABLE.th} ${ADMIN_TABLE.num}`}>Owed</th>
                 </tr>
@@ -107,11 +108,22 @@ export default async function ProducingPage() {
                       </td>
                       <td className={ADMIN_TABLE.td}>{kindsLabel(p.kinds)}</td>
                       <td className={ADMIN_TABLE.td}>
-                        {p.sessions ? `${p.sessions} · ${hours(p.sessionMinutes)}` : <span className="text-surface-ink/40">—</span>}
+                        {p.workHours ? (
+                          `${hours(p.workHours * 60)} logged`
+                        ) : p.sessions ? (
+                          `${p.sessions} booked · ${hours(p.sessionMinutes)}`
+                        ) : (
+                          <span className="text-surface-ink/40">—</span>
+                        )}
+                        {p.openWork > 0 && <span className={`${ADMIN_TYPE.meta} text-accent-red block`}>{p.openWork} unpaid</span>}
                         {p.nextSession && <span className={`${ADMIN_TYPE.meta} block`}>Next {shortDay(p.nextSession)}</span>}
                       </td>
-                      <td className={`${ADMIN_TABLE.td} ${ADMIN_TABLE.num}`}>{p.feeCents === null ? 'Open' : money(p.feeCents)}</td>
-                      <td className={`${ADMIN_TABLE.td} ${ADMIN_TABLE.num}`}>{p.paidCents ? money(p.paidCents) : <span className="text-surface-ink/40">—</span>}</td>
+                      <td className={`${ADMIN_TABLE.td} ${ADMIN_TABLE.num}`}>
+                        {p.feeCents === null && !p.billedCents ? 'Open' : money((p.feeCents ?? 0) + p.billedCents)}
+                      </td>
+                      <td className={`${ADMIN_TABLE.td} ${ADMIN_TABLE.num}`}>
+                        {p.paidCents ? money(p.paidCents) : <span className="text-surface-ink/40">—</span>}
+                      </td>
                       <td className={`${ADMIN_TABLE.td} ${ADMIN_TABLE.num} ${o && p.status === 'active' ? 'text-accent-red font-bold' : ''}`}>
                         {o ? money(o) : <span className="text-surface-ink/40">—</span>}
                       </td>
