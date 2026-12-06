@@ -1,7 +1,9 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { broadcastDate, to12h } from '@/lib/catalogue';
 import type { Night } from '@/lib/archive';
+import { imageSource } from '@/lib/image-source';
 import { NavLink } from '@/components/ui/NavLink';
 import { ButtonArrow, buttonClassName } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -66,11 +68,17 @@ export type LineupAct = {
   /** Raw stored set start ("8:30pm"); shown as "8:30PM". */
   setStart?: string;
   bio?: string;
+  /** Band photo URL (bands.photo). */
+  photo?: string;
 };
 
-// The bill with set times. `big` is the Tonight treatment: times lead, large.
+// The bill: band photos, set times, names. `big` is the Tonight treatment.
+// The photo and time columns only take up room when some act has one; beside
+// photos, a phone stacks the time over the name.
 export function Lineup({ acts, big = false }: { acts: LineupAct[]; big?: boolean }) {
   if (acts.length === 0) return null;
+  const hasPhotos = acts.some((a) => a.photo);
+  const hasTimes = acts.some((a) => to12h(a.setStart));
   return (
     <ol className="flex flex-col">
       {acts.map((act, i) => {
@@ -88,24 +96,46 @@ export function Lineup({ acts, big = false }: { acts: LineupAct[]; big?: boolean
         return (
           <li
             key={`${act.name}-${i}`}
-            className="border-surface-ink/30 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t py-4 first:border-t-0 sm:flex-nowrap"
+            className="border-surface-ink/30 flex items-start gap-4 border-t py-4 first:border-t-0"
           >
-            <span
-              className={`${big ? 'text-data-set-time-20 w-16' : 'text-timecode w-14'} text-accent-red shrink-0 tabular-nums`}
-            >
-              {time}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <span
-                className={`${big ? 'text-display-2 leading-[0.9]' : 'text-header-4 leading-[1.2]'} break-words uppercase`}
+            {hasPhotos && (
+              <div
+                className={`relative w-20 shrink-0 overflow-hidden sm:w-28 ${act.photo ? 'border-surface-ink aspect-square border' : ''}`}
               >
-                {name}
-              </span>
-              {act.bio && !big && (
-                <p className="text-body-3 line-clamp-3 max-w-3xl leading-normal whitespace-pre-line opacity-80">
-                  {act.bio}
-                </p>
+                {act.photo && (
+                  // Decorative: the name is right beside it.
+                  <Image
+                    {...imageSource(act.photo, 320)}
+                    alt=""
+                    fill
+                    sizes="(max-width: 640px) 80px, 112px"
+                    className="object-cover"
+                  />
+                )}
+              </div>
+            )}
+            <div
+              className={`flex min-w-0 flex-1 gap-x-4 gap-y-1 ${hasPhotos ? 'flex-col sm:flex-row sm:items-baseline' : 'items-baseline'}`}
+            >
+              {hasTimes && (
+                <span
+                  className={`${big ? 'text-data-set-time-20 w-16' : 'text-timecode w-14'} text-accent-red shrink-0 tabular-nums`}
+                >
+                  {time}
+                </span>
               )}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span
+                  className={`${big ? 'text-display-2 leading-[0.9]' : 'text-header-4 leading-[1.2]'} break-words uppercase`}
+                >
+                  {name}
+                </span>
+                {act.bio && !big && (
+                  <p className="text-body-3 line-clamp-3 max-w-3xl leading-normal whitespace-pre-line opacity-80">
+                    {act.bio}
+                  </p>
+                )}
+              </div>
             </div>
           </li>
         );

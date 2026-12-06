@@ -10,6 +10,8 @@ import {
 } from '@/lib/shows';
 import { bandNames, billedName, freshCutsTag, isFreshCuts, to24h } from '@/lib/catalogue';
 import { getAllBands } from '@/lib/bands';
+import { getSavedScheduleRows } from '@/lib/advance';
+import { setStartsFromSchedule } from '@/lib/schedule-board';
 import { getDonationTiers, isOwnTicketsUrl, maxCheckoutQty, type DonationTier } from '@/lib/donation-tiers';
 import type { RsvpDonation } from '@/components/RSVPForm';
 import { getPhotosFromFolder } from '@/lib/cloudinary';
@@ -185,12 +187,13 @@ async function ShowNight({
   const ahead = state === 'upcoming' || state === 'tonight';
   // Birdhaus Square tickets with the RSVP form on: the form offers the tiers.
   const sellsInForm = ahead && show.rsvpForm && isOwnTicketsUrl(show.ticketUrl);
-  const [bands, availability, replacement, tiers, series] = await Promise.all([
+  const [bands, availability, replacement, tiers, series, schedule] = await Promise.all([
     getAllBands(),
     ahead ? getTicketAvailability(show.id, show.ticketLimit ?? null) : null,
     state === 'postponed' && show.rescheduledTo ? getShowById(show.rescheduledTo) : null,
     sellsInForm ? getDonationTiers(show.id) : ([] as DonationTier[]),
     Promise.all(show.series.map((m) => getSeriesContext(show.id, m, getNightDateCentral()))),
+    ahead ? getSavedScheduleRows(show.id) : [],
   ]);
   const donation: RsvpDonation | undefined =
     tiers.length > 0
@@ -205,14 +208,21 @@ async function ShowNight({
   // Per-show band entries can override name/bio, but rarely do; the band's own
   // profile is where bios actually live. Fall back to it.
   const bandsById = new Map(bands.map((b) => [Number(b.id), b]));
-  const acts: LineupAct[] = show.bands.map((entry) => {
-    if (typeof entry === 'string') return { name: entry };
+  // Set times are entered on the Day of tab's schedule.
+  const setStarts = setStartsFromSchedule(
+    schedule,
+    show.bands.map((entry) => (typeof entry === 'string' ? [entry] : [billedName(entry), entry.name]))
+  );
+  const acts: LineupAct[] = show.bands.map((entry, i) => {
+    const setStart = setStarts[i] ?? undefined;
+    if (typeof entry === 'string') return { name: entry, setStart };
     const central = entry.bandId != null ? bandsById.get(Number(entry.bandId)) : undefined;
     return {
       name: billedName(entry),
       slug: central?.slug,
-      setStart: entry.setStart,
+      setStart: setStart ?? entry.setStart,
       bio: entry.bio || central?.bio || undefined,
+      photo: central?.photo || undefined,
     };
   });
   // Tonight leads with the running order by set time, when times are known.

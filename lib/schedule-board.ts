@@ -52,3 +52,29 @@ export function timesFromSchedule(schedule: ScheduleRow[]): { doorsTime: string 
   const showTime = firstSet ? scheduleStartTime(firstSet.time) : null;
   return { doorsTime, showTime };
 }
+
+// Band names and schedule labels compared loosely on case, spacing and a
+// leading "The", never on part of a name.
+function nameKey(name: string): string {
+  return name.toLowerCase().replace(/\s+/g, ' ').trim().replace(/^the /, '');
+}
+// "Remi Goode set" → "Remi Goode"; "All Terrain Vehicle (line check)" → "All Terrain Vehicle".
+function setLabelName(label: string): string {
+  return label.replace(/\s*\([^)]*\)\s*$/, '').replace(/\s+set\s*$/i, '');
+}
+
+// Each act's public set start ("8:15pm"), read off the Advance schedule: the
+// row after Doors labelled with one of the act's names (as billed, or the
+// band's own). null when no row is that act's, so a soundcheck or a note about
+// a band never shows as its set time.
+export function setStartsFromSchedule(schedule: ScheduleRow[], acts: string[][]): (string | null)[] {
+  const doorsIndex = schedule.findIndex((r) => /\bdoors\b/i.test(r.label));
+  const rows = schedule
+    .slice(doorsIndex + 1)
+    .filter((r) => r.time.trim() && r.label.trim() && !isSoundcheckRow(r.label) && !isBookendRow(r.label));
+  return acts.map((names) => {
+    const keys = new Set(names.map(nameKey).filter(Boolean));
+    const row = rows.find((r) => keys.has(nameKey(r.label)) || keys.has(nameKey(setLabelName(r.label))));
+    return row ? scheduleStartTime(row.time) : null;
+  });
+}
