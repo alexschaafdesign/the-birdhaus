@@ -115,7 +115,11 @@ export default async function ProducingPage() {
                         ) : (
                           <span className="text-surface-ink/40">—</span>
                         )}
-                        {p.openWork > 0 && <span className={`${ADMIN_TYPE.meta} text-accent-red block`}>{p.openWork} unpaid</span>}
+                        {p.openWork > 0 && (
+                          <span className={`${ADMIN_TYPE.meta} text-accent-red block`}>
+                            {p.openWork} session{p.openWork === 1 ? '' : 's'} unpaid
+                          </span>
+                        )}
                         {p.nextSession && <span className={`${ADMIN_TYPE.meta} block`}>Next {shortDay(p.nextSession)}</span>}
                       </td>
                       <td className={`${ADMIN_TABLE.td} ${ADMIN_TABLE.num}`}>
