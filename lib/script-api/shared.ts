@@ -1,9 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Show } from '../shows';
 import { billedName, showNaming, to12h, to24h } from '../catalogue.ts';
+import { R2_PUBLIC_BASE } from '../r2-public.ts';
 
 // The pure half of the script API (GET /api/shows): the token check, the
-// ?since= check and the output shape. The reads are in ./shows.ts.
+// query checks and the output shape. The reads are in ./shows.ts.
 
 // Checks "Authorization: Bearer <BH_SCRIPT_TOKEN>". An unset token refuses
 // everything. Hashed first so the compare takes equal-length inputs.
@@ -23,19 +24,45 @@ export function isCalendarDate(value: string): boolean {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 }
 
-export type ScriptStatus = 'upcoming' | 'past' | 'cancelled' | 'postponed';
+// ?updated_since=: an ISO timestamp with its timezone ("2026-12-06T22:09:00Z",
+// or an offset), as UTC. null when it isn't one.
+export function parseTimestamp(value: string): string | null {
+  const m = value.match(/^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/);
+  const d = new Date(value);
+  return m && isCalendarDate(m[1]) && !Number.isNaN(d.getTime()) ? d.toISOString() : null;
+}
 
+export type ScriptStatus = 'draft' | 'upcoming' | 'past' | 'cancelled';
+
+export type ScriptFile = {
+  kind: 'flyer' | 'photo';
+  /** The object key in the public R2 bucket; null for older Cloudinary files. */
+  key: string | null;
+  filename: string;
+  /** "image/jpeg", from the extension; null if it isn't a known one. */
+  type: string | null;
+  url: string;
+};
+
+// Field names are snake_case, like the query parameters.
 export type ScriptShow = {
+  /** shows.id. Permanent, unlike a draft's BH id, which follows its date. */
+  show_id: number;
   id: string;
   date: string;
   title: string;
   folder: string;
-  seriesTag: string | null;
+  series_tag: string | null;
   status: ScriptStatus;
-  bands: Array<{ id: string; name: string; slug: string | null; setStart?: string | null }>;
+  updated_at: string;
+  bands: Array<{ id: string; name: string; slug: string | null; set_start?: string | null }>;
+  files: ScriptFile[];
 };
 
-export type ScriptShowInput = Pick<Show, 'catalogueId' | 'date' | 'title' | 'bands' | 'series'>;
+export type ScriptShowInput = Pick<Show, 'catalogueId' | 'date' | 'title' | 'bands' | 'series' | 'flyer' | 'photos'> & {
+  id: number | string;
+  updatedAt: Date;
+};
 
 // The whole response for a show, field by field: scripts get nothing that
 // isn't listed here. Never spread a show or a band into it. `setStarts`, when
@@ -48,19 +75,52 @@ export function toScriptShow(
 ): ScriptShow {
   const { id, folder, setIds, seriesTag } = showNaming(show);
   return {
+    show_id: Number(show.id),
     id,
     date: show.date,
     title: show.title,
     folder,
-    seriesTag,
+    series_tag: seriesTag,
     status,
+    updated_at: show.updatedAt.toISOString(),
     bands: show.bands.map((band, i) => ({
       id: setIds[i],
       name: billedName(band),
       slug: (typeof band !== 'string' && band.bandId != null && bandSlugs.get(Number(band.bandId))) || null,
-      ...(setStarts && { setStart: clock(setStarts[i]) }),
+      ...(setStarts && { set_start: clock(setStarts[i]) }),
     })),
+    files: [
+      ...(show.flyer ? [toFile('flyer', show.flyer)] : []),
+      ...(show.photos ?? []).map((p) => toFile('photo', p.url)),
+    ],
   };
+}
+
+const IMAGE_TYPES: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+  heic: 'image/heic',
+  avif: 'image/avif',
+};
+
+// Only the URL is stored, so the key and name are read off it. R2 names
+// uploads itself; the name of the file someone picked isn't kept.
+function toFile(kind: ScriptFile['kind'], url: string): ScriptFile {
+  const decode = (s: string) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      return s;
+    }
+  };
+  const bare = url.split(/[?#]/)[0];
+  const key = bare.startsWith(`${R2_PUBLIC_BASE}/`) ? decode(bare.slice(R2_PUBLIC_BASE.length + 1)) : null;
+  const filename = key?.split('/').pop() ?? decode(bare.split('/').pop() ?? '');
+  const extension = filename.match(/\.([a-z0-9]+)$/i)?.[1].toLowerCase() ?? '';
+  return { kind, key, filename, type: IMAGE_TYPES[extension] ?? null, url };
 }
 
 // Via to12h, which settles a time with no am/pm. null for "TBA" and the like.
