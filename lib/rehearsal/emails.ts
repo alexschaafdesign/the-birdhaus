@@ -234,6 +234,11 @@ async function sendTourRequestEmail(b: AdminBooking): Promise<boolean> {
 const TOUR_INTRO =
   "Come by and check out the basement — I'll show you around, you can see the gear and the room, and we can figure out times that'd work if you want to rehearse.";
 
+// Tours come to the front door; the arrival notes in Settings send bands
+// round the back, straight down to the basement.
+const TOUR_ARRIVAL =
+  'House has a red roof, a little free library out front, and a pride flag in the front window. Just come to the front door.';
+
 // Tour approved (or moved by Alex) -> band.
 async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: Date }): Promise<boolean> {
   const s = await getRehearsalSettings();
@@ -248,7 +253,7 @@ async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: 
     emailP(esc(TOUR_INTRO)),
     emailP(`<strong>${esc(when)}</strong>${moved ? `<br>${esc(moved)}` : ''}`),
     s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
-    s.arrivalNotes ? paragraphs(s.arrivalNotes) : '',
+    emailP(esc(TOUR_ARRIVAL)),
     emailP(esc(cant)),
     link ? emailP(`${emailLink(link, 'Your booking page')} · calendar file attached.`) : emailP('Calendar file attached.'),
   ]);
@@ -262,7 +267,7 @@ async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: 
       ...(moved ? [moved] : []),
       '',
       ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
-      ...(s.arrivalNotes ? [s.arrivalNotes] : []),
+      TOUR_ARRIVAL,
       '',
       cant,
       ...(link ? ['', `Your booking page: ${link}`] : []),
@@ -277,7 +282,7 @@ async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: 
         end: b.endsAt,
         summary: 'Tour of the BIRDHAUS',
         location: s.address.replace(/\s*\n\s*/g, ', ') || undefined,
-        description: s.arrivalNotes || undefined,
+        description: TOUR_ARRIVAL,
       },
     ],
     { name: 'the BIRDHAUS tour' },
@@ -716,6 +721,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
   const link = await liveLink(list[0].bandId);
   const hi = hey(band.contactName);
   const tour = allTours(list);
+  const arrival = tour ? TOUR_ARRIVAL : s.arrivalNotes;
   const intro = tour ? 'See you tomorrow for a quick look around:' : s.emailReminderIntro || 'See you tomorrow:';
   const sessions = list.map((b) => {
     const g = b.kind === 'tour' ? '' : gearLine(b);
@@ -735,7 +741,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
     paragraphs(intro),
     sessions.map((x) => x.html).join(''),
     s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
-    s.arrivalNotes ? paragraphs(s.arrivalNotes) : '',
+    arrival ? paragraphs(arrival) : '',
     emailP(link ? `Can't make it? ${emailLink(link, 'Cancel here')} or just let me know.` : "Can't make it? Just let me know."),
   ]);
   const text =
@@ -746,7 +752,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
       ...sessions.flatMap((x) => x.text),
       '',
       ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
-      ...(s.arrivalNotes ? [s.arrivalNotes] : []),
+      ...(arrival ? [arrival] : []),
       '',
       link ? `Can't make it? Cancel here: ${link} or just let me know.` : "Can't make it? Just let me know.",
       '',
