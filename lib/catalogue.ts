@@ -1,35 +1,67 @@
-// Broadcast-identity formatting helpers for the /redesign homepage.
+// Catalogue naming and broadcast-identity formatting helpers.
 //
-// Catalogue IDs follow the Birdhaus Catalogue Naming Spec (Rev. C). BH ids are
-// NOT stored on shows — they're derived from the show date (BH-YYMMDD). A night
+// Catalogue IDs follow the Birdhaus Catalogue Naming Spec (Rev. C.1). A night's
+// BH id is minted and stored by the database (shows.catalogue_id, migrations
+// 097 and 106), "b" suffix included: always start from the stored id, never
+// rebuild it from the date. showNaming() below derives everything else. A night
 // in the Fresh Cuts series carries an FC tag alongside its BH id, never merged:
 // "BH-260725 · FC 010". Song-a-day editions (SAD-###) are minted and owned by
 // Songhaus, not this site (spec Rev. C, amended 2026-10-11). SC-### is retired.
 //
 // RH-YYMMDD (sanctioned 2026-11-13): a rehearsal-space booking, by the Chicago
 // date it starts. Same suffix rule as BH: the second, third… booking on a date
-// is RH-YYMMDDb, RH-YYMMDDc (never "-2", which means a set number). Unlike BH,
+// is RH-YYMMDDb, RH-YYMMDDc (never "-2", which means a set number). Like BH,
 // RH ids are minted and stored by the database (rehearsal_bookings trigger,
 // migration 109) and never change. Also used as the Venmo memo prefix.
 
 import type { Show, ShowSeries } from './shows';
 
-// "2026-07-25" -> "BH-260725". Treats the date string positionally so it never
-// depends on Date parsing / timezone (show.date is always "YYYY-MM-DD").
-export function catalogueId(date: string): string {
-  const [y, m, d] = date.split('-');
-  return `BH-${y.slice(2)}${m}${d}`;
+export type ShowNaming = {
+  /** The stored catalogue id: "BH-261114", "BH-261114b". */
+  id: string;
+  /** The show's folder: id + "_" + label, "BH-261114_bird-dog". */
+  folder: string;
+  /** One per lineup entry, numbered in bill order from 1: "BH-261114-2". */
+  setIds: string[];
+  /** "FC 011" on a numbered Fresh Cuts night, else null. */
+  seriesTag: string | null;
+};
+
+// Every name the catalogue spec gives a show. The one place they're generated.
+// The folder label is the show's own title, else its (first) series, else the
+// headliner, skipping any that slug to nothing. Only the id is permanent: the
+// label and the set numbers follow edits to the title, series and lineup.
+export function showNaming(show: Pick<Show, 'catalogueId' | 'title' | 'bands' | 'series'>): ShowNaming {
+  const id = show.catalogueId;
+  const label = [namedTitle(show), show.series[0]?.name, bandNames(show)[0]]
+    .map((name) => folderSlug(name ?? ''))
+    .find(Boolean);
+  return {
+    id,
+    folder: `${id}_${label ?? 'show'}`,
+    setIds: show.bands.map((_, i) => `${id}-${i + 1}`),
+    seriesTag: freshCutsTag(show),
+  };
 }
 
-// A second (third…) event on the same date: BH-YYMMDDb, BH-YYMMDDc. `n` is the
-// event's 0-based position among that date's events; the first has no suffix.
-export function sameDateId(baseId: string, n: number): string {
-  return n === 0 ? baseId : `${baseId}${String.fromCharCode(97 + n)}`;
-}
+// Letters that don't decompose into a base letter plus an accent.
+const FOLDED: Record<string, string> = {
+  ß: 'ss', æ: 'ae', œ: 'oe', ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', ı: 'i',
+};
 
-// A set within a night, numbered in bill order from 1: "BH-261114-2".
-export function setCatalogueId(nightId: string, order: number): string {
-  return `${nightId}-${order}`;
+// A folder label: a-z, 0-9 and single hyphens. "Los Güeys" -> "los-gueys",
+// "Alex's Band" -> "alexs-band", "Nina & the Wolves" -> "nina-and-the-wolves".
+// Empty when nothing survives ("???"). Not for URLs: those slugs are stored.
+export function folderSlug(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[ßæœøłđðþı]/g, (c) => FOLDED[c])
+    .replace(/['’‘‛ʼ′`´]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
 }
 
 // Fresh Cuts is a series (133_show_series.sql): a night in it is a Fresh Cuts
@@ -49,14 +81,6 @@ export function isFreshCuts(show: Pick<Show, 'series'>): boolean {
 export function freshCutsTag(show: Pick<Show, 'series'>): string | null {
   const n = freshCutsNight(show)?.nightNumber;
   return n != null ? `FC ${String(n).padStart(3, '0')}` : null;
-}
-
-// The full catalogue field for a show: the BH id, plus the series tag when it's
-// a Fresh Cuts night. "BH-260725 · FC 010" or just "BH-260815".
-export function fullCatalogue(show: Show): string {
-  const id = catalogueId(show.date);
-  const tag = freshCutsTag(show);
-  return tag ? `${id} · ${tag}` : id;
 }
 
 // "SAT 15 AUG 2026" — the header-band date style. Built positionally from the
@@ -139,7 +163,7 @@ export function isLineupTitle(title: string, billed: string[], names: string[] =
 
 // The show's own title ("FRESH CUTS XI"), or null when it's only the lineup
 // spelled out, which the lineup already shows.
-export function namedTitle(show: Show): string | null {
+export function namedTitle(show: Pick<Show, 'title' | 'bands'>): string | null {
   const title = show.title?.trim();
   if (!title) return null;
   const names = show.bands.map((b) => (typeof b === 'string' ? b : b.name));
@@ -148,6 +172,6 @@ export function namedTitle(show: Show): string | null {
 
 // The lineup names, as billed, as a plain string[] regardless of which shape
 // the show carries (older string[] rows vs the joined {name} objects).
-export function bandNames(show: Show): string[] {
+export function bandNames(show: Pick<Show, 'bands'>): string[] {
   return show.bands.map(billedName);
 }

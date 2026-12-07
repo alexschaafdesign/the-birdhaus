@@ -1,4 +1,4 @@
-import { setCatalogueId } from '@/lib/catalogue';
+import { showNaming } from '@/lib/catalogue';
 import type { ArchiveSet, Night, Photo, Release, SetMedia } from './types';
 
 // Placeholder nights for /redesign/archive?sample — the same role as
@@ -30,11 +30,12 @@ function sets(
   nightId: string,
   ...rows: Array<[band: string, start: string, durationSec?: number, extras?: SetExtras]>
 ): ArchiveSet[] {
+  const { setIds } = showNaming({ catalogueId: nightId, title: '', bands: rows.map(([band]) => band), series: [] });
   return rows.map(([band, start, durationSec, extras = {}], i) => {
     const { notes, releases, ...media } = extras;
     const slug = band.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     return {
-      id: setCatalogueId(nightId, i + 1),
+      id: setIds[i],
       order: i + 1,
       band,
       bandSlug: slug,

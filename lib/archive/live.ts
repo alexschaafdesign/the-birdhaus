@@ -2,7 +2,7 @@ import { sql } from '@/lib/db';
 import { getAllShows, getNightDateCentral, type Show } from '@/lib/shows';
 import { getAllBandSlugs } from '@/lib/bands';
 import { getPhotographerCredits, getPublicPhotographers, photographerSlug } from '@/lib/photographers';
-import { freshCutsTag, setCatalogueId, to12h } from '@/lib/catalogue';
+import { showNaming, to12h } from '@/lib/catalogue';
 import type { ArchiveSet, Night, Photo, Release } from './types';
 
 // Adapts the shows table (lib/shows) into archive Nights — the shows table is
@@ -75,7 +75,7 @@ async function loadExtras(showIds: number[]): Promise<Extras> {
 }
 
 function setsFor(
-  nightId: string,
+  setIds: string[],
   show: Show,
   bandSlugs: Map<number, string>,
   extras: Extras,
@@ -95,7 +95,7 @@ function setsFor(
     used.add(slug);
 
     if (bandId == null) {
-      return { id: setCatalogueId(nightId, i + 1), order: i + 1, band: billed, slug, media: {} };
+      return { id: setIds[i], order: i + 1, band: billed, slug, media: {} };
     }
 
     // A set's first tagged video is its player and the rest list under it;
@@ -106,7 +106,7 @@ function setsFor(
     const key = setKey(show.id, bandId);
 
     return {
-      id: setCatalogueId(nightId, i + 1),
+      id: setIds[i],
       order: i + 1,
       band: billed,
       bandSlug,
@@ -148,7 +148,7 @@ export async function getLiveNights(): Promise<Night[]> {
 
   const showNights = past.map((show): Night => {
     // Stored and minted by the DB (097), suffix included (BH-250307b).
-    const id = show.catalogueId;
+    const { id, setIds, seriesTag } = showNaming(show);
 
     const lineupIds = new Set(
       show.bands.flatMap((b) => (typeof b !== 'string' && b.bandId != null ? [Number(b.bandId)] : []))
@@ -164,7 +164,7 @@ export async function getLiveNights(): Promise<Night[]> {
         credit: p.photographerId != null ? credits.get(Number(p.photographerId))?.name : undefined,
       },
     }));
-    const sets = setsFor(id, show, bandSlugs, extras, (bandId) =>
+    const sets = setsFor(setIds, show, bandSlugs, extras, (bandId) =>
       allPhotos.filter((p) => p.set === bandId).map((p) => p.photo)
     );
     const setVideos = new Set(
@@ -189,12 +189,11 @@ export async function getLiveNights(): Promise<Night[]> {
 
     const rig = extras.rig.get(Number(show.id));
     const ops = extras.cameraOps.get(Number(show.id));
-    const fc = freshCutsTag(show);
     return {
       id,
       kind: 'bh',
       date: show.date,
-      freshCuts: fc ? Number(fc.slice(3)) : undefined,
+      freshCuts: seriesTag ? Number(seriesTag.slice(3)) : undefined,
       title: sets.length === 0 ? show.title : undefined,
       sets,
       media: {

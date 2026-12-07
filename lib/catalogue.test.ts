@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { to12h, to24h, freshCutsTag, isFreshCuts } from './catalogue.ts';
+import { to12h, to24h, freshCutsTag, isFreshCuts, folderSlug, showNaming } from './catalogue.ts';
 
 test('to12h shows times the standard way, dropping :00', () => {
   assert.equal(to12h('7pm'), '7PM');
@@ -71,4 +71,59 @@ test('Fresh Cuts comes from series membership, tagged by its night number', () =
   assert.equal(freshCutsTag({ series: [fc(11)] }), 'FC 011');
   assert.equal(freshCutsTag({ series: [fc()] }), null);
   assert.equal(freshCutsTag({ series: [shindig] }), null);
+});
+
+const named = (over: Partial<Parameters<typeof showNaming>[0]>) =>
+  showNaming({
+    catalogueId: 'BH-261114',
+    title: 'Bird Dog · Los Güeys',
+    bands: [{ name: 'Bird Dog' }, { name: 'Los Güeys' }],
+    series: [],
+    ...over,
+  });
+const residency = { seriesId: 1, slug: 'radiator-girl', name: 'Radiator Girl January Residency', nightNumber: 1 };
+const freshCuts = { seriesId: 2, slug: 'fresh-cuts', name: 'Fresh Cuts', nightNumber: 11 };
+
+test('folder label: own title, then series, then headliner', () => {
+  assert.equal(named({ title: 'FRESH CUTS XI', series: [freshCuts] }).folder, 'BH-261114_fresh-cuts-xi');
+  assert.equal(named({ title: 'The 6th Annual Winter Shindig' }).folder, 'BH-261114_the-6th-annual-winter-shindig');
+  // A title that only spells out the lineup (either form) isn't a title.
+  assert.equal(named({ series: [residency] }).folder, 'BH-261114_radiator-girl-january-residency');
+  assert.equal(named({}).folder, 'BH-261114_bird-dog');
+  assert.equal(named({ title: 'Bird Dog and Los Güeys' }).folder, 'BH-261114_bird-dog');
+});
+
+test('folder label: first of several series; headliner as billed', () => {
+  assert.equal(named({ series: [residency, freshCuts] }).folder, 'BH-261114_radiator-girl-january-residency');
+  const solo = [{ name: 'Yellow Ostrich', billedAs: 'Alex Schaaf (Yellow Ostrich)' }];
+  assert.equal(named({ title: 'Yellow Ostrich', bands: solo }).folder, 'BH-261114_alex-schaaf-yellow-ostrich');
+});
+
+test('folder label: skips names that slug to nothing, and is never empty', () => {
+  assert.equal(named({ title: '???', bands: [{ name: 'Bird Dog' }] }).folder, 'BH-261114_bird-dog');
+  assert.equal(named({ title: '', bands: [{ name: '!!!' }] }).folder, 'BH-261114_show');
+  assert.equal(named({ title: '', bands: [] }).folder, 'BH-261114_show');
+});
+
+test('folderSlug: accents, apostrophes, ampersands, punctuation', () => {
+  assert.equal(folderSlug('Los Güeys'), 'los-gueys');
+  assert.equal(folderSlug('Los Gu\u0308eys'), 'los-gueys'); // already decomposed
+  assert.equal(folderSlug('Sigur Rós / Mø / Straße'), 'sigur-ros-mo-strasse');
+  assert.equal(folderSlug("Alex's & Sam’s"), 'alexs-and-sams');
+  assert.equal(folderSlug('R&B Night'), 'r-and-b-night');
+  assert.equal(folderSlug('  --A.B. (solo) + C!! '), 'a-b-solo-c');
+  assert.equal(folderSlug('???'), '');
+});
+
+test('a same-day second night keeps its "b" in the folder and set ids', () => {
+  const b = named({ catalogueId: 'BH-261114b' });
+  assert.equal(b.id, 'BH-261114b');
+  assert.equal(b.folder, 'BH-261114b_bird-dog');
+  assert.deepEqual(b.setIds, ['BH-261114b-1', 'BH-261114b-2']);
+  assert.deepEqual(named({}).setIds, ['BH-261114-1', 'BH-261114-2']);
+});
+
+test('showNaming carries the Fresh Cuts tag', () => {
+  assert.equal(named({ series: [freshCuts] }).seriesTag, 'FC 011');
+  assert.equal(named({ series: [residency] }).seriesTag, null);
 });
