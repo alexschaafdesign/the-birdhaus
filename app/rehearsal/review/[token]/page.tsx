@@ -65,6 +65,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
   ]);
   const actionable = list.filter((b) => (p.a === 'approve' ? isLivePending(b) : b.status === 'pending'));
   const band = list[0];
+  const tour = band?.kind === 'tour'; // a tour request is one session: no gear, rate or payment
   const gear = band ? [band.gearNeeded.join(', '), band.gearNotes].filter(Boolean).join(' — ') : '';
 
   return (
@@ -83,9 +84,12 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                 return (
                   <li key={b.id} className="flex flex-col gap-1 py-3">
                     <span className="flex flex-wrap items-baseline gap-x-4">
-                      <strong>{sessionLabel(b.startsAt, b.endsAt)}</strong>
+                      <strong>
+                        {tour && 'Tour · '}
+                        {sessionLabel(b.startsAt, b.endsAt)}
+                      </strong>
                       <span className="text-text-meta">{b.catalogueId}</span>
-                      {settings.paymentsEnabled && <span>{money(b.priceCents)}</span>}
+                      {settings.paymentsEnabled && !tour && <span>{money(b.priceCents)}</span>}
                       <span
                         className={`text-data-overline-11 ml-auto font-bold tracking-[--spacing(0.625)] uppercase ${
                           status === 'confirmed' ? 'text-accent-red' : ''
@@ -102,6 +106,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                         </span>
                         {status === 'confirmed' &&
                           settings.paymentsEnabled &&
+                          !tour &&
                           (isAdmin ? (
                             <span className="ml-auto">
                               <PaymentButtons id={b.id} status={b.paymentStatus} method={b.paymentMethod} look="paper" />
@@ -140,21 +145,25 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
               })}
             </ul>
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
-              <dt className="opacity-70">Gear</dt>
-              <dd>{gear || 'nothing from the house'}</dd>
+              {!tour && (
+                <>
+                  <dt className="opacity-70">Gear</dt>
+                  <dd>{gear || 'nothing from the house'}</dd>
+                </>
+              )}
               {band.note && (
                 <>
                   <dt className="opacity-70">Note</dt>
                   <dd className="whitespace-pre-line">{band.note}</dd>
                 </>
               )}
-              {band.rateNotes && (
+              {band.rateNotes && !tour && (
                 <>
                   <dt className="opacity-70">Rate notes</dt>
                   <dd>{band.rateNotes}</dd>
                 </>
               )}
-              {settings.paymentsEnabled && (
+              {settings.paymentsEnabled && !tour && (
                 <>
                   <dt className="opacity-70">Pays by</dt>
                   <dd className="capitalize">{band.paymentMethod}</dd>

@@ -18,6 +18,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const provider = PROVIDERS.includes(body?.provider) ? (body.provider as PaymentMethod) : undefined;
   const ok = await setPaymentStatus(id, status, provider);
-  if (!ok) return NextResponse.json({ error: 'Only confirmed bookings take a payment status.' }, { status: 409 });
+  if (!ok) return NextResponse.json({ error: 'Only confirmed rehearsals take a payment status.' }, { status: 409 });
   return NextResponse.json({ ok: true });
 }

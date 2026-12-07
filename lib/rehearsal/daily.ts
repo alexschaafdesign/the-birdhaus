@@ -97,15 +97,15 @@ export async function runDaily(opts: { now?: Date; force?: boolean } = {}): Prom
     ).map((r) => r.id),
   );
 
-  // 2. Day-before reminders, one email per band.
-  const due = await sql<{ id: number; bandId: number }[]>`
-    select id::int as id, band_id::int as "bandId" from rehearsal_bookings
+  // 2. Day-before reminders, one email per band (a tour gets its own).
+  const due = await sql<{ id: number; bandId: number; kind: string }[]>`
+    select id::int as id, band_id::int as "bandId", kind from rehearsal_bookings
     where status = 'confirmed' and reminder_sent_at is null
       and starts_at >= ${tomorrowStart} and starts_at < ${dayAfterStart}
   `;
   let reminders = 0;
   if (settings.reminderEmailsEnabled) {
-    for (const g of group(due, (r) => String(r.bandId))) {
+    for (const g of group(due, (r) => `${r.bandId}:${r.kind}`)) {
       if (await sendReminderEmail(g.map((r) => r.id))) reminders += 1;
     }
   }
@@ -169,7 +169,7 @@ export async function runDaily(opts: { now?: Date; force?: boolean } = {}): Prom
   const tomorrow = upcoming.filter((b) => b.startsAt >= tomorrowStart && b.startsAt < dayAfterStart);
   const [{ outstanding, waiting }] = await sql<{ outstanding: number; waiting: number }[]>`
     select coalesce(sum(price_cents), 0)::int as outstanding, count(*)::int as waiting from rehearsal_bookings
-    where status = 'confirmed' and payment_status = 'unpaid' and starts_at <= ${now}
+    where kind = 'rehearsal' and status = 'confirmed' and payment_status = 'unpaid' and starts_at <= ${now}
   `;
 
   let morningEmail: DailySummary['morningEmail'];

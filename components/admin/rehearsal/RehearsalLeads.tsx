@@ -17,6 +17,7 @@ interface LeadRow {
   preferredTimes: string;
   genreLinks: string;
   notes: string;
+  wantsTour: boolean;
   status: 'new' | 'invited' | 'archived';
   bandId: number | null;
   created: string;
@@ -64,6 +65,7 @@ export default function RehearsalLeads({ leads }: { leads: LeadRow[] }) {
               {l.project && <span className="text-surface-ink/60">{l.name}</span>}
               <span className="text-surface-ink/60">{l.created}</span>
               <StatusMark tone={TONE[l.status]}>{l.status}</StatusMark>
+              {l.wantsTour && <span className={`${ADMIN_TYPE.overline} border-surface-ink border px-1`}>Wants a tour</span>}
               <span className="ml-auto flex items-center gap-3">
                 {l.status === 'invited' && l.bandId ? (
                   <Link href={`/admin/rehearsal/bands/${l.bandId}`} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>

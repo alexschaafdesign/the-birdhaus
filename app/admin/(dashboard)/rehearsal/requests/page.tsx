@@ -38,11 +38,12 @@ export default async function RehearsalRequestsPage() {
 
   const view = (b: AdminBooking): RowView => ({
     id: b.id,
+    tour: b.kind === 'tour',
     catalogueId: b.catalogueId,
     bandId: b.bandId,
     bandName: b.bandName,
-    rateNotes: b.rateNotes,
-    usualRate: usualRateFor(b.startsAt, b.endsAt, settings),
+    rateNotes: b.kind === 'tour' ? '' : b.rateNotes,
+    usualRate: b.kind === 'tour' ? null : usualRateFor(b.startsAt, b.endsAt, settings),
     when: `${sessionLabel(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)})`,
     shortWhen: shortDay(b.startsAt),
     price: money(b.priceCents),

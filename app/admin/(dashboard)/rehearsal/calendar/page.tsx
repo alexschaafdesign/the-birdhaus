@@ -8,6 +8,7 @@ import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { listBands } from '@/lib/rehearsal/bands';
 import { sessionLabel, timeRange } from '@/lib/rehearsal/format';
+import TourBadge from '@/components/admin/rehearsal/TourBadge';
 import CalendarDayDrawer, { type DrawerDay } from '@/components/admin/rehearsal/CalendarDayDrawer';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
 
@@ -125,7 +126,8 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
         bookings: drawer.bookings.map((b) => ({
           id: b.id,
           bandId: b.bandId,
-          label: `${timeRange(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)}) ${b.bandName}`,
+          label: `${timeRange(b.startsAt, b.endsAt)} ${b.kind === 'tour' ? '' : `(${lengthLabel(b.startsAt, b.endsAt)}) `}${b.bandName}`,
+          tour: b.kind === 'tour',
           status: displayStatus(b, now),
           conflict: b.conflict,
           started: b.startsAt <= now,
@@ -233,7 +235,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
                       <Link
                         key={b.id}
                         href={`/admin/rehearsal/bands/${b.bandId}`}
-                        title={`${b.catalogueId} · ${[b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ') || 'no gear'}`}
+                        title={b.kind === 'tour' ? `${b.catalogueId} · tour · ${b.bandName}` : `${b.catalogueId} · ${[b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ') || 'no gear'}`}
                         className={`bg-surface-paper block truncate px-1 py-0.5 underline-offset-2 hover:underline ${
                           b.conflict
                             ? 'border-accent-red text-accent-red border-2 font-bold'
@@ -243,7 +245,8 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
                         }`}
                       >
                         {b.conflict ? '⚠ ' : ''}
-                        {timeRange(b.startsAt, b.endsAt)} ({lengthLabel(b.startsAt, b.endsAt)}) {b.bandName}
+                        {b.kind === 'tour' && <><TourBadge />{' '}</>}
+                        {timeRange(b.startsAt, b.endsAt)} {b.kind === 'tour' ? '' : `(${lengthLabel(b.startsAt, b.endsAt)}) `}{b.bandName}
                         {b.gearNeeded.length > 0 && (
                           <span className="block truncate text-data-label-10-small opacity-70">{b.gearNeeded.join(', ')}</span>
                         )}

@@ -9,7 +9,7 @@ import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
 import { addDays, chicagoDate, forBand, weekdayOf } from '@/lib/rehearsal/availability';
 import { canBandChange, listBandBookings } from '@/lib/rehearsal/requests';
-import { canBandCancel, paymentMethodsOffered } from '@/lib/rehearsal/request-rules';
+import { TOUR_MINUTES, canBandCancel, paymentMethodsOffered } from '@/lib/rehearsal/request-rules';
 import { listBandSeries } from '@/lib/rehearsal/series-extend';
 import { describeEnd, describeRule } from '@/lib/rehearsal/series';
 
@@ -101,25 +101,27 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
   ]);
   const view = forBand(availability);
   const minFree = Math.min(...settings.allowedLengths) * 60_000;
-  const spans = (list: Array<{ start: Date; end: Date }>) =>
-    list.filter((f) => f.end.getTime() - f.start.getTime() >= minFree).map((f) => ({ start: f.start.toISOString(), end: f.end.toISOString() }));
+  const spans = (list: Array<{ start: Date; end: Date }>, min = minFree) =>
+    list.filter((f) => f.end.getTime() - f.start.getTime() >= min).map((f) => ({ start: f.start.toISOString(), end: f.end.toISOString() }));
 
-  // The door code only while they have a confirmed session that hasn't ended.
-  const hasLiveSession = bookings.some((b) => b.status === 'confirmed' && b.endsAt > now);
+  // The address only while they have a confirmed booking that hasn't ended.
+  // The door code needs a confirmed rehearsal: Alex lets a tour in himself.
+  const liveBookings = bookings.filter((b) => b.status === 'confirmed' && b.endsAt > now);
+  const hasLiveSession = liveBookings.some((b) => b.kind === 'rehearsal');
 
   const props: BookingViewProps = {
     token,
     bandName: band.name,
     doorCode: band.doorCode && hasLiveSession ? band.doorCode : null,
-    address: settings.address.trim() && hasLiveSession ? settings.address.trim() : null,
+    address: settings.address.trim() && liveBookings.length > 0 ? settings.address.trim() : null,
     contactEmail: CONTACT_EMAIL,
     today,
     days: view.days.map((d) => ({
       date: d.date,
       window: d.window ? { start: d.window.start.toISOString(), end: d.window.end.toISOString() } : null,
-      // Slivers too short for the shortest length aren't worth showing.
-      free: spans(d.free),
-      own: d.own.map((o) => ({ bookingId: o.bookingId, start: o.start.toISOString(), end: o.end.toISOString(), state: o.state })),
+      // Down to tour length; the page hides stretches too short for what's being booked.
+      free: spans(d.free, Math.min(minFree, TOUR_MINUTES * 60_000)),
+      own: d.own.map((o) => ({ bookingId: o.bookingId, start: o.start.toISOString(), end: o.end.toISOString(), state: o.state, kind: byId.get(o.bookingId)?.kind ?? 'rehearsal' })),
     })),
     startStepMinutes: settings.startStepMinutes,
     allowedLengths: settings.allowedLengths,
@@ -135,6 +137,7 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
         const free = freeIgnoring.get(b.id);
         return {
       id: b.id,
+      kind: b.kind,
       catalogueId: b.catalogueId,
       start: b.startsAt.toISOString(),
       end: b.endsAt.toISOString(),

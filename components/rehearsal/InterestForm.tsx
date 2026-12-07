@@ -36,6 +36,7 @@ const EMPTY: Fields = {
 
 export default function InterestForm() {
   const [f, setF] = useState<Fields>(EMPTY);
+  const [wantsTour, setWantsTour] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{ field?: string; text: string } | null>(null);
   const [done, setDone] = useState(false);
@@ -53,7 +54,7 @@ export default function InterestForm() {
       const res = await fetch('/api/rehearsal/interest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(f),
+        body: JSON.stringify({ ...f, wantsTour }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -71,7 +72,8 @@ export default function InterestForm() {
   if (done) {
     return (
       <p role="status" className={FORM.notice}>
-        Thanks! Got it — there’s a copy in your inbox. If it’s a fit, I’ll send you a link to book.
+        Thanks! Got it — there’s a copy in your inbox.{' '}
+        {wantsTour ? 'I’ll reach out to set up a time to show you around.' : 'If it’s a fit, I’ll send you a link to book.'}
       </p>
     );
   }
@@ -152,6 +154,11 @@ export default function InterestForm() {
         <textarea id="ri-notes" required rows={3} value={f.notes} onChange={set('notes')} className={field('notes')} {...aria('notes')} />
         {fieldError('notes')}
       </div>
+
+      <label className="text-body-3 flex cursor-pointer items-center gap-2">
+        <input type="checkbox" checked={wantsTour} onChange={(e) => setWantsTour(e.target.checked)} className="accent-accent-red size-4" />
+        I’d like to come see the space first.
+      </label>
 
       {/* Honeypot: people never see or fill this. */}
       <div aria-hidden="true" className="absolute -left-[10000px] h-px w-px overflow-hidden">

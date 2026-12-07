@@ -12,6 +12,7 @@ import { money, sessionLabel } from '@/lib/rehearsal/format';
 import RehearsalBandEditor from '@/components/admin/rehearsal/RehearsalBandEditor';
 import PaymentButtons from '@/components/rehearsal/PaymentButtons';
 import CancelBooking from '@/components/admin/rehearsal/CancelBooking';
+import TourBadge from '@/components/admin/rehearsal/TourBadge';
 import EditBooking from '@/components/admin/rehearsal/EditBooking';
 import { ADMIN_TYPE, PageHeader, StatusMark, type StatusTone } from '@/components/admin/ui';
 
@@ -114,6 +115,7 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
           <ul className="divide-y divide-surface-ink/20 border border-surface-ink text-body-3">
             {history.map((b) => {
               const status = displayStatus(b, now);
+              const tour = b.kind === 'tour';
               return (
                 <li key={b.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2">
                   <span className="w-24 text-surface-ink/60">{b.catalogueId}</span>
@@ -121,13 +123,14 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
                   <span className="w-24">
                     <StatusMark tone={STATUS_TONE[status] ?? 'neutral'}>{status}</StatusMark>
                   </span>
-                  {settings.paymentsEnabled && <span>{money(b.priceCents)}</span>}
+                  {tour && <TourBadge />}
+                  {settings.paymentsEnabled && !tour && <span>{money(b.priceCents)}</span>}
                   {repeatLabel(b) && <span className="text-data-caption-13 text-surface-ink/70">↻ {repeatLabel(b)}</span>}
                   {b.declineReason && <span className="text-surface-ink/60">“{b.declineReason}”</span>}
-                  {(status === 'confirmed' || status === 'pending') && (
+                  {!tour && (status === 'confirmed' || status === 'pending') && (
                     <GearEdit id={b.id} options={settings.gearOptions} gearNeeded={b.gearNeeded} gearNotes={b.gearNotes} />
                   )}
-                  {status === 'confirmed' && (
+                  {status === 'confirmed' && !tour && (
                     <span className="ml-auto">
                       <PaymentButtons id={b.id} status={b.paymentStatus} method={b.paymentMethod} provider={b.paymentProvider} />
                     </span>

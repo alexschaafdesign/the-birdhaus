@@ -122,3 +122,44 @@ test('cancel allowed until the cutoff, only for pending/confirmed', () => {
   assert.equal(canBandCancel({ status: 'declined', startsAt }, now, 0), false);
   assert.equal(canBandCancel({ status: 'cancelled', startsAt }, now, 0), false);
 });
+
+test('a tour is exactly one 30-minute session, whatever lengths rehearsals allow', () => {
+  const r = parseRequestBody({ kind: 'tour', items: [{ start: A, minutes: 30 }], note: ' two of us ' }, S);
+  assert.ok(r.ok);
+  assert.equal(r.value.kind, 'tour');
+  assert.deepEqual(r.value.items, [{ start: new Date(A), minutes: 30, repeat: null }]);
+  assert.equal(r.value.note, 'two of us');
+
+  const ok = (body: object) => parseRequestBody({ kind: 'tour', ...body }, S).ok;
+  assert.equal(ok({ items: [{ start: A, minutes: 60 }] }), false); // a rehearsal length
+  assert.equal(ok({ items: [{ start: A }] }), false);
+  assert.equal(ok({ items: [] }), false);
+  assert.equal(ok({}), false);
+  assert.equal(ok({ items: [{ start: A, minutes: 30 }, { start: B, minutes: 30 }] }), false);
+  assert.equal(ok({ items: [{ start: A, minutes: 30 }, { start: A, minutes: 30 }] }), false); // not even twice the same
+  assert.equal(ok({ items: [{ start: A, minutes: 30, repeat: { freq: 'weekly', count: 4 } }] }), false);
+  assert.equal(ok({ items: [{ start: 'not a date', minutes: 30 }] }), false);
+  assert.equal(ok({ items: [{ start: A, minutes: 30 }], note: 'x'.repeat(2001) }), false);
+});
+
+test('a tour drops gear and payment; a rehearsal still can’t be 30 minutes', () => {
+  const r = parseRequestBody(
+    { kind: 'tour', items: [{ start: A, minutes: 30 }], gearNeeded: ['Drum kit'], gearNotes: 'kit', paymentMethod: 'cash' },
+    S,
+  );
+  assert.ok(r.ok);
+  assert.deepEqual([r.value.gearNeeded, r.value.gearNotes, r.value.paymentMethod], [[], '', 'venmo']);
+  assert.equal(parseRequestBody({ items: [{ start: A, minutes: 30 }] }, S).ok, false);
+  assert.equal(parseRequestBody({ kind: 'party', items: [{ start: A, minutes: 60 }] }, S).ok, false);
+  const plain = parseRequestBody({ items: [{ start: A, minutes: 60 }] }, S);
+  assert.ok(plain.ok && plain.value.kind === 'rehearsal');
+});
+
+test('a tour can be cancelled up to its start, past the rehearsal cutoff', () => {
+  const now = new Date('2026-11-18T12:00:00Z');
+  const soon = { status: 'confirmed', startsAt: new Date('2026-11-18T13:00:00Z') };
+  assert.equal(canBandCancel({ ...soon, kind: 'tour' }, now, 48), true);
+  assert.equal(canBandCancel({ ...soon, kind: 'rehearsal' }, now, 48), false);
+  assert.equal(canBandCancel({ ...soon, kind: 'tour', startsAt: now }, now, 48), false);
+  assert.equal(canBandCancel({ ...soon, kind: 'tour', status: 'declined' }, now, 48), false);
+});

@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { FORM } from '@/components/night/form';
 import { describeRule, occurrenceStarts, type Freq, type SeriesRule } from '@/lib/rehearsal/series';
-import { planRequest, type RequestItem } from '@/lib/rehearsal/request-rules';
+import { TOUR_MINUTES, planRequest, type BookingKind, type RequestItem } from '@/lib/rehearsal/request-rules';
 import { onGrid, startOptions, subtract } from '@/lib/rehearsal/availability';
 import { estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
 import SeriesList, { type SeriesView } from './SeriesList';
@@ -17,6 +17,7 @@ import SeriesList, { type SeriesView } from './SeriesList';
 // collect in a bar pinned to the bottom of the screen; "Review and send"
 // takes gear and a note, and shows a soft usual-rate line per pick. If a band
 // picks the same time on consecutive weeks, the bar offers to make it weekly.
+// "Book a tour" switches the calendar to picking one 30-minute start instead.
 // 2027 tokens only.
 
 type PaymentMethod = 'venmo' | 'square' | 'cash';
@@ -29,12 +30,13 @@ export interface ViewSpan {
 export interface ViewDay {
   date: string; // Chicago date
   window: ViewSpan | null; // bookable window; null = closed that day
-  free: ViewSpan[];
-  own: Array<ViewSpan & { bookingId: number; state: 'requested' | 'confirmed' }>;
+  free: ViewSpan[]; // down to tour length; rehearsals skip the ones too short for them
+  own: Array<ViewSpan & { bookingId: number; state: 'requested' | 'confirmed'; kind: BookingKind }>;
 }
 
 export interface ViewBooking {
   id: number;
+  kind: BookingKind;
   catalogueId: string;
   start: string;
   end: string;
@@ -210,10 +212,10 @@ function OpenStrip({ day }: { day: ViewDay }) {
   );
 }
 
-type Session = { start: string; end: string; kind: 'picked' | 'repeat' | 'requested' | 'confirmed'; item?: number };
+type Session = { start: string; end: string; kind: 'picked' | 'repeat' | 'requested' | 'confirmed'; item?: number; tour?: boolean };
 
 function SessionChip({ s, onEdit }: { s: Session; onEdit?: () => void }) {
-  const label = timeRange(s.start, s.end);
+  const label = `${s.tour ? 'Tour ' : ''}${timeRange(s.start, s.end)}`;
   const base = 'text-data-caption-13 block w-full border px-1 py-0.5 text-left leading-tight';
   const look =
     s.kind === 'picked' || s.kind === 'repeat'
@@ -300,7 +302,9 @@ function PickPanel({
   onRemove,
   onClose,
   changing = false,
+  tour = false,
 }: {
+  tour?: boolean; // a tour: pick a start, the length is fixed, no repeats
   changing?: boolean; // moving a booking: one session, no repeats
   day: ViewDay;
   existing: Item | null;
@@ -403,7 +407,7 @@ function PickPanel({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label={`Book ${p.long} ${p.day} ${p.month}`}
+        aria-label={`Book ${tour ? 'a tour, ' : ''}${p.long} ${p.day} ${p.month}`}
         style={pos ? ({ '--px': `${pos.left}px`, '--py': `${pos.top}px` } as React.CSSProperties) : undefined}
         className={`bg-surface-paper border-surface-ink text-body-3 fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] flex-col gap-4 overflow-y-auto border-t-2 p-4 pb-6 lg:inset-x-auto lg:bottom-auto lg:max-h-[80vh] lg:w-[26rem] lg:border-2 ${
           pos ? 'lg:absolute lg:top-(--py) lg:left-(--px)' : 'lg:top-1/4 lg:left-1/2 lg:-translate-x-1/2'
@@ -428,7 +432,7 @@ function PickPanel({
         {day.own.length > 0 && (
           <p className="text-data-caption-13">
             Yours this day:{' '}
-            {day.own.map((o) => `${timeRange(o.start, o.end)} (${o.state === 'confirmed' ? 'confirmed' : 'requested'})`).join(', ')}
+            {day.own.map((o) => `${o.kind === 'tour' ? 'tour ' : ''}${timeRange(o.start, o.end)} (${o.state === 'confirmed' ? 'confirmed' : 'requested'})`).join(', ')}
           </p>
         )}
 
@@ -446,16 +450,22 @@ function PickPanel({
                   setMinutes(null);
                 }}
               />
-              <span aria-hidden className="self-center opacity-50">
-                →
-              </span>
-              <TimeSlot
-                label="End"
-                value={chosen && len ? clock(endOf(chosen.start.toISOString(), len)) : null}
-                active={Boolean(chosen) && !len}
-                onChange={() => setMinutes(null)}
-              />
-              {chosen && len && <span className="text-data-caption-13 self-center opacity-70">{lengthLabel(len)}</span>}
+              {tour ? (
+                <span className="text-data-caption-13 self-center opacity-70">{TOUR_MINUTES} minutes</span>
+              ) : (
+                <>
+                  <span aria-hidden className="self-center opacity-50">
+                    →
+                  </span>
+                  <TimeSlot
+                    label="End"
+                    value={chosen && len ? clock(endOf(chosen.start.toISOString(), len)) : null}
+                    active={Boolean(chosen) && !len}
+                    onChange={() => setMinutes(null)}
+                  />
+                  {chosen && len && <span className="text-data-caption-13 self-center opacity-70">{lengthLabel(len)}</span>}
+                </>
+              )}
             </div>
 
             {!chosen && (
@@ -470,7 +480,7 @@ function PickPanel({
                         type="button"
                         onClick={() => {
                           setStart(iso);
-                          setMinutes(null);
+                          setMinutes(tour ? TOUR_MINUTES : null);
                         }}
                         className={`${chipBase} ${chipOff}`}
                       >
@@ -504,7 +514,7 @@ function PickPanel({
           </p>
         )}
 
-        {start && len && !changing && (
+        {start && len && !changing && !tour && (
           <>
             <fieldset className="flex flex-col gap-2">
               <legend className={FORM.label}>Once or repeating</legend>
@@ -614,7 +624,7 @@ function PickPanel({
         )}
 
         <div className="flex flex-wrap items-center justify-end gap-3">
-          {existing && !changing && (
+          {existing && !changing && !tour && (
             <button type="button" onClick={onRemove} className={`${FORM.link} mr-auto`}>
               Remove
             </button>
@@ -625,7 +635,7 @@ function PickPanel({
             onClick={() => start && len && onSave({ start, minutes: len, repeat: rule })}
             className={`${FORM.primary} w-auto`}
           >
-            {changing ? 'Next' : existing ? 'Update' : 'Add to request'}
+            {changing || tour ? 'Next' : existing ? 'Update' : 'Add to request'}
           </button>
         </div>
       </div>
@@ -656,6 +666,11 @@ export default function BookingView(props: BookingViewProps) {
   const [changing, setChanging] = useState<ViewBooking | null>(null);
   const [changePick, setChangePick] = useState<{ start: string; minutes: number } | null>(null);
   const [changeNote, setChangeNote] = useState('');
+  // Booking a tour: the calendar picks one 30-minute start (and once picked,
+  // the review sheet). Rehearsal picks already made are kept for after.
+  const [touring, setTouring] = useState(false);
+  const [tourPick, setTourPick] = useState<string | null>(null);
+  const [tourNote, setTourNote] = useState('');
   // A brief highlight on the request bar when a pick is added.
   const [flash, setFlash] = useState(false);
   useEffect(() => {
@@ -666,23 +681,25 @@ export default function BookingView(props: BookingViewProps) {
 
   const windowEnd = useMemo(() => new Date(props.windowEnd), [props.windowEnd]);
   // While changing a booking, its own time counts as open on its day.
+  // Stretches too short for what's being booked aren't worth showing.
   const days = useMemo(() => {
-    if (!changing?.changeFree) return props.days;
-    const date = chicagoDateOf(changing.start);
-    return props.days.map((d) => (d.date === date ? { ...d, free: changing.changeFree! } : d));
-  }, [props.days, changing]);
+    const min = (touring ? TOUR_MINUTES : Math.min(...props.allowedLengths)) * 60_000;
+    const long = (f: ViewSpan) => new Date(f.end).getTime() - new Date(f.start).getTime() >= min;
+    const changeDate = changing?.changeFree ? chicagoDateOf(changing.start) : null;
+    return props.days.map((d) => ({ ...d, free: (d.date === changeDate ? changing!.changeFree! : d.free).filter(long) }));
+  }, [props.days, props.allowedLengths, changing, touring]);
   const dayByDate = useMemo(() => new Map(days.map((d) => [d.date, d])), [days]);
 
   // Same rule as the server (isOpenSpan): on the grid, an allowed length,
   // inside one free stretch, starting inside the window.
-  const isOpen = useMemo(() => {
-    const rules = { startStepMinutes: props.startStepMinutes, allowedLengths: props.allowedLengths };
-    return (start: Date, minutes: number) => {
-      if (!rules.allowedLengths.includes(minutes) || !onGrid(start, rules.startStepMinutes) || start >= windowEnd) return false;
+  const { isOpen, isOpenForTour } = useMemo(() => {
+    const openFor = (lengths: number[]) => (start: Date, minutes: number) => {
+      if (!lengths.includes(minutes) || !onGrid(start, props.startStepMinutes) || start >= windowEnd) return false;
       const end = start.getTime() + minutes * 60_000;
       const day = dayByDate.get(chicagoDateOf(start.toISOString()));
       return Boolean(day?.free.some((f) => new Date(f.start) <= start && end <= new Date(f.end).getTime()));
     };
+    return { isOpen: openFor(props.allowedLengths), isOpenForTour: openFor([TOUR_MINUTES]) };
   }, [props.startStepMinutes, props.allowedLengths, windowEnd, dayByDate]);
 
   // One month at a time: this month through the month of the last bookable day.
@@ -722,7 +739,7 @@ export default function BookingView(props: BookingViewProps) {
       const d = chicagoDateOf(s.start);
       map.set(d, [...(map.get(d) ?? []), s]);
     };
-    for (const d of props.days) for (const o of d.own) push({ start: o.start, end: o.end, kind: o.state });
+    for (const d of props.days) for (const o of d.own) push({ start: o.start, end: o.end, kind: o.state, tour: o.kind === 'tour' });
     for (const s of plan.sessions) {
       push({ start: s.start.toISOString(), end: s.end.toISOString(), kind: s.repeat ? 'repeat' : 'picked', item: s.item });
     }
@@ -752,6 +769,11 @@ export default function BookingView(props: BookingViewProps) {
   }
 
   function savePanel(item: Item) {
+    if (touring) {
+      setTourPick(item.start);
+      setPanel(null);
+      return;
+    }
     if (changing) {
       setChangePick({ start: item.start, minutes: item.minutes });
       setPanel(null);
@@ -845,7 +867,57 @@ export default function BookingView(props: BookingViewProps) {
     }
   }
 
+  function startTour() {
+    setSent(null);
+    setPanel(null);
+    setReviewing(false);
+    setError(null);
+    stopChange();
+    setTourPick(null);
+    setTouring(true);
+  }
+
+  function stopTour() {
+    setTouring(false);
+    setTourPick(null);
+    setPanel(null);
+    setError(null);
+  }
+
+  async function sendTour(e: React.FormEvent) {
+    e.preventDefault();
+    if (!tourPick) return;
+    setSending(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/rehearsal/book/${props.token}/request`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind: 'tour', items: [{ start: tourPick, minutes: TOUR_MINUTES }], note: tourNote }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setError(data?.error ?? "That didn't go through — try again.");
+        if (res.status === 409) router.refresh();
+        return;
+      }
+      setSent(
+        `Tour requested: ${dayLabel(tourPick)}, ${timeRange(tourPick, endOf(tourPick, TOUR_MINUTES))}. ` +
+          `Alex will confirm by email; if there's no answer in ${props.pendingExpiryDays} days the request lapses and the time frees up.`,
+      );
+      setTourNote('');
+      stopTour();
+      router.refresh();
+      setTimeout(() => noticeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+    } catch {
+      setError("That didn't go through — check your connection and try again.");
+    } finally {
+      setSending(false);
+    }
+  }
+
   function startChange(b: ViewBooking) {
+    stopTour();
     setSent(null);
     setPanel(null);
     setReviewing(false);
@@ -918,7 +990,7 @@ export default function BookingView(props: BookingViewProps) {
   }
 
   async function cancel(b: ViewBooking) {
-    if (!confirm(`Cancel ${dayLabel(b.start)}, ${timeRange(b.start, b.end)}?`)) return;
+    if (!confirm(`Cancel ${b.kind === 'tour' ? 'your tour, ' : ''}${dayLabel(b.start)}, ${timeRange(b.start, b.end)}?`)) return;
     setCancelling(b.id);
     setCancelError(null);
     try {
@@ -972,7 +1044,7 @@ export default function BookingView(props: BookingViewProps) {
   const panelDay = panel ? dayByDate.get(panel.date) : undefined;
 
   return (
-    <div className={`flex w-full max-w-5xl flex-col gap-10 ${changing ? 'pb-36' : items.length ? 'pb-40 lg:pb-0' : ''}`}>
+    <div className={`flex w-full max-w-5xl flex-col gap-10 ${changing || touring ? 'pb-36' : items.length ? 'pb-40 lg:pb-0' : ''}`}>
       {/* Whose page this is: the band's name, big. It's their own private link. */}
       <section aria-labelledby="hello" className="flex flex-col gap-3">
         <p className="text-data-overline-11 text-accent-red font-bold tracking-[--spacing(0.625)] uppercase">
@@ -1031,6 +1103,7 @@ export default function BookingView(props: BookingViewProps) {
               <li key={b.id} className="text-body-3 flex flex-wrap items-baseline gap-x-6 gap-y-1 py-3">
                 <span className="text-data-caption-13 text-text-meta w-24 shrink-0">{b.catalogueId}</span>
                 <span className="min-w-40 font-bold">
+                  {b.kind === 'tour' && 'Tour · '}
                   {dayLabel(b.start)} · {timeRange(b.start, b.end)}
                 </span>
                 <span
@@ -1118,7 +1191,15 @@ export default function BookingView(props: BookingViewProps) {
 
       {/* Calendar */}
       <section aria-labelledby="pick" className="flex flex-col gap-4">
-        <SectionHeader id="pick" label="Pick a time" />
+        <SectionHeader id="pick" label={touring ? 'Pick a tour time' : 'Pick a time'} />
+        {!touring && !changing && (
+          <p className="text-body-3">
+            Just want to see the space first?{' '}
+            <button type="button" onClick={startTour} className={`${FORM.link} font-bold`}>
+              Book a tour
+            </button>
+          </p>
+        )}
         {sent && (
           <p ref={noticeRef} role="status" className={FORM.notice}>
             {sent}
@@ -1147,7 +1228,7 @@ export default function BookingView(props: BookingViewProps) {
               </li>
             </ul>
 
-            {items.length > 0 && !reviewing && !changing && (
+            {items.length > 0 && !reviewing && !changing && !touring && (
               <div
                 className={`border-surface-ink text-body-3 sticky top-0 z-30 hidden flex-col gap-2 border-2 px-4 py-3 transition-colors duration-700 lg:flex ${
                   flash ? 'bg-accent-red/15' : 'bg-surface-paper'
@@ -1240,7 +1321,7 @@ export default function BookingView(props: BookingViewProps) {
                                 <SessionChip
                                   key={`${s.kind}-${s.start}`}
                                   s={s}
-                                  onEdit={s.item !== undefined ? () => openPanel(d, s.item!, null) : undefined}
+                                  onEdit={s.item !== undefined && !touring ? () => openPanel(d, s.item!, null) : undefined}
                                 />
                               ))}
                             </div>
@@ -1257,8 +1338,13 @@ export default function BookingView(props: BookingViewProps) {
                   key={`${panel.date}-${panel.edit}`}
                   day={panelDay}
                   changing={Boolean(changing)}
+                  tour={touring}
                   existing={
-                    changing
+                    touring
+                      ? tourPick && chicagoDateOf(tourPick) === panel.date
+                        ? { start: tourPick, minutes: TOUR_MINUTES, repeat: null }
+                        : null
+                      : changing
                       ? chicagoDateOf(changing.start) === panel.date
                         ? {
                             start: changePick && chicagoDateOf(changePick.start) === panel.date ? changePick.start : changing.start,
@@ -1275,11 +1361,11 @@ export default function BookingView(props: BookingViewProps) {
                         ? items[panel.edit]
                         : null
                   }
-                  others={changing ? [] : items.filter((_, j) => j !== panel.edit)}
+                  others={changing || touring ? [] : items.filter((_, j) => j !== panel.edit)}
                   pos={panel.pos}
-                  isOpen={isOpen}
+                  isOpen={touring ? isOpenForTour : isOpen}
                   windowEnd={windowEnd}
-                  props={props}
+                  props={touring ? { ...props, allowedLengths: [TOUR_MINUTES] } : props}
                   onSave={savePanel}
                   onRemove={() => panel.edit !== null && removeItem(panel.edit)}
                   onClose={() => setPanel(null)}
@@ -1289,6 +1375,69 @@ export default function BookingView(props: BookingViewProps) {
           </>
         )}
       </section>
+
+      {/* Booking a tour: what to do, pinned to the bottom */}
+      {touring && !tourPick && (
+        <div className="bg-surface-paper border-surface-ink fixed inset-x-0 bottom-0 z-30 border-t-2">
+          <div className="text-body-3 mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-8">
+            <p className="min-w-0 flex-1">
+              <span className="font-bold">Booking a tour</span>
+              <span className="opacity-70"> — free, {TOUR_MINUTES} minutes. Tap a day and pick a start time.</span>
+            </p>
+            <button type="button" onClick={stopTour} className={FORM.secondary}>
+              Never mind
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Booking a tour: review and send */}
+      {touring && tourPick && (
+        <>
+          <div aria-hidden onClick={() => setTourPick(null)} className="bg-surface-ink/40 fixed inset-0 z-40" />
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Send your tour request"
+            onSubmit={sendTour}
+            onKeyDown={(e) => e.key === 'Escape' && setTourPick(null)}
+            className="bg-surface-paper border-surface-ink text-body-3 fixed inset-x-0 bottom-0 z-50 flex max-h-[90vh] flex-col gap-5 overflow-y-auto border-t-2 p-4 pb-6 sm:p-6 lg:inset-x-auto lg:top-1/2 lg:bottom-auto lg:left-1/2 lg:w-[36rem] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:border-2"
+          >
+            <div className="flex items-baseline justify-between gap-4">
+              <p className={FORM.label}>Your tour</p>
+              <button type="button" onClick={() => setTourPick(null)} className={`${FORM.link} text-data-caption-13`}>
+                Back
+              </button>
+            </div>
+            <p className="font-bold">
+              {dayLabel(tourPick)} · {timeRange(tourPick, endOf(tourPick, TOUR_MINUTES))}
+            </p>
+            <p className="opacity-70">Alex will show you around the basement: the room, the gear, and what times could work.</p>
+            <div>
+              <label htmlFor="tour-note" className={FORM.label}>
+                Note to Alex (optional)
+              </label>
+              <textarea
+                id="tour-note"
+                value={tourNote}
+                onChange={(e) => setTourNote(e.target.value)}
+                maxLength={2000}
+                rows={3}
+                placeholder="Who's coming, anything you want to see"
+                className={FORM.field}
+              />
+            </div>
+            {error && (
+              <p role="alert" className={FORM.error}>
+                {error}
+              </p>
+            )}
+            <button type="submit" disabled={sending} className={FORM.primary}>
+              {sending ? 'Sending…' : 'Send tour request'}
+            </button>
+          </form>
+        </>
+      )}
 
       {/* Changing a booking: what's being moved, pinned to the bottom */}
       {changing && !changePick && (
@@ -1383,7 +1532,7 @@ export default function BookingView(props: BookingViewProps) {
 
       {/* The request bar, pinned to the bottom of the screen (phones and
           tablets; on desktop it sits above the calendar instead). */}
-      {items.length > 0 && !reviewing && !changing && (
+      {items.length > 0 && !reviewing && !changing && !touring && (
         <div className="bg-surface-paper border-surface-ink fixed inset-x-0 bottom-0 z-30 border-t-2 lg:hidden">
           <div className="text-body-3 mx-auto flex max-w-5xl flex-col gap-2 px-4 py-3 sm:px-8">{requestBar}</div>
         </div>

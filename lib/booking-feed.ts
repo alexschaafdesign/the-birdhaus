@@ -115,6 +115,7 @@ interface FeedDay {
 }
 
 interface FeedRehearsal {
+  tour: boolean;
   id: number;
   bandName: string;
   start: Date;
@@ -186,7 +187,7 @@ function openEvent(date: string, stamp: string): string[] {
 // Pending and confirmed rehearsal bookings, as the master Calendar shows them.
 // Band names only: gear, rates and payment stay in the Rehearsal feed.
 function rehearsalEvent(r: FeedRehearsal, stamp: string): string[] {
-  const prefix = `${r.conflict ? '⚠ ' : ''}${r.pending ? 'Pending r' : 'R'}ehearsal`;
+  const prefix = `${r.conflict ? '⚠ ' : ''}${r.tour ? (r.pending ? 'Pending tour' : 'Tour') : r.pending ? 'Pending rehearsal' : 'Rehearsal'}`;
   return [
     'BEGIN:VEVENT',
     `UID:rehearsal-${r.id}-master@thebirdhaus.org`,
@@ -294,7 +295,7 @@ export async function buildBookingFeed(today: string): Promise<string> {
       .filter(({ shown }) => shown === 'confirmed' || shown === 'pending')
       .flatMap(({ b, shown }) =>
         rehearsalEvent(
-          { id: b.id, bandName: b.bandName, start: b.startsAt, end: b.endsAt, pending: shown === 'pending', conflict: b.conflict },
+          { id: b.id, tour: b.kind === 'tour', bandName: b.bandName, start: b.startsAt, end: b.endsAt, pending: shown === 'pending', conflict: b.conflict },
           stamp,
         ),
       ),

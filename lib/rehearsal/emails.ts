@@ -159,11 +159,148 @@ function bandEmail(preheader: string, blocks: string[]): string {
 }
 
 
+// --- tours ----------------------------------------------------------------------
+// Someone coming to see the basement before booking: free, so none of these
+// mention money or gear, and the intros from Settings (written for rehearsals)
+// aren't used. The copy is hardcoded on purpose.
+
+const allTours = (list: AdminBooking[]) => list.length > 0 && list.every((b) => b.kind === 'tour');
+
+// "Sat 12 Dec, 2–2:30pm"
+const shortLabel = (start: Date, end: Date) => `${shortDay(start)}, ${timeRange(start, end)}`;
+
+// New tour request -> Alex. Always one session.
+async function sendTourRequestEmail(b: AdminBooking): Promise<boolean> {
+  const band = await bandContact(b.bandId);
+  const { reasons, calendarChecked } = await clashesFor([b]);
+  const clash = reasons.get(b.id);
+  const when = shortLabel(b.startsAt, b.endsAt);
+  const secret = linkSecret();
+  const approve = reviewUrl(signLink({ a: 'approve', b: b.id }, secret));
+  const decline = reviewUrl(signLink({ a: 'decline', b: b.id }, secret));
+  const headsUp = clash ? `Heads up: ${clash.map((r) => REASON_TEXT[r]).join('; ')}.` : '';
+  const unchecked =
+    b.calendarUnchecked || !calendarChecked ? "Couldn't check your calendar — a feed didn't load. Check it before approving." : '';
+  const details: Array<[string, string]> = [
+    ...(band.contactName ? [['Contact', band.contactName] as [string, string]] : []),
+    ['Email', band.email],
+    ...(band.phone ? [['Phone', band.phone] as [string, string]] : []),
+    ['Booking', b.catalogueId],
+    ['Expires', longDay(b.expiresAt)],
+  ];
+  const line = `${band.name} wants to come check out the space: ${when}`;
+  const red = (t: string) => emailP(`<span style="color:${EMAIL_COLORS.red};">${esc(t)}</span>`);
+  const html = emailDocument({
+    variant: 'admin',
+    preheader: line,
+    body:
+      emailP(`<strong>${esc(band.name)}</strong> wants to come check out the space: <strong>${esc(when)}</strong>`) +
+      (headsUp ? red(headsUp) : '') +
+      (unchecked ? red(unchecked) : '') +
+      (b.note ? emailOverline('Their note') + paragraphs(b.note) : '') +
+      emailDetails(details.map(([k, v]): [string, string] => [k, esc(v)])) +
+      emailButton(approve, 'Approve') +
+      emailP(emailLink(decline, 'Decline')) +
+      emailSmall(
+        `Both links open a confirm page first and work for 7 days. Or use ${emailLink(`${SITE_URL}/admin/rehearsal/requests`, 'Requests in admin')}.`,
+      ),
+  });
+  const text =
+    [
+      line,
+      ...(headsUp ? [headsUp] : []),
+      ...(unchecked ? [unchecked] : []),
+      ...(b.note ? ['', 'Their note:', b.note] : []),
+      '',
+      ...details.map(([k, v]) => `${k}: ${v}`),
+      '',
+      `Approve: ${approve}`,
+      `Decline: ${decline}`,
+      '',
+      `Links open a confirm page and work for 7 days. Admin: ${SITE_URL}/admin/rehearsal/requests`,
+    ].join('\n') + emailTextFooter('admin');
+  const ok = await send({
+    template: 'rehearsal-tour-request',
+    to: ADMIN_TO(),
+    subject: `Tour request: ${band.name} · ${when}`,
+    html,
+    text,
+    replyTo: band.email,
+  });
+  if (ok) await markEmailed([b.id], 'admin');
+  return ok;
+}
+
+const TOUR_INTRO =
+  "Come by and check out the basement — I'll show you around, you can see the gear and the room, and we can figure out times that'd work if you want to rehearse.";
+
+// Tour approved (or moved by Alex) -> band.
+async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: Date }): Promise<boolean> {
+  const s = await getRehearsalSettings();
+  const band = await bandContact(b.bandId);
+  const link = await liveLink(b.bandId);
+  const hi = hey(band.contactName);
+  const when = sessionLabel(b.startsAt, b.endsAt);
+  const moved = was ? `Moved from ${sessionLabel(was.start, was.end)}.` : '';
+  const cant = "Can't make it? No worries, just let me know.";
+  const html = bandEmail(`Tour: ${shortLabel(b.startsAt, b.endsAt)}`, [
+    emailP(esc(hi)),
+    emailP(esc(TOUR_INTRO)),
+    emailP(`<strong>${esc(when)}</strong>${moved ? `<br>${esc(moved)}` : ''}`),
+    s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
+    s.arrivalNotes ? paragraphs(s.arrivalNotes) : '',
+    emailP(esc(cant)),
+    link ? emailP(`${emailLink(link, 'Your booking page')} · calendar file attached.`) : emailP('Calendar file attached.'),
+  ]);
+  const text =
+    [
+      hi,
+      '',
+      TOUR_INTRO,
+      '',
+      when,
+      ...(moved ? [moved] : []),
+      '',
+      ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
+      ...(s.arrivalNotes ? [s.arrivalNotes] : []),
+      '',
+      cant,
+      ...(link ? ['', `Your booking page: ${link}`] : []),
+      '',
+      SIGN,
+    ].join('\n') + emailTextFooter();
+  const ics = buildIcs(
+    [
+      {
+        uid: `${b.catalogueId.toLowerCase()}@thebirdhaus.org`,
+        start: b.startsAt,
+        end: b.endsAt,
+        summary: 'Tour of the BIRDHAUS',
+        location: s.address.replace(/\s*\n\s*/g, ', ') || undefined,
+        description: s.arrivalNotes || undefined,
+      },
+    ],
+    { name: 'the BIRDHAUS tour' },
+  );
+  const ok = await send({
+    template: 'rehearsal-tour-approved',
+    to: band.email,
+    subject: `${was ? 'Tour moved' : 'Tour'}: ${shortLabel(b.startsAt, b.endsAt)}`,
+    html,
+    text,
+    replyTo: REPLY_TO,
+    attachments: [{ filename: 'birdhaus-tour.ics', content: Buffer.from(ics).toString('base64'), contentType: 'text/calendar' }],
+  });
+  if (ok) await markEmailed([b.id], 'band');
+  return ok;
+}
+
 // --- 1. New request -> Alex ---------------------------------------------------
 
 export async function sendRequestEmail(requestKey: string): Promise<boolean> {
   const list = (await bookingsByRequest(requestKey)).filter((b) => b.status === 'pending');
   if (list.length === 0) return false;
+  if (allTours(list)) return sendTourRequestEmail(list[0]);
   const band = await bandContact(list[0].bandId);
   const { reasons, calendarChecked } = await clashesFor(list);
   const settings = await getRehearsalSettings();
@@ -301,6 +438,11 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
 export async function sendApprovedEmail(ids: number[], opts: { was?: { start: Date; end: Date } } = {}): Promise<boolean> {
   const list = (await bookingsByIds(ids)).filter((b) => b.status === 'confirmed');
   if (list.length === 0) return false;
+  if (allTours(list)) {
+    const sent: boolean[] = [];
+    for (const b of list) sent.push(await sendTourApprovedEmail(b, opts.was));
+    return sent.every(Boolean);
+  }
   const movedFrom = (b: AdminBooking) =>
     opts.was && list.length === 1 ? sessionLabel(opts.was.start, opts.was.end) : wasLabel(b);
   const s = await getRehearsalSettings();
@@ -433,11 +575,15 @@ export async function sendDeclinedEmail(ids: number[], reason: string): Promise<
   const when = list.map((b) => sessionLabel(b.startsAt, b.endsAt));
   // Declined changes: the original booking still stands.
   const kept = list.filter((b) => b.replacesStatus === 'confirmed').map((b) => wasLabel(b)!);
-  const sorry = s.emailDeclinedIntro || `Sorry, I can't do ${list.length === 1 ? 'this one' : 'these'}:`;
+  const tour = allTours(list);
+  const sorry = tour
+    ? "Sorry, I can't do a tour then:"
+    : s.emailDeclinedIntro || `Sorry, I can't do ${list.length === 1 ? 'this one' : 'these'}:`;
+  const subject = `About your ${tour ? 'tour' : 'rehearsal'} request`;
   const stands = kept.length ? `Your booking for ${kept.join(' and ')} still stands, as it was.` : '';
   const next = link ? "Grab another time on your booking page, or reply and we'll figure something out." : "Reply and we'll figure something out.";
 
-  const html = bandEmail('About your rehearsal request', [
+  const html = bandEmail(subject, [
     emailP(esc(hi)),
     paragraphs(sorry),
     emailP(when.map((x) => `<strong>${esc(x)}</strong>`).join('<br>')),
@@ -449,7 +595,7 @@ export async function sendDeclinedEmail(ids: number[], reason: string): Promise<
     [hi, '', sorry, ...when, ...(reason.trim() ? ['', reason.trim()] : []), ...(stands ? ['', stands] : []), '', next, ...(link ? [link] : []), '', SIGN].join('\n') +
     emailTextFooter();
 
-  const ok = await send({ template: 'rehearsal-declined', to: band.email, subject: 'About your rehearsal request', html, text, replyTo: REPLY_TO });
+  const ok = await send({ template: 'rehearsal-declined', to: band.email, subject, html, text, replyTo: REPLY_TO });
   if (ok) await markEmailed(list.map((b) => b.id), 'band');
   return ok;
 }
@@ -459,6 +605,7 @@ export async function sendDeclinedEmail(ids: number[], reason: string): Promise<
 export async function sendBandCancelledEmail(id: number): Promise<boolean> {
   const [b] = await bookingsByIds([id]);
   if (!b || b.status !== 'cancelled') return false;
+  const tour = b.kind === 'tour';
   const was = wasLabel(b);
   if (was && b.replacesStatus === 'confirmed') {
     // Withdrew a change request: nothing moved, nothing freed up that was booked.
@@ -478,19 +625,19 @@ export async function sendBandCancelledEmail(id: number): Promise<boolean> {
   }
   const html = emailDocument({
     variant: 'admin',
-    preheader: `${b.bandName} cancelled ${b.catalogueId}`,
+    preheader: `${tour ? 'TOUR · ' : ''}${b.bandName} cancelled ${b.catalogueId}`,
     body:
       emailP(
-        `<strong>${esc(b.bandName)}</strong> cancelled <strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong> (${esc(b.catalogueId)}) from their booking page. The block is open again.`,
+        `${tour ? '<strong>TOUR</strong> · ' : ''}<strong>${esc(b.bandName)}</strong> cancelled <strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong> (${esc(b.catalogueId)}) from their booking page. The block is open again.`,
       ) + emailP(emailLink(`${SITE_URL}/admin/rehearsal/requests`, 'Requests in admin')),
   });
   const text =
-    `${b.bandName} cancelled ${sessionLabel(b.startsAt, b.endsAt)} (${b.catalogueId}) from their booking page. The block is open again.\n\n${SITE_URL}/admin/rehearsal/requests` +
+    `${tour ? 'TOUR · ' : ''}${b.bandName} cancelled ${sessionLabel(b.startsAt, b.endsAt)} (${b.catalogueId}) from their booking page. The block is open again.\n\n${SITE_URL}/admin/rehearsal/requests` +
     emailTextFooter('admin');
   return send({
     template: 'rehearsal-band-cancelled',
     to: ADMIN_TO(),
-    subject: `Rehearsal cancelled: ${b.bandName} · ${shortDay(b.startsAt)}`,
+    subject: `${tour ? 'Tour' : 'Rehearsal'} cancelled: ${b.bandName} · ${shortDay(b.startsAt)}`,
     html,
     text,
     replyTo: b.bandEmail,
@@ -506,10 +653,11 @@ export async function sendAdminCancelledEmail(id: number, reason: string): Promi
   const link = await liveLink(b.bandId);
   const hi = hey(band.contactName);
   const when = sessionLabel(b.startsAt, b.endsAt);
-  const line = "Sorry, I've had to cancel your rehearsal:";
+  const what = b.kind === 'tour' ? 'tour' : 'rehearsal';
+  const line = `Sorry, I've had to cancel your ${what}:`;
   const why = reason.trim();
   const next = link ? "Grab another time on your booking page, or reply and we'll figure something out." : "Reply and we'll figure something out.";
-  const html = bandEmail('Your rehearsal is cancelled', [
+  const html = bandEmail(`Your ${what} is cancelled`, [
     emailP(esc(hi)),
     emailP(esc(line)),
     emailP(`<strong>${esc(when)}</strong>`),
@@ -520,7 +668,7 @@ export async function sendAdminCancelledEmail(id: number, reason: string): Promi
   const ok = await send({
     template: 'rehearsal-cancelled-by-admin',
     to: band.email,
-    subject: `Rehearsal cancelled · ${shortDay(b.startsAt)}`,
+    subject: `${what === 'tour' ? 'Tour' : 'Rehearsal'} cancelled · ${shortDay(b.startsAt)}`,
     html,
     text,
     replyTo: REPLY_TO,
@@ -538,10 +686,12 @@ export async function sendExpiredEmail(ids: number[]): Promise<boolean> {
   const link = await liveLink(list[0].bandId);
   const hi = hey(band.contactName);
   const when = list.map((b) => sessionLabel(b.startsAt, b.endsAt));
-  const sorry = `Sorry — I didn't get back to you in time on ${list.length === 1 ? 'this one' : 'these'}, so ${list.length === 1 ? 'it' : 'they'} lapsed:`;
+  const tour = allTours(list);
+  const subject = `Your ${tour ? 'tour' : 'rehearsal'} request lapsed`;
+  const sorry = `Sorry — I didn't get back to you in time on ${list.length > 1 ? 'these' : tour ? 'your tour' : 'this one'}, so ${list.length === 1 ? 'it' : 'they'} lapsed:`;
   const kept = list.filter((b) => b.replacesStatus === 'confirmed').map((b) => wasLabel(b)!);
   const stands = kept.length ? `Your booking for ${kept.join(' and ')} still stands, as it was.` : '';
-  const html = bandEmail('Your rehearsal request lapsed', [
+  const html = bandEmail(subject, [
     emailP(esc(hi)),
     emailP(esc(sorry)),
     emailP(when.map((x) => `<strong>${esc(x)}</strong>`).join('<br>')),
@@ -551,7 +701,7 @@ export async function sendExpiredEmail(ids: number[]): Promise<boolean> {
   const text =
     [hi, '', sorry, ...when, ...(stands ? ['', stands] : []), '', link ? `Still want it? Send it again: ${link}` : 'Still want it? Just reply.', '', SIGN].join('\n') +
     emailTextFooter();
-  const ok = await send({ template: 'rehearsal-expired', to: band.email, subject: 'Your rehearsal request lapsed', html, text, replyTo: REPLY_TO });
+  const ok = await send({ template: 'rehearsal-expired', to: band.email, subject, html, text, replyTo: REPLY_TO });
   if (ok) await sql`update rehearsal_bookings set expiry_notified_at = now() where id in ${sql(list.map((b) => b.id))}`;
   return ok;
 }
@@ -565,11 +715,12 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
   const band = await bandContact(list[0].bandId);
   const link = await liveLink(list[0].bandId);
   const hi = hey(band.contactName);
-  const intro = s.emailReminderIntro || 'See you tomorrow:';
+  const tour = allTours(list);
+  const intro = tour ? 'See you tomorrow for a quick look around:' : s.emailReminderIntro || 'See you tomorrow:';
   const sessions = list.map((b) => {
-    const g = gearLine(b);
+    const g = b.kind === 'tour' ? '' : gearLine(b);
     const memo = venmoMemo(b.catalogueId, band.name);
-    const pay = s.paymentsEnabled && b.paymentStatus === 'unpaid';
+    const pay = s.paymentsEnabled && b.kind !== 'tour' && b.paymentStatus === 'unpaid';
     return {
       html:
         emailP(`<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong>${g ? `<br>I'll have out: ${esc(g)}` : ''}`) +
@@ -604,7 +755,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
   const ok = await send({
     template: 'rehearsal-reminder',
     to: band.email,
-    subject: `Tomorrow: rehearsal ${timeRange(list[0].startsAt, list[0].endsAt)}`,
+    subject: `Tomorrow: ${tour ? 'tour' : 'rehearsal'} ${timeRange(list[0].startsAt, list[0].endsAt)}`,
     html,
     text,
     replyTo: REPLY_TO,
@@ -632,6 +783,9 @@ export interface MorningData {
 }
 
 function sessionLine(b: AdminBooking, d: MorningData): string {
+  if (b.kind === 'tour') {
+    return `${timeRange(b.startsAt, b.endsAt)} · TOUR · ${b.bandName} · ${b.catalogueId}${b.conflict ? ' · CONFLICT' : ''}`;
+  }
   const g = gearLine(b);
   const pay = !d.paymentsEnabled ? '' : ` · ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`;
   const usual = usualRateFor(b.startsAt, b.endsAt, d.rates);
@@ -648,7 +802,7 @@ export async function sendMorningEmail(d: MorningData): Promise<boolean> {
     rows.length ? emailOverline(title) + emailP(rows.map((r) => esc(r)).join('<br>')) : '';
   const conflictRows = d.newConflicts.map(
     (c) =>
-      `${sessionLabel(c.booking.startsAt, c.booking.endsAt)} · ${c.booking.bandName} (${c.booking.catalogueId}): ${c.reasons
+      `${sessionLabel(c.booking.startsAt, c.booking.endsAt)} · ${c.booking.kind === 'tour' ? 'TOUR · ' : ''}${c.booking.bandName} (${c.booking.catalogueId}): ${c.reasons
         .map((r) => REASON_TEXT[r])
         .join('; ')}`,
   );
@@ -820,6 +974,7 @@ export async function sendLeadEmails(leadId: number): Promise<void> {
     ...(l.project ? [['Band', esc(l.project)] as [string, string]] : []),
     ['Email', esc(l.email)],
     ...(l.phone ? [['Phone', esc(l.phone)] as [string, string]] : []),
+    ...(l.wantsTour ? [['Wants a tour', 'yes'] as [string, string]] : []),
     ...(l.people ? [['People', String(l.people)] as [string, string]] : []),
     ...(l.frequency ? [['How often', esc(FREQUENCY_LABEL[l.frequency] ?? l.frequency)] as [string, string]] : []),
     ...(l.preferredTimes ? [['Prefers', esc(l.preferredTimes)] as [string, string]] : []),
@@ -845,9 +1000,10 @@ export async function sendLeadEmails(leadId: number): Promise<void> {
   });
 
   const hi = hey(l.name);
-  const body =
+  const thanks =
     s.emailLeadAutoreply ||
     "Thanks for reaching out about the rehearsal space! I'll read this and get back to you soon — if it's a fit, I'll send you a link to book.";
+  const body = l.wantsTour ? `${thanks}\n\nI'll reach out to set up a time to show you around.` : thanks;
   await send({
     template: 'rehearsal-lead-autoreply',
     to: l.email,

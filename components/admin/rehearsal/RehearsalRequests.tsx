@@ -5,9 +5,11 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ADMIN_TYPE, StatusMark, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
+import TourBadge from './TourBadge';
 
 export interface RowView {
   id: number;
+  tour: boolean; // coming to see the space: no rate, gear or payment
   catalogueId: string;
   bandId: number;
   bandName: string;
@@ -131,6 +133,7 @@ export default function RehearsalRequests({
                 <Link href={`/admin/rehearsal/bands/${first.bandId}`} className="font-bold hover:text-accent-red underline-offset-4 hover:underline">
                   {first.bandName}
                 </Link>
+                {first.tour && <TourBadge />}
                 {first.rateNotes && <span className="text-body-3 font-bold">{first.rateNotes}</span>}
                 {[...new Set(group.map((r) => r.usualRate).filter(Boolean))].map((u) => (
                   <span key={u} className="text-body-3 text-surface-ink/60">
@@ -139,7 +142,7 @@ export default function RehearsalRequests({
                 ))}
                 <span className="text-body-3 text-surface-ink/60">
                   requested {first.requested} · expires {first.expires}
-                  {paymentsEnabled && ` · ${sum(group)} · pays by ${first.paymentMethod}`}
+                  {paymentsEnabled && !first.tour && ` · ${sum(group)} · pays by ${first.paymentMethod}`}
                 </span>
                 {[...new Set(group.map((r) => r.repeat).filter(Boolean))].map((label) => (
                   <span key={label} className={tag}>
@@ -160,7 +163,7 @@ export default function RehearsalRequests({
                   <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
                     <span className="w-24 text-surface-ink/60">{r.catalogueId}</span>
                     <span className="min-w-56 font-bold">{r.when}</span>
-                    {paymentsEnabled && <span>{r.price}</span>}
+                    {paymentsEnabled && !r.tour && <span>{r.price}</span>}
                     {r.repeat && group.some((x) => x.repeat !== r.repeat) && (
                       <span className="text-data-caption-13 text-surface-ink/70">↻ {r.repeat}</span>
                     )}
@@ -272,9 +275,10 @@ function PaymentTable({
           <Link href={`/admin/rehearsal/bands/${r.bandId}`} className="min-w-32 hover:text-accent-red underline-offset-4 hover:underline">
             {r.bandName}
           </Link>
+          {r.tour && <TourBadge />}
           {r.rateNotes && <span className="font-bold">{r.rateNotes}</span>}
           {r.usualRate && <span className="text-surface-ink/60">{r.usualRate}</span>}
-          {paymentsEnabled && <span>{r.price}</span>}
+          {paymentsEnabled && !r.tour && <span>{r.price}</span>}
           {r.gear && <span className="text-surface-ink/60">{r.gear}</span>}
           {r.clash.length > 0 && <StatusMark tone="problem">{r.clash.join(', ')}</StatusMark>}
           {!r.bandEmailed && (
@@ -282,7 +286,7 @@ function PaymentTable({
               Resend confirmation
             </button>
           )}
-          <span className="ml-auto flex flex-wrap items-center gap-2">
+          {!r.tour && <span className="ml-auto flex flex-wrap items-center gap-2">
             {r.paymentStatus === 'unpaid' ? (
               <>
                 <span className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>Paid:</span>
@@ -316,7 +320,7 @@ function PaymentTable({
                 </button>
               </>
             )}
-          </span>
+          </span>}
         </li>
       ))}
     </ul>

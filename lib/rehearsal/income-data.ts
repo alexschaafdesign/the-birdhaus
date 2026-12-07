@@ -5,7 +5,7 @@ import type { IncomeSession } from './income.ts';
 // Loads the sessions Money → Rehearsal Income adds up (lib/rehearsal/income.ts): confirmed
 // sessions, plus live requests (not expired, not started). A change request
 // waiting to replace a confirmed session is left out, so a move isn't counted
-// twice. Months are Chicago months of the session's start.
+// twice. Tours are free, so they're left out too. Months are Chicago months of the session's start.
 export async function incomeSessions(fromMonth: string, toMonth: string): Promise<IncomeSession[]> {
   return sql<IncomeSession[]>`
     select b.id::int as id, b.catalogue_id as "catalogueId", b.band_id::int as "bandId", r.name as "bandName",
@@ -18,6 +18,7 @@ export async function incomeSessions(fromMonth: string, toMonth: string): Promis
     join rehearsal_bands r on r.id = b.band_id
     left join rehearsal_series s on s.id = b.series_id
     where to_char(b.starts_at at time zone ${TIME_ZONE}, 'YYYY-MM') between ${fromMonth} and ${toMonth}
+      and b.kind = 'rehearsal'
       and (
         b.status = 'confirmed'
         or (b.status = 'pending' and b.expires_at > now() and b.starts_at > now() and b.replaces_booking_id is null)

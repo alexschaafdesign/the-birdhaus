@@ -113,7 +113,7 @@ export async function bookedByMonth(year: number): Promise<{ shows: number[]; se
     sql<{ m: number; n: number }[]>`
       select extract(month from b.starts_at at time zone ${TIME_ZONE})::int as m, count(*)::int as n
       from rehearsal_bookings b
-      where b.status = 'confirmed'
+      where b.status = 'confirmed' and b.kind = 'rehearsal'
         and extract(year from b.starts_at at time zone ${TIME_ZONE})::int = ${year}
       group by 1
     `,

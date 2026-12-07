@@ -7,11 +7,13 @@ import { getRehearsalSettings } from './settings';
 import { sendAdminCancelledEmail, sendApprovedEmail } from './emails';
 import { syncSeriesStatus } from './decisions';
 import type { PaymentMethod } from './decisions';
+import type { BookingKind } from './request-rules.ts';
 
 // Alex adds a rehearsal himself from the admin Calendar: a band, a day and a
 // time. It goes straight in as confirmed (no request step). Future sessions
 // can email the band the usual "You're on" confirmation; past ones are just a
-// record, optionally marked paid there and then.
+// record, optionally marked paid there and then. A tour (someone coming to see
+// the space) goes in the same way, with no price, payment or gear.
 //
 // Admin overrides the band-side rules: any time, any length, the turnover
 // buffer and blocks don't stop it (clashes are reported back). The only hard
@@ -20,6 +22,7 @@ import type { PaymentMethod } from './decisions';
 export type PaidAs = PaymentMethod | 'comped' | null;
 
 export interface AdminBookingInput {
+  kind: BookingKind;
   bandId: number;
   start: Date;
   end: Date;
@@ -54,15 +57,16 @@ function parseNote(b: Record<string, unknown>): string {
   return typeof b.note === 'string' ? b.note.trim().slice(0, 2000) : '';
 }
 
-// { bandId, date: YYYY-MM-DD, from: HH:MM, to: HH:MM ('00:00' = midnight), note, email, paid }
+// { kind?, bandId, date: YYYY-MM-DD, from: HH:MM, to: HH:MM ('00:00' = midnight), note, email, paid }
 export function parseAdminBooking(body: unknown): Result<AdminBookingInput> {
   const b = (body ?? {}) as Record<string, unknown>;
   const bandId = Number(b.bandId);
   if (!Number.isInteger(bandId) || bandId <= 0) return { ok: false, error: 'Pick a band.' };
   const when = parseWhen(b);
   if (!when.ok) return when;
-  const paid = PAID.includes(b.paid as Exclude<PaidAs, null>) ? (b.paid as Exclude<PaidAs, null>) : null;
-  return { ok: true, value: { bandId, ...when.value, note: parseNote(b), email: b.email === true, paid } };
+  const kind: BookingKind = b.kind === 'tour' ? 'tour' : 'rehearsal';
+  const paid = kind === 'rehearsal' && PAID.includes(b.paid as Exclude<PaidAs, null>) ? (b.paid as Exclude<PaidAs, null>) : null;
+  return { ok: true, value: { kind, bandId, ...when.value, note: parseNote(b), email: b.email === true, paid } };
 }
 
 export type AdminBookingOutcome =
@@ -83,7 +87,8 @@ export async function createAdminBooking(v: AdminBookingInput, now = new Date())
   `;
   if (!band) return { ok: false, status: 404, error: 'That band wasn’t found.' };
   const settings = await getRehearsalSettings();
-  const price = settings.paymentsEnabled ? settings.priceCents : 0;
+  const tour = v.kind === 'tour';
+  const price = settings.paymentsEnabled && !tour ? settings.priceCents : 0;
   const method: PaymentMethod = v.paid && v.paid !== 'comped' ? v.paid : 'venmo';
   const past = v.start <= now;
 
@@ -94,12 +99,12 @@ export async function createAdminBooking(v: AdminBookingInput, now = new Date())
       const [r] = await tx<{ id: number; catalogueId: string }[]>`
         insert into rehearsal_bookings
           (band_id, starts_at, ends_at, status, expires_at, decided_at, price_cents, payment_method,
-           payment_status, payment_provider, paid_at, note, gear_needed, gear_notes)
+           payment_status, payment_provider, paid_at, note, gear_needed, gear_notes, kind)
         values
           (${band.id}, ${v.start}, ${v.end}, 'confirmed', ${now}, ${now}, ${price}, ${method},
            ${v.paid === 'comped' ? 'comped' : v.paid ? 'paid' : 'unpaid'},
            ${v.paid && v.paid !== 'comped' ? v.paid : null}, ${v.paid && v.paid !== 'comped' ? now : null},
-           ${v.note}, ${band.gearNeeded}::text[], ${band.gearNotes})
+           ${v.note}, ${tour ? [] : band.gearNeeded}::text[], ${tour ? '' : band.gearNotes}, ${v.kind})
         returning id::int as id, catalogue_id as "catalogueId"
       `;
       return r;

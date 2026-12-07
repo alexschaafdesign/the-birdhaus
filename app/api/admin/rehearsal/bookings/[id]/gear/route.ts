@@ -13,6 +13,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!Number.isInteger(id) || id <= 0) return NextResponse.json({ error: 'Bad id' }, { status: 400 });
   const [booking] = await bookingsByIds([id]);
   if (!booking) return NextResponse.json({ error: 'Booking not found' }, { status: 404 });
+  if (booking.kind === 'tour') return NextResponse.json({ error: 'Tours don’t have gear.' }, { status: 409 });
   const body = await request.json().catch(() => null);
   const { gearOptions } = await getRehearsalSettings();
   const r = validateGearNeeded(body?.gearNeeded, body?.gearNotes, gearOptions, booking.gearNeeded);

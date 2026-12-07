@@ -52,3 +52,14 @@ test('required fields and limits', () => {
   assert.equal(field({ ...ok, notes: '   ' }), 'notes');
   assert.equal(field({ ...ok, notes: undefined }), 'notes');
 });
+
+test('wants a tour only when the box is ticked', () => {
+  const wants = (wantsTour: unknown) => {
+    const r = parseLead({ ...ok, wantsTour });
+    return r.ok && 'value' in r ? r.value.wantsTour : null;
+  };
+  assert.equal(wants(true), true);
+  assert.equal(wants(false), false);
+  assert.equal(wants(undefined), false);
+  assert.equal(wants('true'), false); // the form sends a boolean
+});

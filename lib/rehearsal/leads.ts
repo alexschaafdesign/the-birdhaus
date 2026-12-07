@@ -15,10 +15,10 @@ export interface Lead extends LeadInput {
 export async function createLead(v: LeadInput): Promise<number> {
   const [row] = await sql<{ id: number }[]>`
     insert into rehearsal_leads
-      (name, project, email, phone, people, genre_links, frequency, preferred_times, notes)
+      (name, project, email, phone, people, genre_links, frequency, preferred_times, notes, wants_tour)
     values
       (${v.name}, ${v.project}, ${v.email}, ${v.phone}, ${v.people}, ${v.genreLinks}, ${v.frequency},
-       ${v.preferredTimes}, ${v.notes})
+       ${v.preferredTimes}, ${v.notes}, ${v.wantsTour})
     returning id::int as id
   `;
   return row.id;
@@ -27,7 +27,7 @@ export async function createLead(v: LeadInput): Promise<number> {
 function select() {
   return sql`
     select id::int as id, name, project, email, phone, people, genre_links as "genreLinks", frequency,
-           preferred_times as "preferredTimes", notes, status, band_id::int as "bandId", created_at as "createdAt"
+           preferred_times as "preferredTimes", notes, wants_tour as "wantsTour", status, band_id::int as "bandId", created_at as "createdAt"
     from rehearsal_leads
   `;
 }
@@ -45,8 +45,9 @@ export async function listLeads(): Promise<Lead[]> {
   `;
 }
 
-export function leadSummary(l: Pick<Lead, 'people' | 'genreLinks' | 'frequency' | 'preferredTimes' | 'notes'>): string {
+export function leadSummary(l: Pick<Lead, 'people' | 'genreLinks' | 'frequency' | 'preferredTimes' | 'notes' | 'wantsTour'>): string {
   return [
+    l.wantsTour ? 'Wants a tour: yes' : '',
     l.people ? `${l.people} people` : '',
     l.frequency ? `Frequency: ${FREQUENCY_LABEL[l.frequency as Frequency] ?? l.frequency}` : '',
     l.preferredTimes ? `Prefers: ${l.preferredTimes}` : '',
@@ -64,7 +65,7 @@ export async function inviteLead(id: number): Promise<{ bandId: number } | null>
   return sql.begin(async (tx) => {
     const [lead] = await tx<Lead[]>`
       select id::int as id, name, project, email, phone, people, genre_links as "genreLinks", frequency,
-             preferred_times as "preferredTimes", notes, status, band_id::int as "bandId", created_at as "createdAt"
+             preferred_times as "preferredTimes", notes, wants_tour as "wantsTour", status, band_id::int as "bandId", created_at as "createdAt"
       from rehearsal_leads where id = ${id} for update
     `;
     if (!lead) return null;

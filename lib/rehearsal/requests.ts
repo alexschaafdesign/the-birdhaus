@@ -4,7 +4,7 @@ import { getRehearsalSettings } from './settings';
 import { loadAvailability } from './availability-data';
 import { isOpenSpan } from './availability.ts';
 import { lockBookings, bufferClash } from './booking-lock';
-import { MAX_SESSIONS_PER_REQUEST, canBandCancel, planRequest, type ParsedRequest } from './request-rules.ts';
+import { MAX_SESSIONS_PER_REQUEST, TOUR_MINUTES, canBandCancel, planRequest, type BookingKind, type ParsedRequest } from './request-rules.ts';
 import { describeRule, type Freq } from './series.ts';
 import { chicagoDate } from './availability.ts';
 
@@ -17,6 +17,7 @@ export type BookingStatus = 'pending' | 'confirmed' | 'declined' | 'cancelled' |
 
 export interface BandBooking {
   id: number;
+  kind: BookingKind;
   catalogueId: string;
   startsAt: Date;
   endsAt: Date;
@@ -35,7 +36,7 @@ export interface BandBooking {
 // last day, so a just-finished session doesn't vanish mid-evening).
 export async function listBandBookings(bandId: number): Promise<BandBooking[]> {
   return sql<BandBooking[]>`
-    select id::int as id, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
+    select id::int as id, kind, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
            status, price_cents as "priceCents", note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
            decline_reason as "declineReason", expires_at as "expiresAt",
            replaces_booking_id::int as "replacesBookingId",
@@ -64,11 +65,14 @@ export type RequestOutcome =
 export async function createRequest(bandId: number, req: ParsedRequest, now = new Date()): Promise<RequestOutcome> {
   const settings = await getRehearsalSettings();
   const { availability } = await loadAvailability({ viewerBandId: bandId, now });
+  const tour = req.kind === 'tour';
+  // Same grid and free time as a rehearsal; only the length differs.
+  const rules = { startStepMinutes: settings.startStepMinutes, allowedLengths: tour ? [TOUR_MINUTES] : settings.allowedLengths };
 
   // Same planner the booking page previews with.
   const plan = planRequest(
     req.items,
-    (d, minutes) => isOpenSpan(availability, settings, d, minutes),
+    (d, minutes) => isOpenSpan(availability, rules, d, minutes),
     availability.windowEnd,
     settings.bufferMinutes,
   );
@@ -90,8 +94,8 @@ export async function createRequest(bandId: number, req: ParsedRequest, now = ne
   const requestKey = randomBytes(12).toString('base64url');
   const expiresAt = new Date(now.getTime() + settings.pendingExpiryDays * 86_400_000);
   // Prices are only snapshotted while payments are on; with payments off
-  // nothing is stored as owed (the rate card is display-only).
-  const onePrice = settings.paymentsEnabled ? settings.priceCents : 0;
+  // nothing is stored as owed (the rate card is display-only). Tours are free.
+  const onePrice = settings.paymentsEnabled && !tour ? settings.priceCents : 0;
   const repeatPrice = settings.paymentsEnabled ? (settings.repeatPriceCents ?? settings.priceCents) : 0;
 
   try {
@@ -123,21 +127,23 @@ export async function createRequest(bandId: number, req: ParsedRequest, now = ne
         const [row] = await tx<{ catalogueId: string }[]>`
           insert into rehearsal_bookings
             (band_id, starts_at, ends_at, status, expires_at, price_cents, payment_method,
-             note, gear_needed, gear_notes, request_key, calendar_unchecked, series_id)
+             note, gear_needed, gear_notes, request_key, calendar_unchecked, series_id, kind)
           values
             (${bandId}, ${x.start}, ${x.end}, 'pending', ${expiresAt},
              ${x.repeat ? repeatPrice : onePrice}, ${req.paymentMethod}, ${req.note}, ${req.gearNeeded}::text[],
-             ${req.gearNotes}, ${requestKey}, ${!availability.calendarChecked}, ${seriesOf.get(x.item) ?? null})
+             ${req.gearNotes}, ${requestKey}, ${!availability.calendarChecked}, ${seriesOf.get(x.item) ?? null}, ${req.kind})
           returning catalogue_id as "catalogueId"
         `;
         ids.push(row.catalogueId);
       }
-      // Prefill next time with what they asked for this time.
-      await tx`
-        update rehearsal_bands
-        set default_gear_needed = ${req.gearNeeded}::text[], default_gear_notes = ${req.gearNotes}, updated_at = now()
-        where id = ${bandId}
-      `;
+      // Prefill next time with what they asked for this time (a tour asks for nothing).
+      if (!tour) {
+        await tx`
+          update rehearsal_bands
+          set default_gear_needed = ${req.gearNeeded}::text[], default_gear_notes = ${req.gearNotes}, updated_at = now()
+          where id = ${bandId}
+        `;
+      }
       return ids;
     });
     return {
@@ -165,8 +171,8 @@ export type CancelOutcome = { ok: true } | { ok: false; error: string; status: n
 export async function cancelBandBooking(bandId: number, bookingId: number, now = new Date()): Promise<CancelOutcome> {
   const settings = await getRehearsalSettings();
   return sql.begin(async (tx) => {
-    const [b] = await tx<{ status: BookingStatus; startsAt: Date; replacesBookingId: number | null }[]>`
-      select status, starts_at as "startsAt", replaces_booking_id::int as "replacesBookingId"
+    const [b] = await tx<{ status: BookingStatus; kind: BookingKind; startsAt: Date; replacesBookingId: number | null }[]>`
+      select status, kind, starts_at as "startsAt", replaces_booking_id::int as "replacesBookingId"
       from rehearsal_bookings
       where id = ${bookingId} and band_id = ${bandId}
       for update
@@ -217,6 +223,7 @@ export type ChangeOutcome =
 
 interface ChangeTarget {
   id: number;
+  kind: BookingKind;
   status: BookingStatus;
   startsAt: Date;
   endsAt: Date;
@@ -230,9 +237,10 @@ interface ChangeTarget {
   note: string;
 }
 
-// Confirmed and not started, or a live request.
-export function canBandChange(b: { status: string; startsAt: Date; expiresAt: Date }, now: Date): boolean {
-  if (b.startsAt <= now) return false;
+// Confirmed and not started, or a live request. A tour isn't changed: cancel
+// it and book another.
+export function canBandChange(b: { kind?: BookingKind; status: string; startsAt: Date; expiresAt: Date }, now: Date): boolean {
+  if (b.kind === 'tour' || b.startsAt <= now) return false;
   return b.status === 'confirmed' || (b.status === 'pending' && b.expiresAt > now);
 }
 
@@ -251,7 +259,7 @@ export function parseChangeBody(body: unknown, allowedLengths: number[]): { ok: 
 export async function createChange(bandId: number, input: ChangeInput, now = new Date()): Promise<ChangeOutcome> {
   const settings = await getRehearsalSettings();
   const [t] = await sql<ChangeTarget[]>`
-    select id::int as id, status, starts_at as "startsAt", ends_at as "endsAt", expires_at as "expiresAt",
+    select id::int as id, kind, status, starts_at as "startsAt", ends_at as "endsAt", expires_at as "expiresAt",
            replaces_booking_id::int as "replacesBookingId", slot_id::int as "slotId",
            price_cents as "priceCents", payment_method as "paymentMethod",
            gear_needed as "gearNeeded", gear_notes as "gearNotes", note
@@ -259,6 +267,7 @@ export async function createChange(bandId: number, input: ChangeInput, now = new
     where id = ${input.bookingId} and band_id = ${bandId}
   `;
   if (!t) return { ok: false, status: 404, error: 'That booking wasn’t found.' };
+  if (t.kind === 'tour') return { ok: false, status: 409, error: 'Tours can’t be changed — cancel it and book another time.' };
   if (!canBandChange(t, now)) return { ok: false, status: 409, error: 'This booking can’t be changed any more.' };
 
   const end = new Date(input.start.getTime() + input.minutes * 60_000);

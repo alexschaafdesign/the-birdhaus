@@ -31,6 +31,7 @@ export default async function RehearsalLeadsPage() {
           preferredTimes: l.preferredTimes,
           genreLinks: l.genreLinks,
           notes: l.notes,
+          wantsTour: l.wantsTour,
           status: l.status,
           bandId: l.bandId,
           created: l.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Chicago' }),

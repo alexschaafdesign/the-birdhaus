@@ -9,6 +9,7 @@ import { timeRange } from '@/lib/rehearsal/format';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 import BlockEditor from '@/components/admin/calendar/BlockEditor';
+import TourBadge from '@/components/admin/rehearsal/TourBadge';
 import CalendarSubscribe from '@/components/admin/booking/CalendarSubscribe';
 import { feedUrl, getOrCreateFeedToken } from '@/lib/booking-feed';
 
@@ -293,7 +294,7 @@ export default async function MasterCalendarPage({
                             : 'border-surface-ink border border-dashed'
                       }`}
                     >
-                      {b.conflict ? '⚠ ' : ''}{timeRange(b.startsAt, b.endsAt)} {b.bandName}
+                      {b.conflict ? '⚠ ' : ''}{b.kind === 'tour' && <><TourBadge />{' '}</>}{timeRange(b.startsAt, b.endsAt)} {b.bandName}
                     </p>
                     ) : null,
                   )}
@@ -375,7 +376,7 @@ export default async function MasterCalendarPage({
                     href={`/admin/rehearsal/bands/${b.bandId}`}
                     className={`underline-offset-4 hover:underline ${b.conflict ? 'text-accent-red font-bold' : b.shown === 'confirmed' ? '' : 'text-surface-ink/70'}`}
                   >
-                    {b.conflict ? '⚠ ' : ''}{timeRange(b.startsAt, b.endsAt)} {b.bandName} · {b.shown}
+                    {b.conflict ? '⚠ ' : ''}{b.kind === 'tour' && <><TourBadge />{' '}</>}{timeRange(b.startsAt, b.endsAt)} {b.bandName} · {b.shown}
                   </Link>
                 </p>
                 ) : null,
@@ -383,7 +384,7 @@ export default async function MasterCalendarPage({
               {drawer.slots.length === 0 && <p className="text-surface-ink/60">No bookings</p>}
               <p>
                 <Link href={`/admin/rehearsal/calendar?month=${drawer.date.slice(0, 7)}&day=${drawer.date}`} className={ADMIN_TYPE.link}>
-                  Add a rehearsal
+                  Add a rehearsal or tour
                 </Link>
               </p>
             </section>

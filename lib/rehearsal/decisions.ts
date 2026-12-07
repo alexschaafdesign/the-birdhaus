@@ -1,6 +1,7 @@
 import { sql } from '../db';
 import { chicagoDate, type BookingStatus } from './availability.ts';
 import { describeRule, type Freq } from './series.ts';
+import type { BookingKind } from './request-rules.ts';
 
 // Admin-side reads and writes on rehearsal bookings: approve, decline, payment
 // status, and the lists the Requests and Bands screens show. Emails are sent
@@ -11,6 +12,7 @@ export type PaymentMethod = 'venmo' | 'square' | 'cash';
 
 export interface AdminBooking {
   id: number;
+  kind: BookingKind;
   catalogueId: string;
   bandId: number;
   bandName: string;
@@ -57,7 +59,7 @@ export function repeatLabel(b: Pick<AdminBooking, 'seriesFreq' | 'seriesStart' |
 // A fresh fragment per call (postgres.js composition).
 function select() {
   return sql`
-    select b.id::int as id, b.catalogue_id as "catalogueId", b.band_id::int as "bandId",
+    select b.id::int as id, b.kind, b.catalogue_id as "catalogueId", b.band_id::int as "bandId",
            r.name as "bandName", r.email as "bandEmail", r.rate_notes as "rateNotes",
            b.starts_at as "startsAt", b.ends_at as "endsAt", b.status, b.expires_at as "expiresAt",
            b.price_cents as "priceCents", b.payment_method as "paymentMethod",
@@ -108,10 +110,10 @@ export async function upcomingConfirmed(): Promise<AdminBooking[]> {
   `;
 }
 
-// Sessions that have started and aren't paid or comped.
+// Sessions that have started and aren't paid or comped. Never tours (free).
 export async function outstandingBookings(): Promise<AdminBooking[]> {
   return sql<AdminBooking[]>`
-    ${select()} where b.status = 'confirmed' and b.payment_status = 'unpaid' and b.starts_at <= now()
+    ${select()} where b.kind = 'rehearsal' and b.status = 'confirmed' and b.payment_status = 'unpaid' and b.starts_at <= now()
     order by b.starts_at
   `;
 }
@@ -194,7 +196,7 @@ export async function declineBookings(ids: number[], reason: string, now = new D
 }
 
 // One-click payment status. Paid records how (the method the band chose,
-// unless told otherwise) and when; unpaid/comped clear both.
+// unless told otherwise) and when; unpaid/comped clear both. Tours take none.
 export async function setPaymentStatus(
   id: number,
   status: PaymentStatus,
@@ -207,19 +209,19 @@ export async function setPaymentStatus(
           update rehearsal_bookings
           set payment_status = 'paid', paid_at = ${now},
               payment_provider = coalesce(${provider ?? null}, payment_method), updated_at = now()
-          where id = ${id} and status = 'confirmed'
+          where id = ${id} and status = 'confirmed' and kind = 'rehearsal'
           returning id
         `
       : status === 'refunded'
         ? await sql`
             update rehearsal_bookings set payment_status = 'refunded', updated_at = now()
-            where id = ${id} and payment_status = 'paid'
+            where id = ${id} and payment_status = 'paid' and kind = 'rehearsal'
             returning id
           `
         : await sql`
             update rehearsal_bookings
             set payment_status = ${status}, paid_at = null, payment_provider = null, updated_at = now()
-            where id = ${id} and status = 'confirmed'
+            where id = ${id} and status = 'confirmed' and kind = 'rehearsal'
             returning id
           `;
   return rows.length > 0;
@@ -231,7 +233,7 @@ export async function markEmailed(ids: number[], who: 'admin' | 'band', at = new
   else await sql`update rehearsal_bookings set band_emailed_at = ${at} where id in ${sql(ids)}`;
 }
 
-// --- band totals -------------------------------------------------------------
+// --- band totals (rehearsals only: tours aren't sessions) ----------------------
 
 export interface BandTotals {
   sessions: number; // confirmed sessions that have started
@@ -254,7 +256,7 @@ export async function bandTotals(bandId: number): Promise<BandTotals> {
       count(*) filter (where status = 'confirmed' and payment_status = 'unpaid' and starts_at <= now())::int
         as "waitingSessions"
     from rehearsal_bookings
-    where band_id = ${bandId}
+    where band_id = ${bandId} and kind = 'rehearsal'
   `;
   return t;
 }
@@ -275,11 +277,11 @@ export async function syncSeriesStatus(bookingIds: number[]): Promise<void> {
   `;
 }
 
-// Admin edits one session's gear (a series' gear was copied onto each).
+// Admin edits one session's gear (a series' gear was copied onto each). Tours have none.
 export async function setBookingGear(id: number, gearNeeded: string[], gearNotes: string): Promise<boolean> {
   const rows = await sql`
     update rehearsal_bookings set gear_needed = ${gearNeeded}::text[], gear_notes = ${gearNotes}, updated_at = now()
-    where id = ${id}
+    where id = ${id} and kind = 'rehearsal'
     returning id
   `;
   return rows.length > 0;

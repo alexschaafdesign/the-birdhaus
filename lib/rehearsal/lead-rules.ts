@@ -22,6 +22,7 @@ export interface LeadInput {
   frequency: Frequency | null; // no longer asked on the form; older leads have one
   preferredTimes: string;
   notes: string;
+  wantsTour: boolean; // "I'd like to come see the space first."
 }
 
 type Result<T> = { ok: true; value: T } | { ok: true; spam: true } | { ok: false; error: string; field?: string };
@@ -43,6 +44,7 @@ export function parseLead(body: unknown): Result<LeadInput> {
     frequency: null,
     preferredTimes: str('preferredTimes'),
     notes: str('notes'),
+    wantsTour: b.wantsTour === true,
   };
   if (!v.name) return { ok: false, field: 'name', error: 'Tell us your name.' };
   if (v.name.length > 200) return { ok: false, field: 'name', error: 'That name is too long.' };
