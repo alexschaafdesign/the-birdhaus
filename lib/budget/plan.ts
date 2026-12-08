@@ -6,6 +6,7 @@
 //   cooler      shows × avg cooler
 //   rehearsal   sessions × session rate
 //   producing   that month's planned amount (lumpy, so typed per month)
+//   design      that month's planned amount (typed per month)
 //   songhaus    that month's planned amount (every other month, typed per month)
 //   payouts     shows × split% of (avg door − house cut)   (the door deal)
 //   sound       shows × sound fee
@@ -30,6 +31,7 @@ export interface Plan {
   showsByMonth: number[]; // 12, Jan..Dec
   sessionsByMonth: number[]; // 12
   producingByMonth: number[]; // 12, cents
+  designByMonth: number[]; // 12, cents
   songhausByMonth: number[]; // 12, cents
   notes: string;
 }
@@ -48,6 +50,7 @@ export function blankPlan(year: number): Plan {
     showsByMonth: Array(12).fill(0),
     sessionsByMonth: Array(12).fill(0),
     producingByMonth: Array(12).fill(0),
+    designByMonth: Array(12).fill(0),
     songhausByMonth: Array(12).fill(0),
     notes: '',
   };
@@ -69,6 +72,7 @@ export function planMonth(p: Plan, monthIndex: number): Lines {
     cooler,
     rehearsal: sessions * p.sessionCents,
     producing: p.producingByMonth[monthIndex] ?? 0,
+    design: p.designByMonth[monthIndex] ?? 0,
     songhaus: p.songhausByMonth[monthIndex] ?? 0,
     payouts: shows * payoutPerShowCents(p),
     sound: shows * p.soundCents,
@@ -138,6 +142,7 @@ export function planPerShow(p: Plan): Record<PerShowKey, number> {
       showsByMonth: [1, ...Array(11).fill(0)],
       sessionsByMonth: Array(12).fill(0),
       producingByMonth: Array(12).fill(0),
+      designByMonth: Array(12).fill(0),
       songhausByMonth: Array(12).fill(0),
     },
     0,
@@ -221,6 +226,7 @@ export function validatePlan(body: unknown): { ok: true; value: Plan } | { ok: f
     showsByMonth: counts(b.showsByMonth, 'Shows'),
     sessionsByMonth: counts(b.sessionsByMonth, 'Rehearsal sessions'),
     producingByMonth: b.producingByMonth === undefined ? Array(12).fill(0) : centsByMonth(b.producingByMonth, 'Producing'),
+    designByMonth: b.designByMonth === undefined ? Array(12).fill(0) : centsByMonth(b.designByMonth, 'Design'),
     songhausByMonth: b.songhausByMonth === undefined ? Array(12).fill(0) : centsByMonth(b.songhausByMonth, 'Songhaus'),
   };
   for (const v of Object.values(fields)) if (typeof v === 'string') return { ok: false, error: v };

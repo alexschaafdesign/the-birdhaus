@@ -1,13 +1,15 @@
 import { sql } from '../db';
-import type { Kind, PayWorkInput, Payment, PaymentInput, Project, ProjectInput, ProjectStatus, ProjectSummary, Session, Work, WorkInput } from './shared';
+import type { Stream, Kind, PayWorkInput, Payment, PaymentInput, Project, ProjectInput, ProjectStatus, ProjectSummary, Session, Work, WorkInput } from './shared';
 
-// Producing queries (migrations 138, 140). Calendar sessions are blocks with
-// category 'producing' (rehearsal_blackouts); they're added and removed on the
+// Producing and Design queries (migrations 138, 140, 142). They share these
+// tables; producing_projects.stream tells them apart. Calendar sessions are
+// blocks whose category is the stream (rehearsal_blackouts); they're added and removed on the
 // master Calendar, and only read here. Logged sessions (producing_work) are the
 // billing side: hours worked, what's owed, and the payment that covered it.
 
 interface ProjectRow {
   id: number;
+  stream: Stream;
   artist: string;
   title: string;
   kinds: Kind[];
@@ -18,12 +20,13 @@ interface ProjectRow {
 }
 
 const PROJECT_COLUMNS = sql`
-  p.id::int as id, p.artist, p.title, p.kinds, p.fee_cents, p.status, p.notes, p.created_at
+  p.id::int as id, p.stream, p.artist, p.title, p.kinds, p.fee_cents, p.status, p.notes, p.created_at
 `;
 
 function project(r: ProjectRow): Project {
   return {
     id: r.id,
+    stream: r.stream,
     artist: r.artist,
     title: r.title,
     kinds: r.kinds,
@@ -34,9 +37,9 @@ function project(r: ProjectRow): Project {
   };
 }
 
-// Every project with its money and session totals: active first, then the
+// Every project in a stream with its money and session totals: active first, then the
 // most recently touched.
-export async function listProjects(): Promise<ProjectSummary[]> {
+export async function listProjects(stream: Stream): Promise<ProjectSummary[]> {
   const rows = await sql<
     (ProjectRow & {
       paid_cents: string;
@@ -79,9 +82,10 @@ export async function listProjects(): Promise<ProjectSummary[]> {
         max(starts_at) filter (where starts_at <= now()) as last_session,
         min(starts_at) filter (where starts_at > now()) as next_session
       from rehearsal_blackouts
-      where category = 'producing' and producing_project_id is not null
+      where category = ${stream} and producing_project_id is not null
       group by producing_project_id
     ) s on s.producing_project_id = p.id
+    where p.stream = ${stream}
     order by (p.status = 'active') desc, greatest(p.updated_at, s.last_session, s.next_session) desc nulls last, p.id desc
   `;
   return rows.map((r) => ({
@@ -104,18 +108,18 @@ export async function getProject(id: number): Promise<Project | null> {
   return row ? project(row) : null;
 }
 
-// Active projects for the Calendar's "which project?" picker.
-export async function activeProjects(): Promise<{ id: number; artist: string; title: string }[]> {
-  return sql<{ id: number; artist: string; title: string }[]>`
-    select id::int as id, artist, title from producing_projects
+// Active projects, both streams, for the Calendar's "which project?" picker.
+export async function activeProjects(): Promise<{ id: number; stream: Stream; artist: string; title: string }[]> {
+  return sql<{ id: number; stream: Stream; artist: string; title: string }[]>`
+    select id::int as id, stream, artist, title from producing_projects
     where status = 'active' order by artist, title
   `;
 }
 
-export async function createProject(v: ProjectInput): Promise<number> {
+export async function createProject(stream: Stream, v: ProjectInput): Promise<number> {
   const [row] = await sql<{ id: number }[]>`
-    insert into producing_projects (artist, title, kinds, fee_cents, status, notes)
-    values (${v.artist}, ${v.title}, ${v.kinds}::text[], ${v.feeCents}, ${v.status}, ${v.notes})
+    insert into producing_projects (stream, artist, title, kinds, fee_cents, status, notes)
+    values (${stream}, ${v.artist}, ${v.title}, ${v.kinds}::text[], ${v.feeCents}, ${v.status}, ${v.notes})
     returning id::int as id
   `;
   return row.id;
@@ -133,7 +137,7 @@ export async function updateProject(id: number, v: ProjectInput): Promise<boolea
 }
 
 // Only a project with no payments or logged sessions can go (money history
-// stays). Its Calendar sessions stay on the Calendar as plain producing blocks.
+// stays). Its Calendar sessions stay on the Calendar as sessions without a project.
 export async function deleteProject(id: number): Promise<'deleted' | 'has-payments' | 'missing'> {
   const [{ n }] = await sql<{ n: number }[]>`
     select ((select count(*) from producing_payments where project_id = ${id})
@@ -225,18 +229,19 @@ export async function listSessions(projectId: number): Promise<Session[]> {
   return sql<Session[]>`
     select id::int as id, starts_at as start, ends_at as "end", note
     from rehearsal_blackouts
-    where category = 'producing' and producing_project_id = ${projectId}
+    where producing_project_id = ${projectId}
     order by starts_at desc
   `;
 }
 
-// Producing income: cents received in each month of `year` (by the payment's
+// A stream's income: cents received in each month of `year` (by the payment's
 // date), January..December.
-export async function paymentsByMonth(year: number): Promise<number[]> {
+export async function paymentsByMonth(stream: Stream, year: number): Promise<number[]> {
   const rows = await sql<{ m: number; cents: string }[]>`
-    select extract(month from received_on)::int as m, sum(amount_cents)::bigint as cents
-    from producing_payments
-    where received_on >= ${`${year}-01-01`} and received_on <= ${`${year}-12-31`}
+    select extract(month from pp.received_on)::int as m, sum(pp.amount_cents)::bigint as cents
+    from producing_payments pp
+    join producing_projects p on p.id = pp.project_id
+    where p.stream = ${stream} and pp.received_on >= ${`${year}-01-01`} and pp.received_on <= ${`${year}-12-31`}
     group by 1
   `;
   const out = Array(12).fill(0) as number[];

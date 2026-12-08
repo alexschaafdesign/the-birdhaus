@@ -1,5 +1,53 @@
-// Producing (migration 138): types, labels and validation, PURE so client
-// components and tests can import it. Queries live in ./data.ts.
+// Producing and Design (migrations 138, 142): types, labels and validation,
+// PURE so client components and tests can import it. Queries live in ./data.ts.
+
+// Work Alex does for other people, by kind. Both work the same way (projects,
+// logged sessions, payments, Calendar sessions, a Budget line); a project
+// belongs to one stream for good.
+export const STREAMS = ['producing', 'design'] as const;
+export type Stream = (typeof STREAMS)[number];
+
+export const STREAM_INFO: Record<
+  Stream,
+  {
+    label: string;
+    href: string;
+    about: string;
+    client: string; // what the "artist" field is called
+    titleHint: string;
+    hasKinds: boolean; // recording / mixing / … checkboxes
+    workNote: string;
+    blockNote: string;
+    bar: string; // the Calendar's colour for its sessions
+  }
+> = {
+  producing: {
+    label: 'Producing',
+    href: '/admin/producing',
+    about: 'Recording, producing and mixing for other artists.',
+    client: 'Artist',
+    titleHint: 'Optional, e.g. Debut EP',
+    hasKinds: true,
+    workNote: 'Tracking drums',
+    blockNote: 'Drums day',
+    bar: 'bg-spectrum-amber/20 border-spectrum-amber',
+  },
+  design: {
+    label: 'Design',
+    href: '/admin/design',
+    about: 'Design work for clients.',
+    client: 'Client',
+    titleHint: 'Optional, e.g. Album art',
+    hasKinds: false,
+    workNote: 'First round',
+    blockNote: 'Album art',
+    bar: 'bg-spectrum-magenta/10 border-spectrum-magenta',
+  },
+};
+
+export function isStream(v: unknown): v is Stream {
+  return (STREAMS as readonly unknown[]).includes(v);
+}
 
 export const KINDS = ['recording', 'producing', 'mixing', 'mastering'] as const;
 export type Kind = (typeof KINDS)[number];
@@ -33,6 +81,7 @@ export interface ProjectInput {
 
 export interface Project extends ProjectInput {
   id: number;
+  stream: Stream;
   createdAt: Date;
 }
 
@@ -130,7 +179,7 @@ function text(v: unknown, max: number): string | null {
 export function validateProject(body: unknown): Result<ProjectInput> {
   const b = (body ?? {}) as Record<string, unknown>;
   const artist = text(b.artist, 200);
-  if (!artist) return { ok: false, error: 'Who’s it for? Add the artist.' };
+  if (!artist) return { ok: false, error: 'Who’s it for? Add a name.' };
   const title = text(b.title, 200);
   if (title === null) return { ok: false, error: 'The project name is too long.' };
   const notes = text(b.notes, 5000);

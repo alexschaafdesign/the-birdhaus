@@ -1,6 +1,7 @@
 import { sql } from '../db';
 import { wallTimeToUtc } from '../local-time.ts';
 import { TIME_ZONE, addDays, startOfChicagoDay } from './availability.ts';
+import { isStream, type Stream } from '../producing/shared.ts';
 import { bookingsByIds, type AdminBooking } from './decisions';
 
 // Blocks: Alex's own "I'm not available" time, added and removed on the
@@ -18,11 +19,12 @@ import { bookingsByIds, type AdminBooking } from './decisions';
 // conflict, never cancels it; Alex sees the warning right there, so it's also
 // marked as already told.
 //
-// category (migration 138): 'producing' marks a block as a producing session
-// (Money → Producing), optionally on a project. It blocks time like any other.
+// category (migrations 138, 142): 'producing' or 'design' marks a block as a
+// session of that work (Money → Producing / Design), optionally on one of its
+// projects. It blocks time like any other.
 
 export type BlockAppliesTo = 'all' | 'shows';
-export type BlockCategory = 'block' | 'producing';
+export type BlockCategory = 'block' | Stream;
 
 export interface Blackout {
   id: number;
@@ -32,7 +34,7 @@ export interface Blackout {
   appliesTo: BlockAppliesTo;
   category: BlockCategory;
   projectId: number | null;
-  projectLabel: string | null; // "Artist · Title" for a producing block on a project
+  projectLabel: string | null; // "Artist · Title" for a session on a project
 }
 
 export async function listBlackouts(from: Date, to: Date): Promise<Blackout[]> {
@@ -69,9 +71,9 @@ export function parseBlackout(body: unknown): Result<BlackoutInput> {
   if (!DATE.test(fromDate) || !DATE.test(toDate)) return { ok: false, error: 'Pick the dates.' };
   const note = typeof b.note === 'string' ? b.note.trim().slice(0, 500) : '';
   const appliesTo: BlockAppliesTo = b.appliesTo === 'shows' ? 'shows' : 'all';
-  const category: BlockCategory = b.category === 'producing' ? 'producing' : 'block';
+  const category: BlockCategory = isStream(b.category) ? b.category : 'block';
   const projectId =
-    category === 'producing' && typeof b.projectId === 'number' && Number.isInteger(b.projectId) && b.projectId > 0 ? b.projectId : null;
+    category !== 'block' && typeof b.projectId === 'number' && Number.isInteger(b.projectId) && b.projectId > 0 ? b.projectId : null;
   let start: Date;
   let end: Date;
   if (b.allDay !== false) {
@@ -92,12 +94,14 @@ export function parseBlackout(body: unknown): Result<BlackoutInput> {
 }
 
 // Creates the blackout; returns confirmed bookings it now overlaps (flagged).
-// A shows-only block leaves rehearsals alone, so it flags nothing.
+// A shows-only block leaves rehearsals alone, so it flags nothing. A project
+// from the other stream (or one just deleted) is dropped.
 export async function createBlackout(v: BlackoutInput): Promise<AdminBooking[]> {
   const ids = await sql.begin(async (tx) => {
     await tx`
       insert into rehearsal_blackouts (starts_at, ends_at, note, applies_to, category, producing_project_id)
-      values (${v.start}, ${v.end}, ${v.note}, ${v.appliesTo}, ${v.category}, ${v.projectId})
+      values (${v.start}, ${v.end}, ${v.note}, ${v.appliesTo}, ${v.category},
+              (select id from producing_projects where id = ${v.projectId} and stream = ${v.category}))
     `;
     if (v.appliesTo === 'shows') return [];
     const rows = await tx<{ id: number }[]>`

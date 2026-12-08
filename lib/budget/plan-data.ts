@@ -17,6 +17,7 @@ interface Row {
   shows_by_month: number[];
   sessions_by_month: number[];
   producing_by_month: number[];
+  design_by_month: number[];
   songhaus_by_month: number[];
   notes: string;
 }
@@ -24,7 +25,7 @@ interface Row {
 const COLUMNS = sql`
   year, avg_door_cents, avg_cooler_cents, house_cut_cents, artist_split_pct::float8 as artist_split_pct,
   sound_cents, supplies_cents, fee_pct::float8 as fee_pct, session_cents,
-  shows_by_month, sessions_by_month, producing_by_month, songhaus_by_month, notes
+  shows_by_month, sessions_by_month, producing_by_month, design_by_month, songhaus_by_month, notes
 `;
 
 function fromRow(r: Row): Plan {
@@ -41,6 +42,7 @@ function fromRow(r: Row): Plan {
     showsByMonth: r.shows_by_month,
     sessionsByMonth: r.sessions_by_month,
     producingByMonth: r.producing_by_month,
+    designByMonth: r.design_by_month,
     songhausByMonth: r.songhaus_by_month,
     notes: r.notes,
   };
@@ -85,15 +87,15 @@ export async function planTemplate(year: number): Promise<Plan> {
 export async function savePlan(p: Plan): Promise<Plan> {
   const [row] = await sql<Row[]>`
     insert into budgets (year, avg_door_cents, avg_cooler_cents, house_cut_cents, artist_split_pct, sound_cents,
-                         supplies_cents, fee_pct, session_cents, shows_by_month, sessions_by_month, producing_by_month, songhaus_by_month, notes, updated_at)
+                         supplies_cents, fee_pct, session_cents, shows_by_month, sessions_by_month, producing_by_month, design_by_month, songhaus_by_month, notes, updated_at)
     values (${p.year}, ${p.avgDoorCents}, ${p.avgCoolerCents}, ${p.houseCutCents}, ${p.artistSplitPct}, ${p.soundCents},
-            ${p.suppliesCents}, ${p.feePct}, ${p.sessionCents}, ${p.showsByMonth}::int[], ${p.sessionsByMonth}::int[], ${p.producingByMonth}::int[], ${p.songhausByMonth}::int[], ${p.notes}, now())
+            ${p.suppliesCents}, ${p.feePct}, ${p.sessionCents}, ${p.showsByMonth}::int[], ${p.sessionsByMonth}::int[], ${p.producingByMonth}::int[], ${p.designByMonth}::int[], ${p.songhausByMonth}::int[], ${p.notes}, now())
     on conflict (year) do update set
       avg_door_cents = excluded.avg_door_cents, avg_cooler_cents = excluded.avg_cooler_cents,
       house_cut_cents = excluded.house_cut_cents, artist_split_pct = excluded.artist_split_pct,
       sound_cents = excluded.sound_cents, supplies_cents = excluded.supplies_cents, fee_pct = excluded.fee_pct,
       session_cents = excluded.session_cents, shows_by_month = excluded.shows_by_month,
-      sessions_by_month = excluded.sessions_by_month, producing_by_month = excluded.producing_by_month, songhaus_by_month = excluded.songhaus_by_month,
+      sessions_by_month = excluded.sessions_by_month, producing_by_month = excluded.producing_by_month, design_by_month = excluded.design_by_month, songhaus_by_month = excluded.songhaus_by_month,
       notes = excluded.notes, updated_at = now()
     returning ${COLUMNS}
   `;

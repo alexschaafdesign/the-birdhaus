@@ -8,7 +8,7 @@ import { FORM } from '@/components/night/form';
 
 // A project's payments: the list (with remove) and "Record a payment" for
 // money not tied to logged sessions (a deposit, a flat fee). Each payment
-// counts as Producing income in the month it came in.
+// counts as Producing (or Design) income in the month it came in.
 
 function dateLabel(d: string) {
   return new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });

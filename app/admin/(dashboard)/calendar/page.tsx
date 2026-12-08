@@ -3,6 +3,7 @@ import { sql } from '@/lib/db';
 import { addDays, chicagoDate, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
 import { listBlackouts } from '@/lib/rehearsal/blackouts';
 import { activeProjects } from '@/lib/producing/data';
+import { STREAMS, STREAM_INFO } from '@/lib/producing/shared';
 import { listHolds } from '@/lib/rehearsal/holds';
 import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
 import { timeRange } from '@/lib/rehearsal/format';
@@ -27,13 +28,14 @@ export const dynamic = 'force-dynamic';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-const LAYERS = ['shows', 'booking', 'rehearsal', 'producing', 'blocks'] as const;
+const LAYERS = ['shows', 'booking', 'rehearsal', ...STREAMS, 'blocks'] as const;
 type Layer = (typeof LAYERS)[number];
 const LAYER_LABELS: Record<Layer, string> = {
   shows: 'Shows',
   booking: 'Booking',
   rehearsal: 'Rehearsal',
   producing: 'Producing',
+  design: 'Design',
   blocks: 'Blocks',
 };
 
@@ -130,7 +132,7 @@ export default async function MasterCalendarPage({
       .map(({ b, c }) => ({
         id: b.id,
         note: b.note,
-        producing: b.category === 'producing',
+        stream: b.category === 'block' ? null : b.category,
         projectId: b.projectId,
         projectLabel: b.projectLabel,
         showsOnly: b.appliesTo === 'shows',
@@ -145,11 +147,12 @@ export default async function MasterCalendarPage({
 
     // Verdicts always consider every source, so hiding a layer never makes a
     // taken day look free.
+    const allDaySession = blocks.find((b) => b.allDay && b.stream);
     let verdict: Verdict | null = null;
     if (dayShows.some((s) => s.announced)) verdict = { kind: 'show', label: 'Show' };
     else if (dayShows.length) verdict = { kind: 'draft', label: 'Draft show' };
-    else if (blocks.some((b) => b.allDay && !b.producing)) verdict = { kind: 'blocked', label: 'Blocked' };
-    else if (blocks.some((b) => b.allDay)) verdict = { kind: 'blocked', label: 'Producing' };
+    else if (blocks.some((b) => b.allDay && !b.stream)) verdict = { kind: 'blocked', label: 'Blocked' };
+    else if (allDaySession?.stream) verdict = { kind: 'blocked', label: STREAM_INFO[allDaySession.stream].label };
     else if (availableSet.has(d)) verdict = { kind: 'open', label: 'Open for a show' };
 
     // Bookings and not-signed-up holds, one list in time order.
@@ -215,7 +218,9 @@ export default async function MasterCalendarPage({
         <li><span className="bg-spectrum-violet/10 border-spectrum-violet mr-1.5 inline-block size-3 border align-middle" />Show</li>
         <li><span className="bg-spectrum-violet/5 border-spectrum-violet/60 mr-1.5 inline-block size-3 border border-dashed align-middle" />Draft show</li>
         <li><span className="bg-surface-ink/15 border-surface-ink mr-1.5 inline-block size-3 border align-middle" />Blocked all day</li>
-        <li><span className="bg-spectrum-amber/20 border-spectrum-amber mr-1.5 inline-block size-3 border-l-4 align-middle" />Producing session</li>
+        {STREAMS.map((s) => (
+          <li key={s}><span className={`${STREAM_INFO[s].bar} mr-1.5 inline-block size-3 border-l-4 align-middle`} />{STREAM_INFO[s].label} session</li>
+        ))}
         <li><span className="border-surface-ink border border-dotted px-1">Open for a show</span> = marked available in Booking</li>
       </ul>
 
@@ -261,17 +266,20 @@ export default async function MasterCalendarPage({
                     ✎ {d.plan.title}
                   </p>
                 )}
-                {on('producing') &&
-                  d.blocks
-                    .filter((b) => b.producing)
-                    .map((b) => (
-                      <p key={b.id} className="bg-spectrum-amber/20 border-spectrum-amber truncate border-l-4 px-1 py-0.5" title={[b.projectLabel, b.note].filter(Boolean).join(' · ')}>
-                        {b.label} {b.projectLabel ?? 'Producing'}
-                      </p>
-                    ))}
+                {d.blocks.map((b) =>
+                  b.stream && on(b.stream) ? (
+                    <p
+                      key={b.id}
+                      className={`${STREAM_INFO[b.stream].bar} truncate border-l-4 px-1 py-0.5`}
+                      title={[STREAM_INFO[b.stream].label, b.projectLabel, b.note].filter(Boolean).join(' · ')}
+                    >
+                      {b.label} {b.projectLabel ?? STREAM_INFO[b.stream].label}
+                    </p>
+                  ) : null,
+                )}
                 {on('blocks') &&
                   d.blocks
-                    .filter((b) => !b.producing)
+                    .filter((b) => !b.stream)
                     .map((b) => (
                       <p key={b.id} className="truncate text-surface-ink/80" title={b.note}>
                         ■ {b.label}{b.showsOnly ? ' · shows only' : ''}{b.note ? ` · ${b.note}` : ''}
@@ -389,37 +397,39 @@ export default async function MasterCalendarPage({
               </p>
             </section>
 
-            <section className="space-y-1">
-              <span className={FORM.label}>Producing</span>
-              {drawer.blocks.filter((b) => b.producing).length ? (
-                <ul className="space-y-1">
-                  {drawer.blocks
-                    .filter((b) => b.producing)
-                    .map((b) => (
-                      <li key={b.id}>
-                        {b.label}{' '}
-                        {b.projectId ? (
-                          <Link href={`/admin/producing/${b.projectId}`} className={ADMIN_TYPE.link}>
-                            {b.projectLabel}
-                          </Link>
-                        ) : (
-                          <span className="text-surface-ink/60">no project</span>
-                        )}
-                      </li>
-                    ))}
-                </ul>
-              ) : (
-                <p className="text-surface-ink/60">No sessions</p>
-              )}
-              <p>
-                <Link href="/admin/producing" className={ADMIN_TYPE.link}>All producing projects</Link>
-              </p>
-            </section>
+            {STREAMS.map((s) => (
+              <section key={s} className="space-y-1">
+                <span className={FORM.label}>{STREAM_INFO[s].label}</span>
+                {drawer.blocks.filter((b) => b.stream === s).length ? (
+                  <ul className="space-y-1">
+                    {drawer.blocks
+                      .filter((b) => b.stream === s)
+                      .map((b) => (
+                        <li key={b.id}>
+                          {b.label}{' '}
+                          {b.projectId ? (
+                            <Link href={`${STREAM_INFO[s].href}/${b.projectId}`} className={ADMIN_TYPE.link}>
+                              {b.projectLabel}
+                            </Link>
+                          ) : (
+                            <span className="text-surface-ink/60">no project</span>
+                          )}
+                        </li>
+                      ))}
+                  </ul>
+                ) : (
+                  <p className="text-surface-ink/60">No sessions</p>
+                )}
+                <p>
+                  <Link href={STREAM_INFO[s].href} className={ADMIN_TYPE.link}>All {s} projects</Link>
+                </p>
+              </section>
+            ))}
 
             <section className="space-y-1">
               <span className={FORM.label}>Blocks</span>
               <p className="text-data-caption-13 text-surface-ink/60">
-                Your own not-available time, or a producing session. All day closes the date for shows. Only an Everything block closes it for rehearsals.
+                Your own not-available time, or a producing or design session. All day closes the date for shows. Only an Everything block closes it for rehearsals.
               </p>
               <BlockEditor
                 key={drawer.date}
@@ -431,7 +441,7 @@ export default async function MasterCalendarPage({
                   note: b.note,
                   multiDay: b.multiDay,
                   showsOnly: b.showsOnly,
-                  producing: b.producing,
+                  stream: b.stream,
                   projectLabel: b.projectLabel,
                 }))}
               />

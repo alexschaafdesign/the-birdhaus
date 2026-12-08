@@ -75,6 +75,13 @@ test('producing payments land on the producing line by month', () => {
   assert.equal(sumMonths(months).lines.producing, 25000);
 });
 
+test('design payments land on their own line, apart from producing', () => {
+  const months = actualsByMonth(2027, [], [], [25000], [], [40000]);
+  assert.equal(months[0].lines.producing, 25000);
+  assert.equal(months[0].lines.design, 40000);
+  assert.equal(totalIncome(months[0].lines), 65000);
+});
+
 test('rehearsals: played or prepaid sessions count; owed is played and unpaid; comped and future are left out', () => {
   const months = actualsByMonth(
     2027,

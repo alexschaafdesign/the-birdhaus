@@ -56,6 +56,14 @@ test('producing is the month’s planned amount, outside the fee base', () => {
   assert.ok(old.ok && old.value.producingByMonth.length === 12);
 });
 
+test('design is the month’s planned amount; a plan locked before it existed reads as zero', () => {
+  const p = { ...sheet, designByMonth: [50000, ...Array(11).fill(0)] };
+  assert.equal(planMonth(p, 0).design, 50000);
+  assert.equal(totalIncome(planMonth(p, 0)) - totalIncome(planMonth(sheet, 0)), 50000);
+  const old = validatePlan({ ...sheet, designByMonth: undefined });
+  assert.ok(old.ok && old.value.designByMonth.every((c) => c === 0));
+});
+
 test('fees are a share of door + cooler only', () => {
   const l = planMonth({ ...sheet, feePct: 2.2 }, 1);
   assert.equal(l.fees, Math.round((148000 + 13200) * 0.022));

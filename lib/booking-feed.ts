@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import { sql } from './db';
 import { SITE_URL } from './site';
 import { parseLocalTime, wallTimeToUtc } from './local-time';
+import { STREAM_INFO } from './producing/shared';
+import type { BlockCategory } from './rehearsal/blackouts';
 import { bookingsBetween, displayStatus } from './rehearsal/decisions';
 import { listHolds, type Hold } from './rehearsal/holds';
 
@@ -130,7 +132,7 @@ interface FeedBlock {
   end: Date;
   note: string;
   appliesTo: 'all' | 'shows';
-  category: 'block' | 'producing';
+  category: BlockCategory;
 }
 
 function showEvent(show: FeedShow, stamp: string): string[] {
@@ -230,7 +232,7 @@ function blockEvent(block: FeedBlock, stamp: string): string[] {
   else lines.push(`DTSTART:${utcStamp(block.start)}`, `DTEND:${utcStamp(block.end)}`);
   lines.push(
     `SUMMARY:${escapeText(
-      `${block.category === 'producing' ? 'Producing' : block.appliesTo === 'shows' ? 'Blocked for shows' : 'Blocked'}${block.note ? `: ${block.note}` : ''}`,
+      `${block.category !== 'block' ? STREAM_INFO[block.category].label : block.appliesTo === 'shows' ? 'Blocked for shows' : 'Blocked'}${block.note ? `: ${block.note}` : ''}`,
     )}`,
     'TRANSP:OPAQUE',
     `URL:${SITE_URL}/admin/calendar`,

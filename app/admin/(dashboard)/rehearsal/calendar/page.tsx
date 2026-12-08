@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
 import { addDays, chicagoDate, chicagoTime, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
+import { STREAM_INFO } from '@/lib/producing/shared';
 import { listBlackouts } from '@/lib/rehearsal/blackouts';
 import { listHolds } from '@/lib/rehearsal/holds';
 import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
@@ -97,7 +98,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
         .map(({ b, c }) => ({
           id: b.id,
           multiDay: b.start < from || b.end > to,
-          note: b.category === 'producing' ? ['Producing', b.projectLabel, b.note].filter(Boolean).join(' · ') : b.note,
+          note: b.category !== 'block' ? [STREAM_INFO[b.category].label, b.projectLabel, b.note].filter(Boolean).join(' · ') : b.note,
           label: c!.start.getTime() === from.getTime() && c!.end.getTime() === to.getTime() ? 'all day' : timeRange(c!.start, c!.end),
         })),
       bookings: bookings.filter((b) => chicagoDate(b.startsAt) === d),

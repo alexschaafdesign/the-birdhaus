@@ -14,7 +14,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 type MoneyKey = 'avgDoorCents' | 'avgCoolerCents' | 'houseCutCents' | 'soundCents' | 'suppliesCents' | 'sessionCents';
 type PctKey = 'artistSplitPct' | 'feePct';
 type CountKey = 'showsByMonth' | 'sessionsByMonth';
-type LumpyKey = 'producingByMonth' | 'songhausByMonth';
+type LumpyKey = 'producingByMonth' | 'designByMonth' | 'songhausByMonth';
 
 function toDollars(cents: number) {
   return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
@@ -58,6 +58,7 @@ export default function PlanForm({
   });
   const [lumpy, setLumpy] = useState<Record<LumpyKey, string[]>>({
     producingByMonth: initial.producingByMonth.map((c) => (c ? toDollars(c) : '')),
+    designByMonth: initial.designByMonth.map((c) => (c ? toDollars(c) : '')),
     songhausByMonth: initial.songhausByMonth.map((c) => (c ? toDollars(c) : '')),
   });
   const [saving, setSaving] = useState(false);
@@ -305,6 +306,14 @@ export default function PlanForm({
         'Recording / producing income, each month',
         'What you expect to be paid for producing work in each month, in dollars. Actuals come from the payments on Money → Producing.',
         'Producing income',
+        { label: 'Copy January to every month', step: 1 },
+      )}
+
+      {lumpyFieldset(
+        'designByMonth',
+        'Design income, each month',
+        'What you expect to be paid for design work in each month, in dollars. Actuals come from the payments on Money → Design.',
+        'Design income',
         { label: 'Copy January to every month', step: 1 },
       )}
 

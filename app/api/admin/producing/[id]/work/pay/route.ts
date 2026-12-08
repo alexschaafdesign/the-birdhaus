@@ -4,7 +4,7 @@ import { validatePayWork } from '@/lib/producing/shared';
 import { getProject, payWork } from '@/lib/producing/data';
 
 // Producing: mark outstanding sessions paid. Records one payment for their
-// total (it counts as Producing income on the date given) and links them to it.
+// total (it counts as the project's stream's income on the date given) and links them to it.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin();
   if (denied) return denied;

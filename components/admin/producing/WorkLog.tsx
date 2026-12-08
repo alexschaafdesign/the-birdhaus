@@ -2,13 +2,13 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { METHODS, METHOD_LABELS, hoursLabel, money, parseDollars, parseHours, type Method, type Work } from '@/lib/producing/shared';
+import { METHODS, METHOD_LABELS, STREAM_INFO, hoursLabel, money, parseDollars, parseHours, type Method, type Stream, type Work } from '@/lib/producing/shared';
 import { ADMIN_TABLE, ADMIN_TYPE, Button, Checkbox, FIELD_INLINE, StatusMark } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 
 // A project's logged sessions: "worked 4 hours on Dec 3, owes $200". Each is
 // outstanding until it's marked paid; marking paid records one payment for the
-// ticked sessions' total (Producing income on that date). A $0 session is
+// ticked sessions' total (Producing or Design income on that date). A $0 session is
 // "no charge" and never outstanding.
 
 function dateLabel(d: string) {
@@ -17,7 +17,7 @@ function dateLabel(d: string) {
 
 const LINK_RED = 'text-data-caption-13 text-accent-red cursor-pointer underline underline-offset-4 hover:no-underline';
 
-export default function WorkLog({ projectId, work, today }: { projectId: number; work: Work[]; today: string }) {
+export default function WorkLog({ stream, projectId, work, today }: { stream: Stream; projectId: number; work: Work[]; today: string }) {
   const router = useRouter();
   const [date, setDate] = useState(today);
   const [hours, setHours] = useState('');
@@ -248,7 +248,7 @@ export default function WorkLog({ projectId, work, today }: { projectId: number;
           )}
         </div>
         <input
-          placeholder="Note (optional), e.g. Tracking drums"
+          placeholder={`Note (optional), e.g. ${STREAM_INFO[stream].workNote}`}
           maxLength={500}
           value={note}
           onChange={(e) => setNote(e.target.value)}
