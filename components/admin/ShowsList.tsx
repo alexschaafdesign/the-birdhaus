@@ -1,16 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { ShowBandPaidStatus } from '@/lib/bands';
-import { PAID_METHODS, type PaidMethod } from '@/lib/settlements';
 import SoundEngineerNameInput from './SoundEngineerNameInput';
 import { FORM } from '@/components/night/form';
-import { Swatch, ADMIN_TYPE, buttonClassName } from './ui';
+import { ADMIN_TYPE, buttonClassName } from './ui';
 import {
   activeIssues,
-  computeIssues,
   PAST_CATEGORIES,
   UPCOMING_CATEGORIES,
   type IssueCategory,
@@ -46,62 +43,10 @@ const FILTER_DEFS: { key: string; label: string; category: IssueCategory }[] = [
 ];
 
 
-// One consistent color per issue type, so the list is scannable by hue — every
-// "Not advanced yet" chip looks the same and different from every "Input lists
-// needed" chip. Colors only need to be distinct *within* a row's categories:
-// upcoming rows show statusRsvp + preShow together (so those 7 keys are all
-// distinct), past rows show only postShow (its 4 keys distinct among themselves,
-// free to reuse hues from the upcoming set). Full literal class strings so
-// Tailwind's JIT picks them up. `pill` styles the chip, `dismiss` the "×", and
-// `action` the PaidTag "Mark paid" button.
-type ChipColor = 'rose' | 'sky' | 'violet' | 'fuchsia' | 'amber' | 'orange' | 'slate' | 'teal';
-
-// On paper every chip is an ink-bordered label; the category is told apart by a
-// small DS spectrum swatch (fill-only colours) at its start.
-const CHIP_PILL = 'border-surface-ink text-surface-ink';
-const CHIP_DISMISS = 'cursor-pointer text-surface-ink/60 hover:text-accent-red';
-const CHIP_ACTION = 'cursor-pointer bg-surface-paper-shade hover:bg-surface-ink hover:text-surface-paper';
-const CHIP_SWATCH: Record<ChipColor, string> = {
-  rose: 'bg-spectrum-red',
-  sky: 'bg-surface-ink',
-  violet: 'bg-spectrum-violet',
-  fuchsia: 'bg-spectrum-magenta',
-  amber: 'bg-spectrum-amber',
-  orange: 'bg-spectrum-orange',
-  slate: 'border border-surface-ink bg-surface-paper',
-  teal: 'bg-surface-ink/50',
-};
-const CHIP_CLASSES = Object.fromEntries(
-  (Object.keys(CHIP_SWATCH) as ChipColor[]).map((c) => [
-    c,
-    { pill: CHIP_PILL, dismiss: CHIP_DISMISS, action: CHIP_ACTION, swatch: CHIP_SWATCH[c] },
-  ]),
-) as Record<ChipColor, { pill: string; dismiss: string; action: string; swatch: string }>;
-
-const ISSUE_COLOR: Record<string, ChipColor> = {
-  // Upcoming rows (statusRsvp + preShow) — all distinct:
-  advance: 'rose',
-  inputs: 'sky',
-  sound: 'violet',
-  flyer: 'fuchsia',
-  bands: 'amber',
-  'no-rsvps': 'orange',
-  tickets: 'slate',
-  // Past rows (postShow) — distinct among themselves:
-  'bands-unpaid': 'amber',
-  'sound-unpaid': 'violet',
-  'photographer-unpaid': 'fuchsia',
-  'videos-missing': 'sky',
-};
-
-function chipClasses(key: string) {
-  return CHIP_CLASSES[ISSUE_COLOR[key] ?? 'amber'];
-}
-
 const inputClass = FORM.field;
 
 export default function ShowsList({ initialShows, today }: { initialShows: ShowListItem[]; today: string }) {
-  const [shows, setShows] = useState<ShowListItem[]>(initialShows);
+  const [shows] = useState<ShowListItem[]>(initialShows);
   const [search, setSearch] = useState('');
   const [activeFilters, setActiveFilters] = useState<Set<string>>(new Set());
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -210,81 +155,6 @@ export default function ShowsList({ initialShows, today }: { initialShows: ShowL
       filterCounts,
     };
   }, [filtered, today, activeFilters]);
-
-  async function setIgnored(showId: number, nextIgnored: string[]) {
-    const previous = shows;
-    setShows((cur) => cur.map((s) => (s.id === showId ? { ...s, ignored_health_checks: nextIgnored } : s)));
-    try {
-      const res = await fetch(`/api/admin/shows/${showId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ignoredHealthChecks: nextIgnored }),
-      });
-      if (!res.ok) throw new Error();
-    } catch {
-      setShows(previous);
-      setErrorMessage('Failed to update — try again.');
-    }
-  }
-
-  function dismissIssue(show: ShowListItem, key: string) {
-    const current = show.ignored_health_checks ?? [];
-    if (current.includes(key)) return;
-    setIgnored(show.id, [...current, key]);
-  }
-
-  // Marks one band paid/unpaid for a show (recording how it was paid) and
-  // adjusts the show's cached paid count so the "N bands unpaid" tag updates
-  // without a reload.
-  async function markBandPaid(showId: number, bandId: number, paid: boolean, method: PaidMethod | null) {
-    const previous = shows;
-    setShows((cur) =>
-      cur.map((s) =>
-        s.id === showId
-          ? { ...s, bands_paid_count: Math.max(0, (s.bands_paid_count ?? 0) + (paid ? 1 : -1)) }
-          : s
-      )
-    );
-    try {
-      const res = await fetch(`/api/admin/settlements/${showId}/bands/${bandId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ paid, paidMethod: paid ? method : null }),
-      });
-      if (!res.ok) throw new Error();
-    } catch {
-      setShows(previous);
-      setErrorMessage('Failed to update payout — try again.');
-    }
-  }
-
-  // Marks the sound engineer or photographer paid for a show (recording how),
-  // flipping the cached flag so the corresponding tag clears immediately.
-  async function markCrewPaid(
-    showId: number,
-    role: 'sound' | 'photographer',
-    paid: boolean,
-    method: PaidMethod | null
-  ) {
-    const previous = shows;
-    const column = role === 'sound' ? 'sound_paid' : 'photographer_paid';
-    setShows((cur) => cur.map((s) => (s.id === showId ? { ...s, [column]: paid } : s)));
-    try {
-      const res = await fetch(`/api/admin/settlements/${showId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(
-          role === 'sound'
-            ? { soundPaid: paid, soundPaidMethod: paid ? method : null }
-            : { photographerPaid: paid, photographerPaidMethod: paid ? method : null }
-        ),
-      });
-      if (!res.ok) throw new Error();
-    } catch {
-      setShows(previous);
-      setErrorMessage('Failed to update payout — try again.');
-    }
-  }
 
   return (
     <div>
@@ -419,9 +289,6 @@ export default function ShowsList({ initialShows, today }: { initialShows: ShowL
             title="Upcoming Shows"
             shows={upcoming}
             today={today}
-            onDismissIssue={dismissIssue}
-            onMarkBandPaid={markBandPaid}
-            onMarkCrewPaid={markCrewPaid}
             issueCategories={['statusRsvp', 'preShow']}
             selectMode={selectMode}
             selectedIds={selectedIds}
@@ -431,9 +298,6 @@ export default function ShowsList({ initialShows, today }: { initialShows: ShowL
             title="Past Shows"
             shows={past}
             today={today}
-            onDismissIssue={dismissIssue}
-            onMarkBandPaid={markBandPaid}
-            onMarkCrewPaid={markCrewPaid}
             issueCategories={['postShow']}
           />
         </div>
@@ -446,9 +310,6 @@ function ShowGroup({
   title,
   shows,
   today,
-  onDismissIssue,
-  onMarkBandPaid,
-  onMarkCrewPaid,
   issueCategories,
   selectMode = false,
   selectedIds,
@@ -457,9 +318,6 @@ function ShowGroup({
   title: string;
   shows: ShowListItem[];
   today: string;
-  onDismissIssue: (show: ShowListItem, key: string) => void;
-  onMarkBandPaid: (showId: number, bandId: number, paid: boolean, method: PaidMethod | null) => void;
-  onMarkCrewPaid: (showId: number, role: 'sound' | 'photographer', paid: boolean, method: PaidMethod | null) => void;
   issueCategories: IssueCategory[];
   // Present only for the selectable (Upcoming) group's bulk "ask engineer" flow.
   selectMode?: boolean;
@@ -476,11 +334,8 @@ function ShowGroup({
       </h2>
       <div className="space-y-2">
         {shows.map((show) => {
-          const ignored = new Set(show.ignored_health_checks ?? []);
-          const categorized = computeIssues(show, today);
-          const clusters = issueCategories
-            .map((category) => categorized[category].filter((issue) => !ignored.has(issue.key)))
-            .filter((cluster) => cluster.length > 0);
+          // Open to-dos collapse to one dot; the show's own page lists them.
+          const todos = activeIssues(show, today, issueCategories);
           const checked = selectedIds?.has(show.id) ?? false;
           return (
             <div
@@ -488,7 +343,7 @@ function ShowGroup({
               onClick={() =>
                 selectable ? onToggleSelect?.(show.id) : router.push(`/admin/shows/${show.id}`)
               }
-              className={`flex items-center justify-between gap-4 border border-surface-ink px-4 py-3 cursor-pointer ${
+              className={`flex items-center gap-3 border border-surface-ink px-4 py-3 cursor-pointer ${
                 selectable && checked ? 'bg-surface-paper-shade' : 'bg-surface-paper hover:bg-surface-paper-shade'
               }`}
             >
@@ -502,97 +357,27 @@ function ShowGroup({
                   aria-label={`Select ${show.title}`}
                 />
               )}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-3 flex-wrap">
-                  <span className="text-body-3 text-surface-ink/60 tabular-nums">{show.date}</span>
-                  <span className="font-bold truncate">{show.title}</span>
-                  {show.announced ? (
-                    // "Announced" is a pre-show publish state; drop it for past shows.
-                    show.date >= today && (
-                      <span className="text-data-caption-13 px-2 py-0.5 border border-surface-ink text-surface-ink">
-                        Announced
-                      </span>
-                    )
-                  ) : (
-                    <span className="text-data-caption-13 px-2 py-0.5 border border-surface-ink text-surface-ink/60">
-                      Draft
-                    </span>
-                  )}
-                  {!!show.rsvp_count && (
-                    <span className="text-data-caption-13 px-2 py-0.5 border border-surface-ink text-surface-ink/60 whitespace-nowrap">
-                      {show.rsvp_count} RSVP{show.rsvp_count === 1 ? '' : 's'} · {show.guest_count} guest
-                      {show.guest_count === 1 ? '' : 's'}
-                    </span>
-                  )}
-                  {(!!show.tickets_sold ||
-                    typeof show.ticket_limit === 'number' ||
-                    (show.credited_extra ?? 0) > 0) &&
-                    (() => {
-                      // Effective attendance = online sales + extra heads from
-                      // per-RSVP credits; the cap measures against this.
-                      const sold = show.tickets_sold ?? 0;
-                      const adj = show.credited_extra ?? 0;
-                      const effective = sold + adj;
-                      const capped = typeof show.ticket_limit === 'number';
-                      const soldOut = capped && effective >= (show.ticket_limit as number);
-                      return (
-                        <span
-                          className={`text-data-caption-13 px-2 py-0.5  border whitespace-nowrap ${
-                            soldOut
-                              ? 'border-accent-red text-accent-red'
-                              : 'border-surface-ink text-surface-ink'
-                          }`}
-                        >
-                          {sold}
-                          {adj > 0 ? ` +${adj}` : ''}
-                          {capped ? `/${show.ticket_limit}` : ''} ticket
-                          {sold === 1 && adj === 0 && !capped ? '' : 's'} · $
-                          {Math.round((show.revenue_cents ?? 0) / 100)}
-                          {soldOut ? ' · SOLD OUT' : ''}
-                        </span>
-                      );
-                    })()}
-                  {clusters.map((cluster, clusterIndex) => (
-                    <span key={clusterIndex} className="flex items-center gap-1.5 flex-wrap">
-                      {clusterIndex > 0 && <span className="w-px h-4 bg-surface-ink/30" />}
-                      {cluster.map((issue) =>
-                        issue.key === 'bands-unpaid' ||
-                        issue.key === 'sound-unpaid' ||
-                        issue.key === 'photographer-unpaid' ? (
-                          <PaidTag
-                            key={issue.key}
-                            show={show}
-                            issueKey={issue.key}
-                            label={issue.label}
-                            onDismiss={() => onDismissIssue(show, issue.key)}
-                            onMarkBandPaid={onMarkBandPaid}
-                            onMarkCrewPaid={onMarkCrewPaid}
-                          />
-                        ) : (
-                          <span
-                            key={issue.key}
-                            className={`flex items-center gap-1.5 text-data-caption-13 pl-2 pr-1 py-0.5  border whitespace-nowrap ${chipClasses(issue.key).pill}`}
-                          >
-                            <Swatch className={chipClasses(issue.key).swatch} />
-                            {issue.label}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDismissIssue(show, issue.key);
-                              }}
-                              title="Not an issue for this show"
-                              className={`leading-none ${chipClasses(issue.key).dismiss}`}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        )
-                      )}
-                    </span>
-                  ))}
-                </div>
+              <span className="flex w-2 shrink-0 justify-center">
+                {todos.length > 0 && (
+                  <span
+                    className="inline-block h-2 w-2 bg-spectrum-amber"
+                    title={todos.map((t) => t.label).join('\n')}
+                    aria-label={`${todos.length} to do`}
+                  />
+                )}
+              </span>
+              <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-3">
+                <span className="block text-body-3 text-surface-ink/60 tabular-nums sm:w-24 sm:shrink-0">
+                  {show.date}
+                </span>
+                <span className="block font-bold truncate">{show.title}</span>
+                <span className="block text-data-caption-13 text-surface-ink/60 tabular-nums sm:hidden">
+                  {rsvpText(show)} · {ticketsInfo(show).text}
+                </span>
               </div>
+              <ShowStatus show={show} today={today} />
+              <RsvpCell show={show} />
+              <TicketsCell show={show} />
             </div>
           );
         })}
@@ -601,208 +386,73 @@ function ShowGroup({
   );
 }
 
-const PAID_METHOD_LABEL: Record<PaidMethod, string> = { cash: 'cash', venmo: 'Venmo' };
-
-// Compact cash/venmo button pair for the popover rows — marking paid records
-// how the payment was made; a paid row collapses to "✓ method", which unmarks
-// on click.
-function PaidMethodButtons({
-  paid,
-  method,
-  onChange,
-}: {
-  paid: boolean;
-  method: PaidMethod | null;
-  onChange: (paid: boolean, method: PaidMethod | null) => void;
-}) {
-  if (paid) {
-    return (
-      <button
-        type="button"
-        onClick={() => onChange(false, null)}
-        title="Click to mark unpaid"
-        className="shrink-0 text-data-caption-13 text-surface-ink hover:text-accent-red"
-      >
-        ✓ {method ? PAID_METHOD_LABEL[method] : 'paid'}
-      </button>
-    );
-  }
+// Announced / Draft. Past shows only mark drafts: "Announced" is a pre-show state.
+function ShowStatus({ show, today }: { show: ShowListItem; today: string }) {
+  const label = show.announced ? (show.date >= today ? 'Announced' : '') : 'Draft';
   return (
-    <span className="flex shrink-0 gap-1">
-      {PAID_METHODS.map((m) => (
-        <button
-          key={m}
-          type="button"
-          onClick={() => onChange(true, m)}
-          title={`Mark paid by ${PAID_METHOD_LABEL[m]}`}
-          className="cursor-pointer border border-surface-ink px-1.5 py-0.5 text-data-label-10-small hover:bg-surface-paper-shade"
+    <span className="w-20 shrink-0 text-right sm:text-left">
+      {label && (
+        <span
+          className={`text-data-caption-13 px-2 py-0.5 border ${
+            show.announced
+              ? 'border-surface-ink text-surface-ink'
+              : 'border-dashed border-surface-ink/60 text-surface-ink/60'
+          }`}
         >
-          {PAID_METHOD_LABEL[m]}
-        </button>
-      ))}
+          {label}
+        </span>
+      )}
     </span>
   );
 }
 
-// A post-show "unpaid" tag with an explicit "Mark paid" button that opens a
-// small popover — one row per band, or a single row for the sound engineer /
-// photographer, each with cash/venmo buttons that record how the payout was
-// made. Toggling calls back up so the tag clears (or its count drops) live.
-// The label text is plain; only the button opens the popover so the affordance
-// is obvious.
-function PaidTag({
-  show,
-  issueKey,
-  label,
-  onDismiss,
-  onMarkBandPaid,
-  onMarkCrewPaid,
-}: {
-  show: ShowListItem;
-  issueKey: 'bands-unpaid' | 'sound-unpaid' | 'photographer-unpaid';
-  label: string;
-  onDismiss: () => void;
-  onMarkBandPaid: (showId: number, bandId: number, paid: boolean, method: PaidMethod | null) => void;
-  onMarkCrewPaid: (showId: number, role: 'sound' | 'photographer', paid: boolean, method: PaidMethod | null) => void;
-}) {
-  const isBands = issueKey === 'bands-unpaid';
-  const [open, setOpen] = useState(false);
-  const [bands, setBands] = useState<ShowBandPaidStatus[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [loadError, setLoadError] = useState(false);
-  const containerRef = useRef<HTMLSpanElement>(null);
+function rsvpText(show: ShowListItem): string {
+  const rsvps = show.rsvp_count ?? 0;
+  return rsvps ? `${rsvps} RSVP${rsvps === 1 ? '' : 's'}` : 'No RSVPs';
+}
 
-  useEffect(() => {
-    if (!open) return;
-    function onDocMouseDown(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', onDocMouseDown);
-    return () => document.removeEventListener('mousedown', onDocMouseDown);
-  }, [open]);
-
-  async function loadBands() {
-    setLoading(true);
-    setLoadError(false);
-    try {
-      const res = await fetch(`/api/admin/settlements/${show.id}/bands`);
-      if (!res.ok) throw new Error();
-      setBands((await res.json()) as ShowBandPaidStatus[]);
-    } catch {
-      setLoadError(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function toggleOpen() {
-    const next = !open;
-    setOpen(next);
-    if (next && isBands && bands === null && !loading) loadBands();
-  }
-
-  function handleBandToggle(bandId: number, paid: boolean, method: PaidMethod | null) {
-    setBands((cur) =>
-      cur ? cur.map((b) => (b.bandId === bandId ? { ...b, paid, paidMethod: paid ? method : null } : b)) : cur
-    );
-    onMarkBandPaid(show.id, bandId, paid, method);
-  }
-
-  const crewRole = issueKey === 'sound-unpaid' ? 'sound' : 'photographer';
-  const crewName =
-    (issueKey === 'sound-unpaid' ? show.sound_engineer_name : show.photographer_name)?.trim() ||
-    (issueKey === 'sound-unpaid' ? 'Sound engineer' : 'Photographer');
-
-  const color = chipClasses(issueKey);
+function RsvpCell({ show }: { show: ShowListItem }) {
+  const rsvps = show.rsvp_count ?? 0;
+  const guests = show.guest_count ?? 0;
   return (
-    // Stop clicks bubbling to the row (which navigates to the show's edit page).
-    <span ref={containerRef} className="relative" onClick={(e) => e.stopPropagation()}>
-      <span className={`flex items-center gap-1.5 text-data-caption-13 pl-2 pr-1 py-0.5  border whitespace-nowrap ${color.pill}`}>
-        <Swatch className={color.swatch} />
-        {label}
-        <button
-          type="button"
-          onClick={toggleOpen}
-          className={`flex items-center gap-0.5  px-1.5 py-0.5 ${color.action}`}
-          title="Mark paid"
-        >
-          Mark paid
-          <span className="text-data-label-10-small leading-none">▾</span>
-        </button>
-        <button
-          type="button"
-          onClick={onDismiss}
-          title="Not an issue for this show"
-          className={`leading-none ${color.dismiss}`}
-        >
-          ×
-        </button>
-      </span>
-      {open && (
-        <div className="absolute z-20 mt-1 left-0 w-60  border border-surface-ink bg-surface-paper p-3  text-surface-ink">
-          <p className={`${ADMIN_TYPE.overline} text-surface-ink/60 mb-2`}>
-            {isBands ? 'Band payouts' : 'Payout'}
-          </p>
-          {isBands ? (
-            <>
-              {loading && <p className="text-data-caption-13 text-surface-ink/60">Loading…</p>}
-              {loadError && (
-                <p className="text-data-caption-13 text-accent-red">
-                  Failed to load.{' '}
-                  <button type="button" onClick={loadBands} className="underline">
-                    Retry
-                  </button>
-                </p>
-              )}
-              {bands && bands.length === 0 && (
-                <p className="text-data-caption-13 text-surface-ink/60">No bands linked to this show.</p>
-              )}
-              {bands && bands.length > 0 && (
-                <div className="space-y-1.5">
-                  {bands.map((band) =>
-                    band.excluded ? (
-                      <div
-                        key={band.bandId}
-                        className="flex items-center justify-between gap-2 text-body-3  px-1 py-0.5 opacity-50"
-                      >
-                        <span className="line-through">{band.name}</span>
-                        <span className="text-data-caption-13 text-surface-ink/60">excluded</span>
-                      </div>
-                    ) : (
-                      <div
-                        key={band.bandId}
-                        className="flex items-center justify-between gap-2 text-body-3  px-1 py-0.5"
-                      >
-                        <span className={`truncate ${band.paid ? 'text-surface-ink/60 line-through' : ''}`}>
-                          {band.name}
-                        </span>
-                        <PaidMethodButtons
-                          paid={band.paid}
-                          method={band.paidMethod}
-                          onChange={(paid, method) => handleBandToggle(band.bandId, paid, method)}
-                        />
-                      </div>
-                    )
-                  )}
-                </div>
-              )}
-            </>
-          ) : (
-            // The tag only renders while unpaid, so this row never needs the
-            // paid/unmark state — picking a method marks paid and clears it.
-            <div className="flex items-center justify-between gap-2 text-body-3  px-1 py-0.5">
-              <span className="truncate">{crewName}</span>
-              <PaidMethodButtons
-                paid={false}
-                method={null}
-                onChange={(paid, method) => onMarkCrewPaid(show.id, crewRole, paid, method)}
-              />
-            </div>
-          )}
-        </div>
-      )}
+    <span
+      className={`hidden w-20 shrink-0 text-right text-body-3 tabular-nums sm:block ${
+        rsvps ? 'text-surface-ink' : 'text-surface-ink/40'
+      }`}
+      title={rsvps ? `${rsvpText(show)} · ${guests} guest${guests === 1 ? '' : 's'}` : undefined}
+    >
+      {rsvps ? rsvpText(show) : '—'}
+    </span>
+  );
+}
+
+// Tickets sold (online sales + extra heads from per-RSVP credits, measured
+// against the cap if there is one) and the money taken.
+function ticketsInfo(show: ShowListItem): { text: string; any: boolean; soldOut: boolean } {
+  const sold = show.tickets_sold ?? 0;
+  const adj = show.credited_extra ?? 0;
+  const capped = typeof show.ticket_limit === 'number';
+  const effective = sold + adj;
+  const soldOut = capped && effective >= (show.ticket_limit as number);
+  const any = sold > 0 || adj > 0 || capped;
+  if (!any) return { text: 'No tickets sold', any, soldOut };
+  const dollars = Math.round((show.revenue_cents ?? 0) / 100).toLocaleString();
+  const cap = capped ? `/${show.ticket_limit}` : '';
+  const text = `${effective}${cap} sold · $${dollars}${soldOut ? ' · SOLD OUT' : ''}`;
+  return { text, any, soldOut };
+}
+
+function TicketsCell({ show }: { show: ShowListItem }) {
+  const { text, any, soldOut } = ticketsInfo(show);
+  const adj = show.credited_extra ?? 0;
+  return (
+    <span
+      className={`hidden w-40 shrink-0 text-right text-body-3 tabular-nums sm:block ${
+        soldOut ? 'text-accent-red font-bold' : any ? 'text-surface-ink' : 'text-surface-ink/40'
+      }`}
+      title={adj > 0 ? `${show.tickets_sold ?? 0} bought online + ${adj} credited` : undefined}
+    >
+      {any ? text : '—'}
     </span>
   );
 }
