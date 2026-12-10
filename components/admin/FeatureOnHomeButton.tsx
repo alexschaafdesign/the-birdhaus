@@ -12,11 +12,14 @@ export default function FeatureOnHomeButton({
   kind,
   id,
   featured,
+  inRotation = false,
   replacing,
 }: {
   kind: 'series' | 'show';
   id: number;
   featured: boolean;
+  /** One of a rotation hero's picks (managed on /admin/home). */
+  inRotation?: boolean;
   replacing: string | null;
 }) {
   const router = useRouter();
@@ -52,9 +55,9 @@ export default function FeatureOnHomeButton({
   return (
     <div className="flex shrink-0 flex-col items-end gap-1">
       <div className="flex items-center gap-3">
-        {featured && (
+        {(featured || inRotation) && (
           <Link href="/admin/home" className={ADMIN_TYPE.focus}>
-            <StatusMark tone="ok">On the home page</StatusMark>
+            <StatusMark tone="ok">{inRotation ? 'In the home rotation' : 'On the home page'}</StatusMark>
           </Link>
         )}
         <button

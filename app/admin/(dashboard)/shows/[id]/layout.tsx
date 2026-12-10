@@ -103,8 +103,8 @@ export default async function ShowLayout({
           </div>
           {/* Announce acts at once, from any tab (not a field the Overview's Save sends). */}
           <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
-            {(featurable || hero.featured) && (
-              <FeatureOnHomeButton kind="show" id={showId} featured={hero.featured} replacing={hero.replacing} />
+            {(featurable || hero.featured || hero.inRotation) && (
+              <FeatureOnHomeButton kind="show" id={showId} featured={hero.featured} inRotation={hero.inRotation} replacing={hero.replacing} />
             )}
             <AnnounceButton showId={showId} announced={show.announced} />
           </div>

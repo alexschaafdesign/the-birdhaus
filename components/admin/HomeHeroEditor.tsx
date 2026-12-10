@@ -5,23 +5,33 @@ import { useRouter } from 'next/navigation';
 import { ADMIN_TYPE, Field, Input, Notice, Select, buttonClassName } from './ui';
 import { FORM } from '@/components/night/form';
 
-// Picks the home page hero (/admin/home): the next show, a series or a show,
-// with an optional heading. Saved at once via PUT /api/admin/home/hero.
+// Picks the home page hero (/admin/home): the next show, a series, a show, or
+// a rotation of a few shows and/or series (one at random per visit), with an
+// optional heading. Saved at once via PUT /api/admin/home/hero.
 
 export type HeroOption = { id: number; label: string; live: boolean };
-type Kind = 'next' | 'series' | 'show';
-type State = { kind: Kind; seriesId: number | null; showId: number | null; label: string };
+type Kind = 'next' | 'series' | 'show' | 'rotation';
+// items: a rotation's picks as "show:<id>" / "series:<id>", in picked order.
+type State = { kind: Kind; seriesId: number | null; showId: number | null; items: string[]; label: string };
 
-const DEFAULT_LABEL: Record<Kind, string> = { next: 'Next show', series: 'Featured series', show: 'Featured show' };
+const DEFAULT_LABEL: Record<Kind, string> = {
+  next: 'Next show',
+  series: 'Featured series',
+  show: 'Featured show',
+  rotation: 'Featured show / Featured series',
+};
+const ROTATION_MIN = 2;
 
 export default function HomeHeroEditor({
   initial,
   seriesOptions,
   showOptions,
+  rotationMax,
 }: {
   initial: State;
   seriesOptions: HeroOption[];
   showOptions: HeroOption[];
+  rotationMax: number;
 }) {
   const router = useRouter();
   const [form, setForm] = useState<State>(initial);
@@ -32,7 +42,11 @@ export default function HomeHeroEditor({
 
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const missing =
-    (form.kind === 'series' && !form.seriesId) || (form.kind === 'show' && !form.showId);
+    (form.kind === 'series' && !form.seriesId) ||
+    (form.kind === 'show' && !form.showId) ||
+    (form.kind === 'rotation' && form.items.length < ROTATION_MIN);
+  const toggleItem = (key: string) =>
+    set({ items: form.items.includes(key) ? form.items.filter((k) => k !== key) : [...form.items, key] });
   const set = (patch: Partial<State>) => {
     setForm((f) => ({ ...f, ...patch }));
     setNotice(null);
@@ -50,18 +64,26 @@ export default function HomeHeroEditor({
           kind: form.kind,
           seriesId: form.seriesId,
           showId: form.showId,
+          items: form.items.map((key) => {
+            const [type, id] = key.split(':');
+            return type === 'show' ? { showId: Number(id) } : { seriesId: Number(id) };
+          }),
           label: form.label,
         }),
       });
       const d = await res.json().catch(() => null);
       if (!res.ok) throw new Error(d?.error ?? `Save failed (${res.status})`);
       setSaved(form);
-      const waiting = form.kind === 'series' && seriesOptions.find((o) => o.id === form.seriesId)?.live === false;
+      const waiting =
+        (form.kind === 'series' && seriesOptions.find((o) => o.id === form.seriesId)?.live === false) ||
+        (form.kind === 'rotation' && !form.items.some((key) => optionFor(key)?.live));
       setNotice(
         form.kind === 'next'
           ? 'Home page is back to the next show.'
           : waiting
-            ? 'Saved. It shows once the series has an upcoming announced night.'
+            ? form.kind === 'rotation'
+              ? 'Saved. It shows once one of the picks has an upcoming announced night.'
+              : 'Saved. It shows once the series has an upcoming announced night.'
             : 'Saved. The home page shows it now.'
       );
       router.refresh();
@@ -71,6 +93,35 @@ export default function HomeHeroEditor({
       setSaving(false);
     }
   }
+
+  function optionFor(key: string) {
+    const [type, id] = key.split(':');
+    return (type === 'show' ? showOptions : seriesOptions).find((o) => o.id === Number(id));
+  }
+
+  const full = form.items.length >= rotationMax;
+  const pickList = (type: 'show' | 'series', title: string, options: HeroOption[]) =>
+    options.length > 0 && (
+      <div className="space-y-1.5">
+        <p className={ADMIN_TYPE.overline}>{title}</p>
+        {options.map((o) => {
+          const key = `${type}:${o.id}`;
+          const on = form.items.includes(key);
+          return (
+            <label key={key} className={`${ADMIN_TYPE.body} flex cursor-pointer items-start gap-2`}>
+              <input
+                type="checkbox"
+                checked={on}
+                disabled={!on && full}
+                onChange={() => toggleItem(key)}
+                className={`accent-surface-ink mt-1 size-4 ${ADMIN_TYPE.focus} disabled:cursor-not-allowed disabled:opacity-50`}
+              />
+              <span className={o.live ? '' : ADMIN_TYPE.muted}>{o.label}</span>
+            </label>
+          );
+        })}
+      </div>
+    );
 
   const choice = (kind: Kind, title: string, hint: string) => (
     <label className={`${ADMIN_TYPE.body} flex cursor-pointer items-start gap-2`}>
@@ -124,6 +175,21 @@ export default function HomeHeroEditor({
               </option>
             ))}
           </Select>
+        )}
+        {choice(
+          'rotation',
+          'Rotate between a few',
+          `Pick ${ROTATION_MIN}–${rotationMax} shows and/or series. Each visit to the home page shows one of them at random.`
+        )}
+        {form.kind === 'rotation' && (
+          <div className="ml-6 space-y-4">
+            <p className={ADMIN_TYPE.meta}>
+              {form.items.length} picked{full ? ` (the most is ${rotationMax})` : ''}
+              {form.items.length > 0 && form.items.length < ROTATION_MIN ? ` · pick at least ${ROTATION_MIN}` : ''}
+            </p>
+            {pickList('series', 'Series', seriesOptions)}
+            {pickList('show', 'Shows', showOptions)}
+          </div>
         )}
       </fieldset>
 

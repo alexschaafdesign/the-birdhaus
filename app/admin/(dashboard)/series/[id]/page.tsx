@@ -18,7 +18,7 @@ export default async function EditSeriesPage({ params }: { params: Promise<{ id:
   return (
     <main className="mx-auto max-w-6xl px-4 pt-8 pb-16 sm:px-8">
       <div className="mb-4 flex justify-end">
-        <FeatureOnHomeButton kind="series" id={seriesId} featured={hero.featured} replacing={hero.replacing} />
+        <FeatureOnHomeButton kind="series" id={seriesId} featured={hero.featured} inRotation={hero.inRotation} replacing={hero.replacing} />
       </div>
       <SeriesForm mode="edit" initialValues={series} linkedShows={shows} />
     </main>
