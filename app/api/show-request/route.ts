@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { sql } from '@/lib/db';
 import {
   parseAvailability,
@@ -7,6 +7,7 @@ import {
   parseFormats,
 } from '@/lib/submissions';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import { sendSubmissionEmail } from '@/lib/submission-email';
 
 function nullableTrim(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -50,6 +51,13 @@ export async function POST(request: Request) {
   const availabilityText =
     availability.length > 0 ? formatAvailabilityEntries(availability) : 'No specific dates in mind';
 
+  const contactName = nullableTrim(body.contactName);
+  const social = nullableTrim(body.social);
+  const vibe = nullableTrim(body.vibe);
+  const formats = parseFormats(body.formats);
+  const billLineup = billPreference === 'joining' ? null : nullableTrim(body.billLineup)?.slice(0, 2000) ?? null;
+  const comments = nullableTrim(body.comments);
+
   await sql`
     insert into submissions (
       band_name, contact_name, email, socials, genre, availability_text, availability,
@@ -57,19 +65,32 @@ export async function POST(request: Request) {
     )
     values (
       ${bandName},
-      ${nullableTrim(body.contactName)},
+      ${contactName},
       ${email},
-      ${nullableTrim(body.social)},
-      ${nullableTrim(body.vibe)},
+      ${social},
+      ${vibe},
       ${availabilityText},
       ${sql.json(availability)},
       ${billPreference},
-      ${parseFormats(body.formats)}::text[],
-      ${billPreference === 'joining' ? null : nullableTrim(body.billLineup)?.slice(0, 2000) ?? null},
-      ${nullableTrim(body.comments)},
+      ${formats}::text[],
+      ${billLineup},
+      ${comments},
       'form'
     )
   `;
+
+  // Alert email after the response: a mail failure never loses the request,
+  // which is already saved and shows on /admin/submissions.
+  after(async () => {
+    try {
+      await sendSubmissionEmail({
+        bandName, contactName, email, social, vibe, availabilityText,
+        billPreference, formats, billLineup, comments,
+      });
+    } catch (err) {
+      console.error('[show-request] alert email failed', err);
+    }
+  });
 
   return NextResponse.json({ ok: true });
 }
