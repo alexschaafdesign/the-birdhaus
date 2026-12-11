@@ -26,6 +26,16 @@ export async function addSonghaus(v: SonghausInput): Promise<void> {
   `;
 }
 
+export async function updateSonghaus(id: number, v: SonghausInput): Promise<boolean> {
+  const rows = await sql`
+    update songhaus_income
+    set received_on = ${v.receivedOn}, label = ${v.label}, amount_cents = ${v.amountCents}, note = ${v.note}
+    where id = ${id}
+    returning id
+  `;
+  return rows.length > 0;
+}
+
 export async function deleteSonghaus(id: number): Promise<boolean> {
   const rows = await sql`delete from songhaus_income where id = ${id} returning id`;
   return rows.length > 0;
