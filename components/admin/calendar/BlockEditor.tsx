@@ -14,7 +14,7 @@ import { STREAMS, STREAM_INFO, type Stream } from '@/lib/producing/shared';
 // "everything" block closes the time for rehearsals, and one over a confirmed
 // rehearsal flags it, never cancels it.
 //
-// A block can be a producing or design session (Money → Producing / Design),
+// A block can be a producing or design session (Studio → Producing / Design),
 // optionally on one of that work's active projects. It blocks time exactly like any other block.
 
 const input = `${FIELD_INLINE} disabled:opacity-40`;

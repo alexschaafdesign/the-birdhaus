@@ -6,7 +6,7 @@ import { STREAM_INFO, kindsLabel, money, owedCents, projectLabel, type Stream } 
 import ProjectForm from '@/components/admin/producing/ProjectForm';
 import { ADMIN_TABLE, ADMIN_TYPE, PageHeader, StatusMark } from '@/components/admin/ui';
 
-// Money → Producing and Money → Design: work for other people, one page each.
+// Studio → Producing and Studio → Design: work for other people, one page each.
 // Admin-only. A project holds the agreed fee and the payments received;
 // sessions are blocks on the master Calendar. Payments feed the
 // Budget's line for that work in the month they came in.
@@ -30,7 +30,7 @@ export default async function ProjectsView({ stream }: { stream: Stream }) {
   return (
     <main className="mx-auto max-w-6xl space-y-8 px-4 pt-8 pb-16 sm:px-8">
       <PageHeader
-        overline="Money"
+        overline="Studio"
         title={info.label}
         description={
           <>

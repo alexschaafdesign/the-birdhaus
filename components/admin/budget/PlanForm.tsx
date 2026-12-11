@@ -304,7 +304,7 @@ export default function PlanForm({
       {lumpyFieldset(
         'producingByMonth',
         'Recording / producing income, each month',
-        'What you expect to be paid for producing work in each month, in dollars. Actuals come from the payments on Money → Producing.',
+        'What you expect to be paid for producing work in each month, in dollars. Actuals come from the payments on Studio → Producing.',
         'Producing income',
         { label: 'Copy January to every month', step: 1 },
       )}
@@ -312,7 +312,7 @@ export default function PlanForm({
       {lumpyFieldset(
         'designByMonth',
         'Design income, each month',
-        'What you expect to be paid for design work in each month, in dollars. Actuals come from the payments on Money → Design.',
+        'What you expect to be paid for design work in each month, in dollars. Actuals come from the payments on Studio → Design.',
         'Design income',
         { label: 'Copy January to every month', step: 1 },
       )}

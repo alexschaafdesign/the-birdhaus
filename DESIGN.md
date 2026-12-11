@@ -147,7 +147,9 @@ Import everything from `components/admin/ui`.
   - `AdminSidebar` on the left from `lg` up. Groups are overlines. The active
     link is red and bold, with a 4px red bar on its left, on paper-shade.
   - Below `lg`, the sidebar becomes a "Group / Page" Menu bar.
-- The sections come from `ADMIN_NAV` in `components/admin/nav.ts`.
+- The sections come from `ADMIN_NAV` in `components/admin/nav.ts`. A section with
+  several pages is one sidebar link, and its layout renders `SectionTabs` over
+  them (Booking, Rehearsals, Crew, Money). Prefer a tab to a new sidebar link.
 - **Page body:** `mx-auto max-w-6xl px-4 pt-8 pb-16 sm:px-8`, starting with a
   `PageHeader`.
 - **A show's workspace** (`shows/[id]/layout.tsx`): prev/next links

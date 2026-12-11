@@ -6,7 +6,7 @@ import { KINDS, KIND_LABELS, STREAM_INFO, parseDollars, type Kind, type ProjectI
 import { Button, Checkbox, Field, Input, Select, Textarea } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 
-// Money → Producing / Design: start a project, or edit one (with delete when it has no
+// Studio → Producing / Design: start a project, or edit one (with delete when it has no
 // payments). The fee is typed in dollars; blank means no agreed total.
 
 const BLANK: ProjectInput = { artist: '', title: '', kinds: [], feeCents: null, status: 'active', notes: '' };

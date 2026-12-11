@@ -19,7 +19,7 @@ export default async function AdminTvPage() {
   return (
     <main className="mx-auto max-w-6xl space-y-12 px-4 pt-8 pb-16 sm:px-8">
       <PageHeader
-        overline="Shows"
+        overline="Public site"
         title="TV Screen"
         description="The in-venue tube is authored here — you set which mode is on screen (now, on a schedule, or by default) and edit each mode’s content below. Nothing is pulled from show data automatically."
       />

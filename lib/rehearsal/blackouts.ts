@@ -20,7 +20,7 @@ import { bookingsByIds, type AdminBooking } from './decisions';
 // marked as already told.
 //
 // category (migrations 138, 142): 'producing' or 'design' marks a block as a
-// session of that work (Money → Producing / Design), optionally on one of its
+// session of that work (Studio → Producing / Design), optionally on one of its
 // projects. It blocks time like any other.
 
 export type BlockAppliesTo = 'all' | 'shows';

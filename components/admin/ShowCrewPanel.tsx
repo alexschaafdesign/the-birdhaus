@@ -529,8 +529,8 @@ export default function ShowCrewPanel({
             <p className="text-data-caption-13 text-surface-ink/60">
               &ldquo;{doorName}&rdquo; isn&apos;t in the roster, so there&apos;s no profile to hold their
               contact info. Add them under{' '}
-              <Link href="/admin/crew" className="underline hover:text-accent-red">
-                Crew → Door people
+              <Link href="/admin/door-persons" className="underline hover:text-accent-red">
+                Crew → Door
               </Link>
               .
             </p>

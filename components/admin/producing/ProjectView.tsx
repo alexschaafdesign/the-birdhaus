@@ -9,7 +9,7 @@ import Payments from '@/components/admin/producing/Payments';
 import WorkLog from '@/components/admin/producing/WorkLog';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
 
-// Money → Producing / Design → one project: money (billed, paid, owed), logged
+// Studio → Producing / Design → one project: money (billed, paid, owed), logged
 // sessions (hours + what's owed, marked paid), payments, the Calendar's
 // blocks for it (scheduling, added there), and details.
 
@@ -48,7 +48,7 @@ export default async function ProjectView({ stream, id }: { stream: Stream; id: 
       <PageHeader
         overline={
           <Link href={info.href} className={ADMIN_TYPE.link}>
-            Money · {info.label}
+            Studio · {info.label}
           </Link>
         }
         title={projectLabel(project)}

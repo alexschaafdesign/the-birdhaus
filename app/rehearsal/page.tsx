@@ -59,7 +59,7 @@ export default async function RehearsalPage() {
     <SiteFrame stats={null}>
       {!s.publicPageEnabled && (
         <p role="status" className="border-accent-red text-accent-red text-body-3 border-2 p-3 leading-normal">
-          Hidden: only signed-in admins can see this page. Turn it on in Admin → Rehearsal → Settings. The form won’t
+          Hidden: only signed-in admins can see this page. Turn it on in Admin → Rehearsals → Settings. The form won’t
           send until then.
         </p>
       )}
