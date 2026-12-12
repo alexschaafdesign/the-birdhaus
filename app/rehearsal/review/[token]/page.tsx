@@ -10,6 +10,9 @@ import { bookingsByIds, bookingsByRequest, displayStatus, isLivePending, repeatL
 import { clashesFor } from '@/lib/rehearsal/availability-data';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { money, sessionLabel } from '@/lib/rehearsal/format';
+import { dueText } from '@/lib/rehearsal/payment-label';
+import { isCleared, owedCents } from '@/lib/rehearsal/prepay';
+import type { LinkAction } from '@/lib/rehearsal/signed-links';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +37,13 @@ const STATUS: Record<string, string> = {
   declined: 'Declined',
   cancelled: 'Cancelled',
   expired: 'Expired',
+};
+
+const ACTION: Record<LinkAction, string> = {
+  approve: 'Approve',
+  decline: 'Decline',
+  release: 'Release the slot',
+  letstand: 'Let it stand',
 };
 
 export default async function ReviewPage({ params }: { params: Promise<{ token: string }> }) {
@@ -63,7 +73,10 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
     clashesFor(list.filter((b) => isLivePending(b))),
     isAdminSession(),
   ]);
-  const actionable = list.filter((b) => (p.a === 'approve' ? isLivePending(b) : b.status === 'pending'));
+  const unpaid = p.a === 'release' || p.a === 'letstand'; // not paid for by its due date
+  const actionable = list.filter((b) =>
+    unpaid ? b.status === 'confirmed' && !isCleared(b) : p.a === 'approve' ? isLivePending(b) : b.status === 'pending',
+  );
   const band = list[0];
   const tour = band?.kind === 'tour'; // a tour request is one session: no gear, rate or payment
   const gear = band ? [band.gearNeeded.join(', '), band.gearNotes].filter(Boolean).join(' — ') : '';
@@ -71,7 +84,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
   return (
     <SiteFrame stats={null}>
       <section aria-labelledby="r" className="text-body-3 flex w-full max-w-2xl flex-col gap-5 leading-normal">
-        <SectionHeader id="r" label={`${p.a === 'approve' ? 'Approve' : 'Decline'} · ${band?.bandName ?? 'request'}`} rule="m" />
+        <SectionHeader id="r" label={`${ACTION[p.a]} · ${band?.bandName ?? 'request'}`} rule="m" />
         {!band ? (
           <p>That request no longer exists.</p>
         ) : (
@@ -89,7 +102,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                         {sessionLabel(b.startsAt, b.endsAt)}
                       </strong>
                       <span className="text-text-meta">{b.catalogueId}</span>
-                      {settings.paymentsEnabled && !tour && <span>{money(b.priceCents)}</span>}
+                      {(settings.paymentsEnabled || b.prepay) && !tour && <span>{money(b.priceCents)}</span>}
                       <span
                         className={`text-data-overline-11 ml-auto font-bold tracking-[--spacing(0.625)] uppercase ${
                           status === 'confirmed' ? 'text-accent-red' : ''
@@ -123,6 +136,12 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                               </Link>
                             </span>
                           ))}
+                      </span>
+                    )}
+                    {owedCents(b) > 0 && (
+                      <span className="text-accent-red">
+                        {money(owedCents(b))} not paid, due {dueText(b.startsAt, b.dueAt, new Date())}
+                        {b.payWaivedAt ? ' (you let it stand)' : ''}
                       </span>
                     )}
                     {repeatLabel(b) && <span className="opacity-70">↻ {repeatLabel(b)}</span>}
@@ -163,14 +182,15 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                   <dd>{band.rateNotes}</dd>
                 </>
               )}
-              {settings.paymentsEnabled && !tour && (
+              {band.prepay && !unpaid && <><dt className="opacity-70">Pays</dt><dd>Online, once you approve</dd></>}
+              {settings.paymentsEnabled && !band.prepay && !tour && (
                 <>
                   <dt className="opacity-70">Pays by</dt>
                   <dd className="capitalize">{band.paymentMethod}</dd>
                 </>
               )}
             </dl>
-            {actionable.length > 0 && (!calendarChecked || list.some((b) => b.calendarUnchecked)) && (
+            {!unpaid && actionable.length > 0 && (!calendarChecked || list.some((b) => b.calendarUnchecked)) && (
               <p className="text-accent-red">Couldn&apos;t check your calendar for this request — check it before approving.</p>
             )}
             {p.a === 'approve' && actionable.length > 0 && !settings.address && (
@@ -178,6 +198,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                 No address is set in Rehearsal Settings, so the confirmation will go out without one.
               </p>
             )}
+            {unpaid && actionable.length === 0 && <p>Nothing to do: it&apos;s been paid, cancelled or already sorted.</p>}
             {actionable.length > 0 && <ReviewActions token={token} action={p.a} count={actionable.length} />}
           </>
         )}

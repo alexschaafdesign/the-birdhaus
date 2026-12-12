@@ -21,7 +21,7 @@ export default function RunDailyButton() {
       if (!res.ok || !d) return setResult(`Failed (${res.status})`);
       setResult(
         `Expired ${d.expired} (emails ${d.expiryEmails}) · series dates added ${d.seriesBooked}, skipped ${d.seriesSkipped}` +
-          ` · reminders ${d.reminders} · new conflicts ${d.newConflicts}` +
+          ` · reminders ${d.reminders} · payment reminders ${d.payReminders}, past due ${d.overdue} · new conflicts ${d.newConflicts}` +
           ` · cleared ${d.clearedConflicts} · morning email: ${d.morningEmail}` +
           (d.calendarChecked ? '' : ' · calendar NOT checked'),
       );

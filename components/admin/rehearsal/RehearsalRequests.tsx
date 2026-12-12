@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ADMIN_TYPE, StatusMark, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
+import type { PrepayView } from '@/lib/rehearsal/prepay-view';
+import PrepayControls from './PrepayControls';
 import TourBadge from './TourBadge';
 
 export interface RowView {
@@ -14,6 +16,7 @@ export interface RowView {
   bandId: number;
   bandName: string;
   rateNotes: string;
+  prepay: PrepayView | null; // pays online first
   usualRate: string | null; // soft estimate (payments off, estimates on)
   when: string;
   shortWhen: string;
@@ -57,11 +60,13 @@ export default function RehearsalRequests({
   requests,
   outstanding,
   upcoming,
+  refunds,
   paymentsEnabled,
 }: {
   requests: RowView[][];
   outstanding: RowView[];
   upcoming: RowView[];
+  refunds: RowView[]; // cancelled, and the band's money is still here
   paymentsEnabled: boolean;
 }) {
   const router = useRouter();
@@ -163,7 +168,7 @@ export default function RehearsalRequests({
                   <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
                     <span className="w-24 text-surface-ink/60">{r.catalogueId}</span>
                     <span className="min-w-56 font-bold">{r.when}</span>
-                    {paymentsEnabled && !r.tour && <span>{r.price}</span>}
+                    {r.prepay ? <PrepayControls view={r.prepay} /> : paymentsEnabled && !r.tour && <span>{r.price}</span>}
                     {r.repeat && group.some((x) => x.repeat !== r.repeat) && (
                       <span className="text-data-caption-13 text-surface-ink/70">↻ {r.repeat}</span>
                     )}
@@ -220,6 +225,30 @@ export default function RehearsalRequests({
           );
         })}
       </section>
+
+      {/* Only there when there's one to deal with. */}
+      {refunds.length > 0 && (
+        <section className="space-y-3">
+          <h2 className={ADMIN_TYPE.heading}>
+            To refund <span className="text-surface-ink/60">({refunds.length})</span>
+          </h2>
+          <p className="text-body-3 text-surface-ink/60">
+            Cancelled after paying. Refund card payments in the Square dashboard and they drop off this list by themselves.
+          </p>
+          <ul className="divide-y divide-surface-ink/20 border border-surface-ink text-body-3">
+            {refunds.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
+                <span className="w-24 text-surface-ink/60">{r.catalogueId}</span>
+                <span className="min-w-56 font-bold">{r.when}</span>
+                <Link href={`/admin/rehearsal/bands/${r.bandId}`} className="min-w-32 hover:text-accent-red underline-offset-4 hover:underline">
+                  {r.bandName}
+                </Link>
+                {r.prepay && <PrepayControls view={r.prepay} />}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Waiting on payment: played, confirmed, not marked paid. Tracked even
           with payments off (informal rates) — admin only, bands see nothing. */}
@@ -278,7 +307,7 @@ function PaymentTable({
           {r.tour && <TourBadge />}
           {r.rateNotes && <span className="font-bold">{r.rateNotes}</span>}
           {r.usualRate && <span className="text-surface-ink/60">{r.usualRate}</span>}
-          {paymentsEnabled && !r.tour && <span>{r.price}</span>}
+          {r.prepay ? <PrepayControls view={r.prepay} /> : paymentsEnabled && !r.tour && <span>{r.price}</span>}
           {r.gear && <span className="text-surface-ink/60">{r.gear}</span>}
           {r.clash.length > 0 && <StatusMark tone="problem">{r.clash.join(', ')}</StatusMark>}
           {!r.bandEmailed && (

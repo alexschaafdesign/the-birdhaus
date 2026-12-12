@@ -3,6 +3,8 @@ import { chicagoDate, type BookingStatus } from './availability.ts';
 import { describeRule, type Freq } from './series.ts';
 import type { BookingKind } from './request-rules.ts';
 import { syncFreeForBookings } from './free-sessions-data';
+import { closeOpenPayments } from './payment-links';
+import { dueAt, settledStatus } from './prepay.ts';
 
 // Admin-side reads and writes on rehearsal bookings: approve, decline, payment
 // status, and the lists the Requests and Bands screens show. Emails are sent
@@ -30,6 +32,13 @@ export interface AdminBooking {
   paymentStatus: PaymentStatus;
   paymentProvider: PaymentMethod | null;
   paidAt: Date | null;
+  // Paying through Square first (prepay.ts); false = the old way, by hand.
+  prepay: boolean;
+  bandComped: boolean;
+  paidCents: number;
+  dueAt: Date | null;
+  payWaivedAt: Date | null;
+  refundWaivedAt: Date | null;
   note: string;
   gearNeeded: string[];
   gearNotes: string;
@@ -67,7 +76,8 @@ function select() {
            b.starts_at as "startsAt", b.ends_at as "endsAt", b.status, b.expires_at as "expiresAt",
            b.price_cents as "priceCents", b.payment_method as "paymentMethod",
            b.payment_status as "paymentStatus", b.payment_provider as "paymentProvider", b.paid_at as "paidAt",
-           b.note, b.gear_needed as "gearNeeded", b.gear_notes as "gearNotes",
+           b.prepay, r.comped as "bandComped", b.paid_cents as "paidCents", b.due_at as "dueAt", b.pay_waived_at as "payWaivedAt",
+           b.refund_waived_at as "refundWaivedAt", b.note, b.gear_needed as "gearNeeded", b.gear_notes as "gearNotes",
            b.decline_reason as "declineReason", b.request_key as "requestKey",
            b.calendar_unchecked as "calendarUnchecked", b.conflict, b.cancelled_by as "cancelledBy",
            b.admin_emailed_at as "adminEmailedAt", b.band_emailed_at as "bandEmailedAt",
@@ -147,27 +157,35 @@ export function groupByRequest(list: AdminBooking[]): AdminBooking[][] {
 export async function approveBookings(ids: number[], now = new Date()): Promise<number[]> {
   if (ids.length === 0) return [];
   const { approved, swapped } = await sql.begin(async (tx) => {
-    const rows = await tx<{ id: number; replacesBookingId: number | null }[]>`
+    const rows = await tx<{ id: number; replacesBookingId: number | null; prepay: boolean; startsAt: Date; priceCents: number }[]>`
       update rehearsal_bookings
       set status = 'confirmed', decided_at = ${now}, updated_at = now()
       where id in ${sql(ids)} and status = 'pending' and expires_at > ${now} and starts_at > ${now}
-      returning id::int as id, replaces_booking_id::int as "replacesBookingId"
+      returning id::int as id, replaces_booking_id::int as "replacesBookingId", prepay, starts_at as "startsAt",
+                price_cents as "priceCents"
     `;
     const swapped: number[] = [];
     for (const r of rows) {
+      // From here on it's due (nothing happens for sessions paid the old way).
+      if (r.prepay) await tx`update rehearsal_bookings set due_at = ${dueAt(r.startsAt, now)} where id = ${r.id}`;
       if (!r.replacesBookingId) continue;
       const [o] = await tx<
-        { status: BookingStatus; paymentStatus: PaymentStatus; paymentProvider: PaymentMethod | null; paymentRef: string | null; paidAt: Date | null }[]
+        { status: BookingStatus; paymentStatus: PaymentStatus; paymentProvider: PaymentMethod | null; paymentRef: string | null; paidAt: Date | null; paidCents: number; payWaivedAt: Date | null }[]
       >`
         select status, payment_status as "paymentStatus", payment_provider as "paymentProvider",
-               payment_ref as "paymentRef", paid_at as "paidAt"
+               payment_ref as "paymentRef", paid_at as "paidAt", paid_cents as "paidCents",
+               pay_waived_at as "payWaivedAt"
         from rehearsal_bookings where id = ${r.replacesBookingId}
         for update
       `;
       if (!o || o.status !== 'confirmed') continue; // already gone: the change just stands on its own
       await tx`
         update rehearsal_bookings
-        set payment_status = ${o.paymentStatus}, payment_provider = ${o.paymentProvider},
+        set payment_status = ${
+          // Paid for an hour and moved to three: there's some left to pay.
+          r.prepay && o.paymentStatus === 'paid' ? settledStatus(r.priceCents, o.paidCents) : o.paymentStatus
+        },
+            paid_cents = ${o.paidCents}, pay_waived_at = ${o.payWaivedAt}, payment_provider = ${o.paymentProvider},
             payment_ref = ${o.paymentRef}, paid_at = ${o.paidAt}, updated_at = now()
         where id = ${r.id}
       `;
@@ -175,13 +193,16 @@ export async function approveBookings(ids: number[], now = new Date()): Promise<
         update rehearsal_bookings
         set status = 'cancelled', cancelled_at = ${now}, cancelled_by = 'band',
             payment_status = 'unpaid', payment_provider = null, payment_ref = null, paid_at = null,
-            updated_at = now()
+            paid_cents = 0, updated_at = now()
         where id = ${r.replacesBookingId}
       `;
+      // The payment follows the session, so a later refund finds it.
+      await tx`update rehearsal_payment_items set booking_id = ${r.id} where booking_id = ${r.replacesBookingId}`;
       swapped.push(r.replacesBookingId);
     }
     return { approved: rows.map((r) => r.id), swapped };
   });
+  await closeOpenPayments(approved); // a moved session's open checkout (moved along with it)
   await syncSeriesStatus(swapped);
   await syncFreeForBookings(approved);
   return approved;
@@ -208,28 +229,98 @@ export async function setPaymentStatus(
   provider?: PaymentMethod,
   now = new Date(),
 ): Promise<boolean> {
+  // Square money on it: only a refund in Square takes it back off, so the site
+  // and Square can't disagree.
+  if (status === 'unpaid' || status === 'comped') {
+    const [paid] = await sql`
+      select 1 from rehearsal_payment_items i join rehearsal_payments p on p.id = i.payment_id
+      where i.booking_id = ${id} and p.square_payment_id is not null and i.refunded_cents < i.amount_cents limit 1
+    `;
+    if (paid) return false;
+  }
+  // Paid by hand on a prepay session counts as its full price.
   const rows =
     status === 'paid'
       ? await sql`
           update rehearsal_bookings
-          set payment_status = 'paid', paid_at = ${now},
+          set payment_status = 'paid', paid_at = ${now}, paid_cents = case when prepay then greatest(price_cents, paid_cents) else 0 end,
               payment_provider = coalesce(${provider ?? null}, payment_method), updated_at = now()
           where id = ${id} and status = 'confirmed' and kind = 'rehearsal'
           returning id
         `
       : status === 'refunded'
         ? await sql`
-            update rehearsal_bookings set payment_status = 'refunded', updated_at = now()
+            update rehearsal_bookings set payment_status = 'refunded', paid_cents = 0, updated_at = now()
             where id = ${id} and payment_status = 'paid' and kind = 'rehearsal'
             returning id
           `
         : await sql`
             update rehearsal_bookings
-            set payment_status = ${status}, paid_at = null, payment_provider = null, updated_at = now()
+            set payment_status = ${status}, paid_at = null, payment_provider = null, paid_cents = 0, updated_at = now()
             where id = ${id} and status = 'confirmed' and kind = 'rehearsal'
             returning id
           `;
-  if (rows.length > 0) await syncFreeForBookings([id]);
+  if (rows.length > 0) {
+    await closeOpenPayments([id]);
+    await syncFreeForBookings([id]);
+  }
+  return rows.length > 0;
+}
+
+// Alex changes what one session costs (a sliding-scale deal), before or after
+// it's paid. Confirmed or requested prepay sessions only.
+export async function setBookingPrice(id: number, cents: number): Promise<boolean> {
+  const rows = await sql`
+    update rehearsal_bookings
+    set price_cents = ${cents},
+        payment_status = case
+          when payment_status not in ('paid', 'unpaid') then payment_status
+          when paid_cents > 0 and paid_cents >= ${cents} then 'paid' else 'unpaid' end,
+        updated_at = now()
+    where id = ${id} and prepay and kind = 'rehearsal' and status in ('pending', 'confirmed')
+    returning id
+  `;
+  if (rows.length === 0) return false;
+  await closeOpenPayments([id]);
+  await syncFreeForBookings([id]);
+  return true;
+}
+
+// "Let it stand": no more chasing, and the band gets the address and code.
+export async function waiveDue(id: number): Promise<boolean> {
+  const rows = await sql`
+    update rehearsal_bookings set pay_waived_at = now(), updated_at = now()
+    where id = ${id} and prepay and status = 'confirmed' and payment_status = 'unpaid'
+    returning id
+  `;
+  return rows.length > 0;
+}
+
+// Cancelled sessions still holding the band's money (any way they paid).
+export async function refundsToGive(): Promise<AdminBooking[]> {
+  return sql<AdminBooking[]>`
+    ${select()} where b.status = 'cancelled' and b.prepay and b.paid_cents > 0 and b.refund_waived_at is null
+    order by b.cancelled_at
+  `;
+}
+
+// Alex gave a hand-paid band its money back (Square refunds come in by themselves).
+export async function markRefundGiven(id: number): Promise<boolean> {
+  const rows = await sql`
+    update rehearsal_bookings set payment_status = 'refunded', paid_cents = 0, updated_at = now()
+    where id = ${id} and status = 'cancelled' and paid_cents > 0 and payment_provider is distinct from 'square'
+    returning id
+  `;
+  return rows.length > 0;
+}
+
+// Alex is keeping the money for a cancelled session (late cancel, no-show).
+export async function waiveRefund(id: number): Promise<boolean> {
+  const rows = await sql`
+    update rehearsal_bookings set refund_waived_at = now(), updated_at = now()
+    where id = ${id} and status = 'cancelled' and paid_cents > 0
+    returning id
+  `;
   return rows.length > 0;
 }
 

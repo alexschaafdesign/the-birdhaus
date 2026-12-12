@@ -9,7 +9,9 @@ import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
 import { addDays, chicagoDate, forBand, weekdayOf } from '@/lib/rehearsal/availability';
 import { bandFree } from '@/lib/rehearsal/free-sessions-data';
-import { bandPaymentLabel } from '@/lib/rehearsal/payment-label';
+import { bandPaymentLabel, dueText } from '@/lib/rehearsal/payment-label';
+import { isCleared, owedCents } from '@/lib/rehearsal/prepay';
+import { shortDay, timeRange } from '@/lib/rehearsal/format';
 import { canBandChange, listBandBookings, listBandPast } from '@/lib/rehearsal/requests';
 import { TOUR_MINUTES, canBandCancel, paymentMethodsOffered } from '@/lib/rehearsal/request-rules';
 import { listBandSeries } from '@/lib/rehearsal/series-extend';
@@ -42,7 +44,13 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
 
 const CONTACT_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || 'alex@thebirdhaus.org';
 
-export default async function RehearsalBookingPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function RehearsalBookingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ paid?: string }>;
+}) {
   const { token } = await params;
   const band = await bandFor(token);
 
@@ -103,8 +111,11 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
     listBandPast(band.id),
     bandFree(band.id),
   ]);
-  const payLabel = (b: { id: number; startsAt: Date; paymentStatus: string }) =>
-    bandPaymentLabel(b, { noCharge: band.comped, willBeFree: free.willBeFree, now });
+  // Paying through Square first: what each session still costs (0 = nothing).
+  const owed = (b: { prepay: boolean; paymentStatus: string; priceCents: number; paidCents: number; kind?: string; status?: string }) =>
+    owedCents({ kind: 'rehearsal', status: 'confirmed', ...b, bandComped: band.comped });
+  const payLabel = (b: (typeof past)[number] | (typeof bookings)[number]) =>
+    bandPaymentLabel({ ...b, owedCents: owed(b) }, { noCharge: band.comped, willBeFree: free.willBeFree, now });
   const view = forBand(availability);
   const minFree = Math.min(...settings.allowedLengths) * 60_000;
   const spans = (list: Array<{ start: Date; end: Date }>, min = minFree) =>
@@ -113,13 +124,25 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
   // The address only while they have a confirmed booking that hasn't ended.
   // The door code needs a confirmed rehearsal: Alex lets a tour in himself.
   const liveBookings = bookings.filter((b) => b.status === 'confirmed' && b.endsAt > now);
-  const hasLiveSession = liveBookings.some((b) => b.kind === 'rehearsal');
+  // One they still have to pay for doesn't open either yet.
+  const letIn = liveBookings.filter((b) => isCleared({ ...b, bandComped: band.comped }));
+  const hasLiveSession = letIn.some((b) => b.kind === 'rehearsal');
+  const toPay = [...past, ...bookings]
+    .filter((b) => owed(b) > 0 && !free.willBeFree.includes(b.id))
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
+    .map((b) => ({
+      id: b.id,
+      when: `${shortDay(b.startsAt)} · ${timeRange(b.startsAt, b.endsAt)}`,
+      owedCents: owed(b),
+      due: `Pay ${dueText(b.startsAt, b.dueAt, now)}`,
+      late: !b.dueAt || b.dueAt <= now,
+    }));
 
   const props: BookingViewProps = {
     token,
     bandName: band.name,
     doorCode: band.doorCode && hasLiveSession ? band.doorCode : null,
-    address: settings.address.trim() && liveBookings.length > 0 ? settings.address.trim() : null,
+    address: settings.address.trim() && letIn.length > 0 ? settings.address.trim() : null,
     contactEmail: CONTACT_EMAIL,
     today,
     days: view.days.map((d) => ({
@@ -164,6 +187,9 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
         : null,
         };
       }),
+    toPay,
+    paysOnline: band.prepay && !band.comped,
+    justPaid: (await searchParams).paid === '1',
     freeCards: free.cards,
     past: past.map((b) => ({
       id: b.id,

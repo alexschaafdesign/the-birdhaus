@@ -3,6 +3,8 @@ import { loadAvailability } from './availability-data';
 import { chicagoDate, spanFits } from './availability.ts';
 import { bufferClash, lockBookings } from './booking-lock';
 import { syncFree } from './free-sessions-data';
+import { closeOpenPayments } from './payment-links';
+import { dueAt, prepayPrice } from './prepay.ts';
 import { occurrenceStarts, type Freq, type SeriesRule } from './series.ts';
 
 // Approved series keep going past the booking window. Each daily run (and
@@ -28,6 +30,8 @@ interface SeriesRow {
   anchor: Date;
   blockMinutes: number;
   priceCents: number;
+  prepay: boolean; // the band pays through Square first, as of now
+  specialRateCents: number | null;
   paymentMethod: string;
   gearNeeded: string[];
   gearNotes: string;
@@ -41,8 +45,13 @@ export async function extendSeries(opts: { now?: Date; seriesIds?: number[] } = 
     select id::int as id, band_id::int as "bandId", freq, until_date::text as "untilDate", occurrences,
            ends_on::text as "endsOn", anchor_starts_at as anchor, block_minutes as "blockMinutes",
            price_cents as "priceCents", payment_method as "paymentMethod",
-           gear_needed as "gearNeeded", gear_notes as "gearNotes", request_key as "requestKey"
+           gear_needed as "gearNeeded", gear_notes as "gearNotes", request_key as "requestKey",
+           band.prepay, band."specialRateCents"
     from rehearsal_series
+    cross join lateral (
+      select prepay and not comped as prepay, special_rate_cents as "specialRateCents"
+      from rehearsal_bands where id = band_id
+    ) band
     where status = 'confirmed' and ended_at is null and anchor_starts_at is not null
       ${opts.seriesIds ? sql`and id in ${sql(opts.seriesIds.length ? opts.seriesIds : [0])}` : sql``}
   `;
@@ -95,11 +104,11 @@ export async function extendSeries(opts: { now?: Date; seriesIds?: number[] } = 
           const [r] = await tx<{ catalogueId: string }[]>`
           insert into rehearsal_bookings
             (band_id, starts_at, ends_at, status, expires_at, decided_at, price_cents, payment_method,
-             note, gear_needed, gear_notes, request_key, series_id, band_emailed_at)
+             note, gear_needed, gear_notes, request_key, series_id, band_emailed_at, prepay, due_at)
           values
             (${s.bandId}, ${start}, ${end}, 'confirmed', ${now}, ${now},
-             ${s.priceCents}, ${s.paymentMethod}, '', ${s.gearNeeded}::text[], ${s.gearNotes},
-             ${s.requestKey}, ${s.id}, ${now})
+             ${s.prepay ? prepayPrice(s.blockMinutes, s.specialRateCents, settings) : s.priceCents}, ${s.prepay ? 'square' : s.paymentMethod}, '', ${s.gearNeeded}::text[], ${s.gearNotes},
+             ${s.requestKey}, ${s.id}, ${now}, ${s.prepay}, ${s.prepay ? dueAt(start, now) : null})
           returning catalogue_id as "catalogueId"
           `;
           return r;
@@ -144,6 +153,7 @@ export async function endSeries(
   const now = opts.now ?? new Date();
   const endsOn = chicagoDate(from);
   let bandId: number | null = null;
+  let ids: number[] = [];
   const res = await sql.begin(async (tx): Promise<EndOutcome> => {
     const [s] = await tx<{ id: number; bandId: number; status: string }[]>`
       select id::int as id, band_id::int as "bandId", status from rehearsal_series where id = ${seriesId} for update
@@ -155,12 +165,13 @@ export async function endSeries(
       return { ok: false as const, status: 409, error: 'That series has already stopped.' };
     }
     bandId = s.bandId;
-    const cancelled = await tx`
+    const cancelled = await tx<{ id: number }[]>`
       update rehearsal_bookings
       set status = 'cancelled', cancelled_at = ${now}, cancelled_by = ${by}, updated_at = now()
       where series_id = ${seriesId} and status in ('pending', 'confirmed') and starts_at >= ${from}
-      returning id
+      returning id::int as id
     `;
+    ids = cancelled.map((r) => r.id);
     // Ending from the very first upcoming session with nothing confirmed left
     // reads the same in admin: 'ended'.
     await tx`
@@ -170,6 +181,7 @@ export async function endSeries(
     `;
     return { ok: true as const, cancelled: cancelled.length, endsOn };
   });
+  await closeOpenPayments(ids);
   if (bandId !== null) await syncFree([bandId]);
   return res;
 }

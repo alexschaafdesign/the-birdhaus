@@ -53,6 +53,7 @@ async function syncBand(bandId: number): Promise<void> {
       select id::int as id, starts_at as "startsAt", ends_at as "endsAt", payment_status as "paymentStatus"
       from rehearsal_bookings
       where band_id = ${bandId} and kind = 'rehearsal' and status = 'confirmed'
+        and not (payment_status = 'unpaid' and paid_cents > 0) -- part paid: finish paying it
       for update
     `;
     const plan = planFree(sessions);
@@ -87,6 +88,7 @@ export async function bandFree(bandId: number, alsoPending: number[] = []): Prom
       from rehearsal_bookings
       where band_id = ${bandId} and kind = 'rehearsal'
         and (status = 'confirmed' or id = any(${alsoPending}::bigint[]))
+        and not (payment_status = 'unpaid' and paid_cents > 0)
     `,
   ]);
   if (!band?.eligible) return { eligible: false, cards: [], willBeFree: [] };
@@ -101,6 +103,7 @@ export async function allWillBeFree(): Promise<Set<number>> {
     from rehearsal_bookings b
     join rehearsal_bands r on r.id = b.band_id
     where b.kind = 'rehearsal' and b.status = 'confirmed' and not r.comped and r.special_rate_cents is null
+      and not (b.payment_status = 'unpaid' and b.paid_cents > 0)
   `;
   const byBand = new Map<number, Row[]>();
   for (const r of rows) byBand.set(r.bandId, [...(byBand.get(r.bandId) ?? []), r]);

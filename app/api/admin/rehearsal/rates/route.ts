@@ -2,8 +2,8 @@ import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin-session';
 import { getRehearsalSettings, updateRateCard, validateRateCard } from '@/lib/rehearsal/settings';
 
-// The informal rate card: display-only (shown on /rehearsal, in the invite,
-// and as soft estimates). Never stored on a booking as owed.
+// The rate card: shown on /rehearsal, in the invite and as soft estimates, and
+// the price of each session for bands that pay through Square first.
 
 export async function PUT(request: Request) {
   const denied = await requireAdmin();
@@ -18,5 +18,6 @@ export async function PUT(request: Request) {
     rateRegularText: s.rateRegularText,
     rateFlexibleText: s.rateFlexibleText,
     estimatesEnabled: s.estimatesEnabled,
+    prepayNewBands: s.prepayNewBands,
   });
 }

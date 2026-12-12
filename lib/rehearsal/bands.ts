@@ -14,6 +14,7 @@ export interface BandForPage {
   defaultGearNeeded: string[];
   defaultGearNotes: string;
   doorCode: string; // '' = none; the page shows it only with a live confirmed booking
+  prepay: boolean; // pays through Square before each session (prepay.ts)
   comped: boolean; // not charged: the page says "No charge" instead of asking for payment
 }
 
@@ -44,7 +45,7 @@ export async function getBandByToken(token: string): Promise<BandForPage | null>
   const [row] = await sql<BandForPage[]>`
     select b.id::int as id, b.name, b.contact_name as "contactName",
            b.default_gear_needed as "defaultGearNeeded", b.default_gear_notes as "defaultGearNotes",
-           b.door_code as "doorCode", b.comped
+           b.door_code as "doorCode", b.comped, b.prepay
     from rehearsal_band_links l
     join rehearsal_bands b on b.id = l.band_id
     where l.token = ${token} and l.revoked_at is null and b.archived_at is null
@@ -96,8 +97,9 @@ export function validateNewBand(body: unknown): Result<NewBand> {
 export async function createBand(v: NewBand): Promise<{ id: number; token: string }> {
   return sql.begin(async (tx) => {
     const [band] = await tx<{ id: number }[]>`
-      insert into rehearsal_bands (name, contact_name, email, phone, notes)
-      values (${v.name}, ${v.contactName}, ${v.email}, ${v.phone}, ${v.notes})
+      insert into rehearsal_bands (name, contact_name, email, phone, notes, prepay)
+      values (${v.name}, ${v.contactName}, ${v.email}, ${v.phone}, ${v.notes},
+              (select prepay_new_bands from rehearsal_settings where id))
       returning id::int as id
     `;
     const token = newToken();
@@ -130,6 +132,7 @@ export async function revokeBandLink(bandId: number): Promise<boolean> {
 
 export interface BandDetail extends BandListRow {
   rateNotes: string; // private: how this band pays (sliding scale, by hand)
+  prepay: boolean; // sessions booked from now on are paid through Square first
   comped: boolean; // private: not charged; every session counts $0 on Rehearsal Income
   specialRateCents: number | null; // private: fixed price per session on Rehearsal Income, overriding the rate card
   doorCode: string; // shown to the band on their page while they have a confirmed session
@@ -142,7 +145,7 @@ export async function getBand(id: number): Promise<BandDetail | null> {
     select b.id::int as id, b.name, b.contact_name as "contactName", b.email, b.phone, b.notes,
            l.token, b.archived_at is not null as archived, b.created_at::text as "createdAt",
            b.default_gear_needed as "defaultGearNeeded", b.default_gear_notes as "defaultGearNotes",
-           b.rate_notes as "rateNotes", b.door_code as "doorCode", b.comped,
+           b.rate_notes as "rateNotes", b.door_code as "doorCode", b.comped, b.prepay,
            b.special_rate_cents as "specialRateCents"
     from rehearsal_bands b
     left join rehearsal_band_links l on l.band_id = b.id and l.revoked_at is null
@@ -151,11 +154,20 @@ export async function getBand(id: number): Promise<BandDetail | null> {
   return row ?? null;
 }
 
+// What a new session costs this band up front. Null = it doesn't pay online
+// (not switched on, or comped), and nothing is stored as owed.
+export async function bandPrepay(bandId: number): Promise<{ specialRateCents: number | null } | null> {
+  const [row] = await sql<{ specialRateCents: number | null }[]>`
+    select special_rate_cents as "specialRateCents" from rehearsal_bands where id = ${bandId} and prepay and not comped
+  `;
+  return row ?? null;
+}
+
 // Edit contact details and notes; archiving hides the band and turns its
 // link off (getBandByToken ignores archived bands) without losing history.
 export async function updateBand(
   id: number,
-  v: NewBand & { archived: boolean; rateNotes: string; doorCode: string; comped: boolean; specialRateCents: number | null },
+  v: NewBand & { archived: boolean; rateNotes: string; doorCode: string; comped: boolean; prepay: boolean; specialRateCents: number | null },
 ): Promise<boolean> {
   const rows = await sql`
     update rehearsal_bands set
@@ -163,6 +175,7 @@ export async function updateBand(
       rate_notes = ${v.rateNotes.trim().slice(0, 2000)},
       door_code = ${v.doorCode.trim().slice(0, 100)},
       comped = ${v.comped},
+      prepay = ${v.prepay},
       special_rate_cents = ${v.specialRateCents},
       archived_at = case when ${v.archived} then coalesce(archived_at, now()) else null end,
       updated_at = now()

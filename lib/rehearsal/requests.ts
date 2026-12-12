@@ -7,7 +7,10 @@ import { lockBookings, bufferClash } from './booking-lock';
 import { MAX_SESSIONS_PER_REQUEST, TOUR_MINUTES, canBandCancel, planRequest, type BookingKind, type ParsedRequest } from './request-rules.ts';
 import { describeRule, type Freq } from './series.ts';
 import { chicagoDate } from './availability.ts';
+import { bandPrepay } from './bands';
 import { syncFree } from './free-sessions-data';
+import { closeOpenPayments } from './payment-links';
+import { prepayPrice } from './prepay.ts';
 import type { PaymentStatus } from './decisions';
 
 // Band-side writes: send a request, cancel a booking. Every pick is checked
@@ -26,6 +29,10 @@ export interface BandBooking {
   status: BookingStatus;
   priceCents: number;
   paymentStatus: PaymentStatus;
+  prepay: boolean;
+  paidCents: number;
+  dueAt: Date | null;
+  payWaivedAt: Date | null;
   note: string;
   gearNeeded: string[];
   gearNotes: string;
@@ -40,7 +47,8 @@ export interface BandBooking {
 export async function listBandBookings(bandId: number): Promise<BandBooking[]> {
   return sql<BandBooking[]>`
     select id::int as id, kind, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
-           status, price_cents as "priceCents", payment_status as "paymentStatus", note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
+           status, price_cents as "priceCents", payment_status as "paymentStatus", prepay, paid_cents as "paidCents",
+           due_at as "dueAt", pay_waived_at as "payWaivedAt", note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
            decline_reason as "declineReason", expires_at as "expiresAt",
            replaces_booking_id::int as "replacesBookingId",
            series_id::int as "seriesId", (select freq from rehearsal_series s where s.id = series_id) as freq,
@@ -65,12 +73,16 @@ export interface PastBooking {
   startsAt: Date;
   endsAt: Date;
   paymentStatus: PaymentStatus;
+  priceCents: number;
+  prepay: boolean;
+  paidCents: number;
+  dueAt: Date | null;
 }
 
 export async function listBandPast(bandId: number): Promise<PastBooking[]> {
   return sql<PastBooking[]>`
     select id::int as id, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
-           payment_status as "paymentStatus"
+           payment_status as "paymentStatus", price_cents as "priceCents", prepay, paid_cents as "paidCents", due_at as "dueAt"
     from rehearsal_bookings
     where band_id = ${bandId} and kind = 'rehearsal' and status = 'confirmed' and ends_at <= now() - interval '1 day'
     order by starts_at desc
@@ -119,6 +131,10 @@ export async function createRequest(bandId: number, req: ParsedRequest, now = ne
   // nothing is stored as owed (the rate card is display-only). Tours are free.
   const onePrice = settings.paymentsEnabled && !tour ? settings.priceCents : 0;
   const repeatPrice = settings.paymentsEnabled ? (settings.repeatPriceCents ?? settings.priceCents) : 0;
+  // Bands that pay through Square: the real price of each session, by length.
+  const pre = tour ? null : await bandPrepay(bandId);
+  const prePrice = (start: Date, end: Date) =>
+    pre ? prepayPrice(Math.round((end.getTime() - start.getTime()) / 60_000), pre.specialRateCents, settings) : 0;
 
   try {
     const catalogueIds = await sql.begin(async (tx) => {
@@ -149,11 +165,11 @@ export async function createRequest(bandId: number, req: ParsedRequest, now = ne
         const [row] = await tx<{ catalogueId: string }[]>`
           insert into rehearsal_bookings
             (band_id, starts_at, ends_at, status, expires_at, price_cents, payment_method,
-             note, gear_needed, gear_notes, request_key, calendar_unchecked, series_id, kind)
+             note, gear_needed, gear_notes, request_key, calendar_unchecked, series_id, kind, prepay)
           values
             (${bandId}, ${x.start}, ${x.end}, 'pending', ${expiresAt},
-             ${x.repeat ? repeatPrice : onePrice}, ${req.paymentMethod}, ${req.note}, ${req.gearNeeded}::text[],
-             ${req.gearNotes}, ${requestKey}, ${!availability.calendarChecked}, ${seriesOf.get(x.item) ?? null}, ${req.kind})
+             ${pre ? prePrice(x.start, x.end) : x.repeat ? repeatPrice : onePrice}, ${pre ? 'square' : req.paymentMethod}, ${req.note}, ${req.gearNeeded}::text[],
+             ${req.gearNotes}, ${requestKey}, ${!availability.calendarChecked}, ${seriesOf.get(x.item) ?? null}, ${req.kind}, ${Boolean(pre)})
           returning catalogue_id as "catalogueId"
         `;
         ids.push(row.catalogueId);
@@ -222,7 +238,10 @@ export async function cancelBandBooking(bandId: number, bookingId: number, now =
     `;
     return { ok: true as const };
   });
-  if (res.ok) await syncFree([bandId]);
+  if (res.ok) {
+    await closeOpenPayments([bookingId]);
+    await syncFree([bandId]);
+  }
   return res;
 }
 
@@ -255,6 +274,8 @@ interface ChangeTarget {
   replacesBookingId: number | null;
   slotId: number | null;
   priceCents: number;
+  prepay: boolean;
+  specialRateCents: number | null;
   paymentMethod: string;
   gearNeeded: string[];
   gearNotes: string;
@@ -286,7 +307,8 @@ export async function createChange(bandId: number, input: ChangeInput, now = new
   const [t] = await sql<ChangeTarget[]>`
     select id::int as id, kind, status, starts_at as "startsAt", ends_at as "endsAt", expires_at as "expiresAt",
            replaces_booking_id::int as "replacesBookingId", slot_id::int as "slotId",
-           price_cents as "priceCents", payment_method as "paymentMethod",
+           price_cents as "priceCents", prepay, payment_method as "paymentMethod",
+           (select special_rate_cents from rehearsal_bands r where r.id = band_id) as "specialRateCents",
            gear_needed as "gearNeeded", gear_notes as "gearNotes", note
     from rehearsal_bookings
     where id = ${input.bookingId} and band_id = ${bandId}
@@ -295,7 +317,8 @@ export async function createChange(bandId: number, input: ChangeInput, now = new
   if (t.kind === 'tour') return { ok: false, status: 409, error: 'Tours can’t be changed — cancel it and book another time.' };
   if (!canBandChange(t, now)) return { ok: false, status: 409, error: 'This booking can’t be changed any more.' };
 
-  const allowedLengths = changeLengths(settings.allowedLengths, Math.round((t.endsAt.getTime() - t.startsAt.getTime()) / 60_000));
+  const wasMinutes = Math.round((t.endsAt.getTime() - t.startsAt.getTime()) / 60_000);
+  const allowedLengths = changeLengths(settings.allowedLengths, wasMinutes);
   if (!allowedLengths.includes(input.minutes)) return { ok: false, status: 400, error: 'Pick how long.' };
 
   const end = new Date(input.start.getTime() + input.minutes * 60_000);
@@ -310,6 +333,13 @@ export async function createChange(bandId: number, input: ChangeInput, now = new
   if (!isOpenSpan(availability, { startStepMinutes: settings.startStepMinutes, allowedLengths }, input.start, input.minutes)) {
     return { ok: false, status: 409, error: 'That time isn’t open any more. The calendar has been refreshed — pick another.' };
   }
+
+  // Same length, same price (Alex may have set it by hand); a new length is
+  // priced again.
+  const priceCents =
+    t.prepay && input.minutes !== wasMinutes
+      ? prepayPrice(input.minutes, t.specialRateCents, settings)
+      : t.priceCents;
 
   const confirmed = t.status === 'confirmed';
   const requestKey = randomBytes(12).toString('base64url');
@@ -348,11 +378,11 @@ export async function createChange(bandId: number, input: ChangeInput, now = new
         insert into rehearsal_bookings
           (band_id, starts_at, ends_at, status, expires_at, price_cents, payment_method,
            note, gear_needed, gear_notes, request_key, calendar_unchecked,
-           replaces_booking_id, slot_id)
+           replaces_booking_id, slot_id, prepay)
         values
-          (${bandId}, ${input.start}, ${end}, 'pending', ${expiresAt}, ${t.priceCents}, ${t.paymentMethod},
+          (${bandId}, ${input.start}, ${end}, 'pending', ${expiresAt}, ${priceCents}, ${t.paymentMethod},
            ${input.note}, ${t.gearNeeded}::text[], ${t.gearNotes}, ${requestKey}, ${!availability.calendarChecked},
-           ${confirmed ? t.id : (t.replacesBookingId ?? t.id)}, ${confirmed ? (t.slotId ?? t.id) : t.slotId})
+           ${confirmed ? t.id : (t.replacesBookingId ?? t.id)}, ${confirmed ? (t.slotId ?? t.id) : t.slotId}, ${t.prepay})
         returning catalogue_id as "catalogueId"
       `;
       return row.catalogueId;

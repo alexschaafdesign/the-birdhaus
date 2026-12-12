@@ -7,6 +7,7 @@ import { estimateCents, type RateCardInput } from './estimate.ts';
 //
 //   any session                           estimateCents(minutes), repeating or not
 //   band with a special rate              that rate, per session
+//   paid through Square first             the price saved on the session
 //   comped session or comped band         $0
 //   free session (every 4th)              $0, counted ahead once booked
 //   refunded                              $0 (counted as neither expected nor received)
@@ -34,6 +35,7 @@ export interface IncomeSession {
   paymentProvider: string | null;
   seriesFreq: string | null;
   bandComped: boolean;
+  savedCents?: number | null; // a session paid through Square: the price saved on it
   bandRateCents: number | null; // the band's special rate per session, overriding the rate card
   rateNotes: string; // private free text: how this band pays
   month: string; // "YYYY-MM", Chicago
@@ -50,14 +52,15 @@ export function sessionKind(s: Pick<IncomeSession, 'paymentStatus' | 'bandComped
 
 // What the session is worth before any comp: the band's special rate if it
 // has one, otherwise the rate card for its length.
-export function rateCardCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'bandRateCents'>, rates: RateCardInput): number {
+export function rateCardCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'bandRateCents' | 'savedCents'>, rates: RateCardInput): number {
+  if (s.savedCents != null) return s.savedCents;
   if (s.bandRateCents !== null) return s.bandRateCents;
   const minutes = Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000);
   return estimateCents(minutes, rates);
 }
 
 // What it's expected to bring in: the rate card, or $0 when comped/refunded/free.
-export function sessionCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'bandRateCents' | 'paymentStatus' | 'bandComped' | 'willBeFree'>, rates: RateCardInput): number {
+export function sessionCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'bandRateCents' | 'savedCents' | 'paymentStatus' | 'bandComped' | 'willBeFree'>, rates: RateCardInput): number {
   return sessionKind(s) === 'charged' ? rateCardCents(s, rates) : 0;
 }
 

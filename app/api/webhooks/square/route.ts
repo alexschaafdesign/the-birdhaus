@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { sql } from '@/lib/db';
+import { recordPayment, recordRefund } from '@/lib/rehearsal/payments';
 import { retrieveOrderLines } from '@/lib/square';
 import { sendTicketConfirmationEmail } from '@/lib/ticket-email';
 import { SITE_URL } from '@/lib/site';
@@ -17,6 +18,10 @@ import { SITE_URL } from '@/lib/site';
 // subscription's signature key — so the raw body must never be re-serialized,
 // and the URL string must byte-match what's registered (override with
 // SQUARE_WEBHOOK_NOTIFICATION_URL if they ever differ).
+//
+// Rehearsal payments (lib/rehearsal/payments.ts) come in here too. They're
+// matched by order id, before anything show-related, and never touch
+// ticket_purchases, so settlements can't pick them up.
 //
 // Deliberately NOT under /api/admin: proxy.ts must not gate it (same as
 // resend-inbound). Response policy: 200 ACK for anything we don't care about so
@@ -75,7 +80,23 @@ export async function POST(request: Request) {
   // stays honest. Any refund (even partial) marks the whole payment's rows —
   // every show in a multi-show order — no partial math.
   if (type.startsWith('refund.')) {
-    const refund = event.data?.object?.refund as { payment_id?: string } | undefined;
+    const refund = event.data?.object?.refund as
+      | { id?: string; payment_id?: string; status?: string; amount_money?: { amount?: number } }
+      | undefined;
+    if (refund?.id && refund.payment_id) {
+      try {
+        const rehearsal = await recordRefund({
+          refundId: refund.id,
+          paymentId: refund.payment_id,
+          amountCents: refund.amount_money?.amount ?? 0,
+          status: refund.status ?? '',
+        });
+        if (rehearsal) return NextResponse.json({ ok: true });
+      } catch (err) {
+        console.error(`[square-webhook] rehearsal refund ${refund.id} failed`, err);
+        return NextResponse.json({ error: 'Refund not recorded' }, { status: 500 });
+      }
+    }
     if (refund?.payment_id) {
       await sql`
         update ticket_purchases set status = 'refunded'
@@ -91,6 +112,19 @@ export async function POST(request: Request) {
   const payment = event.data?.object?.payment as SquarePayment | undefined;
   if (!type.startsWith('payment.') || !payment?.id || payment.status !== 'COMPLETED' || !payment.order_id) {
     return NextResponse.json({ ok: true, ignored: true });
+  }
+
+  // One of our rehearsal checkouts? (A 500 makes Square try again.)
+  try {
+    const rehearsal = await recordPayment({
+      orderId: payment.order_id,
+      paymentId: payment.id,
+      amountCents: payment.amount_money?.amount ?? 0,
+    });
+    if (rehearsal) return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error(`[square-webhook] rehearsal payment ${payment.id} failed`, err);
+    return NextResponse.json({ error: 'Payment not recorded' }, { status: 500 });
   }
 
   // Map payment → show(s): the order's line items carry the catalog variation

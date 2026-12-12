@@ -6,6 +6,7 @@ import {
   isLivePending,
   outstandingBookings,
   pendingBookings,
+  refundsToGive,
   repeatLabel,
   upcomingConfirmed,
   type AdminBooking,
@@ -14,6 +15,7 @@ import { clashesFor } from '@/lib/rehearsal/availability-data';
 import { lengthLabel, usualRateFor } from '@/lib/rehearsal/estimate';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { money, sessionLabel, shortDay } from '@/lib/rehearsal/format';
+import { prepayView } from '@/lib/rehearsal/prepay-view';
 import { PageHeader, StatusMark } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 
@@ -28,11 +30,12 @@ const REASON: Record<string, string> = {
 
 export default async function RehearsalRequestsPage() {
   const now = new Date();
-  const [pending, outstanding, upcoming, settings] = await Promise.all([
+  const [pending, outstanding, upcoming, settings, refunds] = await Promise.all([
     pendingBookings(),
     outstandingBookings(),
     upcomingConfirmed(),
     getRehearsalSettings(),
+    refundsToGive(),
   ]);
   const { reasons } = await clashesFor([...pending.filter((b) => isLivePending(b, now)), ...upcoming]);
 
@@ -43,7 +46,8 @@ export default async function RehearsalRequestsPage() {
     bandId: b.bandId,
     bandName: b.bandName,
     rateNotes: b.kind === 'tour' ? '' : b.rateNotes,
-    usualRate: b.kind === 'tour' ? null : b.paymentStatus === 'free' ? 'Free session' : usualRateFor(b.startsAt, b.endsAt, settings),
+    prepay: b.prepay ? prepayView(b, now) : null,
+    usualRate: b.kind === 'tour' || b.prepay ? null : b.paymentStatus === 'free' ? 'Free session' : usualRateFor(b.startsAt, b.endsAt, settings),
     when: `${sessionLabel(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)})`,
     shortWhen: shortDay(b.startsAt),
     price: money(b.priceCents),
@@ -86,6 +90,7 @@ export default async function RehearsalRequestsPage() {
         requests={groupByRequest(pending).map((g) => g.map(view))}
         outstanding={outstanding.map(view)}
         upcoming={upcoming.map(view)}
+        refunds={refunds.map(view)}
         paymentsEnabled={settings.paymentsEnabled}
       />
     </main>

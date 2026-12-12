@@ -13,7 +13,7 @@ export async function incomeSessions(fromMonth: string, toMonth: string): Promis
     select b.id::int as id, b.catalogue_id as "catalogueId", b.band_id::int as "bandId", r.name as "bandName",
            b.starts_at as "startsAt", b.ends_at as "endsAt", b.status,
            b.payment_status as "paymentStatus", b.payment_method as "paymentMethod",
-           b.payment_provider as "paymentProvider",
+           b.payment_provider as "paymentProvider", case when b.prepay then b.price_cents end as "savedCents",
            s.freq as "seriesFreq", r.comped as "bandComped", r.special_rate_cents as "bandRateCents", r.rate_notes as "rateNotes",
            to_char(b.starts_at at time zone ${TIME_ZONE}, 'YYYY-MM') as month
     from rehearsal_bookings b

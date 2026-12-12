@@ -9,7 +9,9 @@
 
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
-export type LinkAction = 'approve' | 'decline';
+// release / letstand: a session that wasn't paid for by its due date.
+export type LinkAction = 'approve' | 'decline' | 'release' | 'letstand';
+const ACTIONS: LinkAction[] = ['approve', 'decline', 'release', 'letstand'];
 
 export interface LinkPayload {
   a: LinkAction;
@@ -56,7 +58,7 @@ export function verifyLink(token: string, secret: string, now = new Date()): Ver
     return { ok: false, reason: 'invalid' };
   }
   const q = p as Partial<LinkPayload>;
-  const actionOk = q.a === 'approve' || q.a === 'decline';
+  const actionOk = ACTIONS.includes(q.a as LinkAction);
   const targetOk = (typeof q.k === 'string') !== (typeof q.b === 'number');
   if (!actionOk || !targetOk || typeof q.e !== 'number') return { ok: false, reason: 'invalid' };
   if (q.e * 1000 < now.getTime()) return { ok: false, reason: 'expired' };

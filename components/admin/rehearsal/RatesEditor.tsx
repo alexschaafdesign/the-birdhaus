@@ -7,8 +7,8 @@ import { estimateLine } from '@/lib/rehearsal/estimate';
 import { ADMIN_TYPE, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 
-// The informal rate card. Display-only: shown on /rehearsal and in the invite,
-// and as soft "usual rate" lines on the review sheet and to Alex. Never a bill.
+// The rate card: shown on /rehearsal and in the invite, as soft "usual rate"
+// lines, and as the price of a session for bands that pay online first.
 
 const label = FORM.label;
 const input = FORM.field;
@@ -34,6 +34,7 @@ export default function RatesEditor({ initial }: { initial: RateCard }) {
   const [regular, setRegular] = useState(initial.rateRegularText);
   const [flexible, setFlexible] = useState(initial.rateFlexibleText);
   const [estimates, setEstimates] = useState(initial.estimatesEnabled);
+  const [prepayNew, setPrepayNew] = useState(initial.prepayNewBands);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -57,6 +58,7 @@ export default function RatesEditor({ initial }: { initial: RateCard }) {
       rateRegularText: regular,
       rateFlexibleText: flexible,
       estimatesEnabled: estimates,
+      prepayNewBands: prepayNew,
     };
   }
 
@@ -136,6 +138,10 @@ export default function RatesEditor({ initial }: { initial: RateCard }) {
           <label className="text-body-3 flex cursor-pointer items-center gap-2">
             <input type="checkbox" className="accent-surface-ink size-4" checked={estimates} onChange={(e) => setEstimates(e.target.checked)} />
             Show a soft &ldquo;usual rate&rdquo; line on the review sheet and to you
+          </label>
+          <label className="text-body-3 flex cursor-pointer items-center gap-2">
+            <input type="checkbox" className="accent-surface-ink size-4" checked={prepayNew} onChange={(e) => setPrepayNew(e.target.checked)} />
+            New bands pay online before each session (change it per band on the band&apos;s page)
           </label>
         </div>
         <div className="space-y-4">

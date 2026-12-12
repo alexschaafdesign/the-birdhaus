@@ -8,7 +8,10 @@ import { sendAdminCancelledEmail, sendApprovedEmail } from './emails';
 import { syncSeriesStatus } from './decisions';
 import type { PaymentMethod } from './decisions';
 import type { BookingKind } from './request-rules.ts';
+import { bandPrepay } from './bands';
 import { syncFree, syncFreeForBookings } from './free-sessions-data';
+import { closeOpenPayments } from './payment-links';
+import { dueAt, prepayPrice, settledStatus } from './prepay.ts';
 
 // Alex adds a rehearsal himself from the admin Calendar: a band, a day and a
 // time. It goes straight in as confirmed (no request step). Future sessions
@@ -89,8 +92,14 @@ export async function createAdminBooking(v: AdminBookingInput, now = new Date())
   if (!band) return { ok: false, status: 404, error: 'That band wasn’t found.' };
   const settings = await getRehearsalSettings();
   const tour = v.kind === 'tour';
-  const price = settings.paymentsEnabled && !tour ? settings.priceCents : 0;
-  const method: PaymentMethod = v.paid && v.paid !== 'comped' ? v.paid : 'venmo';
+  // A band that pays through Square first; a session that's already been is just a record.
+  const pre = tour || v.start <= now ? null : await bandPrepay(v.bandId);
+  const price = pre
+    ? prepayPrice(Math.round((v.end.getTime() - v.start.getTime()) / 60_000), pre.specialRateCents, settings)
+    : settings.paymentsEnabled && !tour
+      ? settings.priceCents
+      : 0;
+  const method: PaymentMethod = v.paid && v.paid !== 'comped' ? v.paid : pre ? 'square' : 'venmo';
   const past = v.start <= now;
 
   let row: { id: number; catalogueId: string };
@@ -100,12 +109,14 @@ export async function createAdminBooking(v: AdminBookingInput, now = new Date())
       const [r] = await tx<{ id: number; catalogueId: string }[]>`
         insert into rehearsal_bookings
           (band_id, starts_at, ends_at, status, expires_at, decided_at, price_cents, payment_method,
-           payment_status, payment_provider, paid_at, note, gear_needed, gear_notes, kind)
+           payment_status, payment_provider, paid_at, note, gear_needed, gear_notes, kind,
+           prepay, due_at, paid_cents)
         values
           (${band.id}, ${v.start}, ${v.end}, 'confirmed', ${now}, ${now}, ${price}, ${method},
            ${v.paid === 'comped' ? 'comped' : v.paid ? 'paid' : 'unpaid'},
            ${v.paid && v.paid !== 'comped' ? v.paid : null}, ${v.paid && v.paid !== 'comped' ? now : null},
-           ${v.note}, ${tour ? [] : band.gearNeeded}::text[], ${tour ? '' : band.gearNotes}, ${v.kind})
+           ${v.note}, ${tour ? [] : band.gearNeeded}::text[], ${tour ? '' : band.gearNotes}, ${v.kind},
+           ${Boolean(pre)}, ${pre ? dueAt(v.start, now) : null}, ${pre && v.paid && v.paid !== 'comped' ? price : 0})
         returning id::int as id, catalogue_id as "catalogueId"
       `;
       return r;
@@ -159,6 +170,7 @@ export async function cancelAdminBooking(
     return { ok: true as const, past: b.startsAt <= now };
   });
   if (!res.ok) return res;
+  await closeOpenPayments([id]);
   await syncSeriesStatus([id]);
   await syncFreeForBookings([id]);
   const emailed = opts.email && !res.past ? await sendAdminCancelledEmail(id, opts.reason) : false;
@@ -193,12 +205,20 @@ export type AdminEditOutcome =
 
 export async function editAdminBooking(id: number, v: AdminEditInput, now = new Date()): Promise<AdminEditOutcome> {
   let res: { was: { start: Date; end: Date }; moved: boolean; withdrawn: number } | { error: string; status: number };
+  const settings = await getRehearsalSettings();
   try {
     res = await sql.begin(async (tx) => {
       await lockBookings(tx);
-      const [b] = await tx<{ status: string; startsAt: Date; endsAt: Date }[]>`
-        select status, starts_at as "startsAt", ends_at as "endsAt"
-        from rehearsal_bookings where id = ${id} for update
+      const [b] = await tx<
+        {
+          status: string; startsAt: Date; endsAt: Date; prepay: boolean; priceCents: number; paidCents: number;
+          paymentStatus: string; specialRateCents: number | null;
+        }[]
+      >`
+        select b.status, b.starts_at as "startsAt", b.ends_at as "endsAt", b.prepay, b.price_cents as "priceCents",
+               b.paid_cents as "paidCents", b.payment_status as "paymentStatus", r.special_rate_cents as "specialRateCents"
+        from rehearsal_bookings b join rehearsal_bands r on r.id = b.band_id
+        where b.id = ${id} for update of b
       `;
       if (!b) return { status: 404, error: 'That booking wasn’t found.' };
       if (b.status !== 'confirmed') return { status: 409, error: 'Only a confirmed booking can be edited.' };
@@ -212,6 +232,22 @@ export async function editAdminBooking(id: number, v: AdminEditInput, now = new 
         where id = ${id}
       `;
       let withdrawn = 0;
+      if (moved && b.prepay) {
+        // A new length is priced again, so there may be some left to pay; a new
+        // time is due again.
+        const minutes = (s: Date, e: Date) => Math.round((e.getTime() - s.getTime()) / 60_000);
+        const price =
+          minutes(v.start, v.end) === minutes(b.startsAt, b.endsAt)
+            ? b.priceCents
+            : prepayPrice(minutes(v.start, v.end), b.specialRateCents, settings);
+        const status = ['paid', 'unpaid'].includes(b.paymentStatus) ? settledStatus(price, b.paidCents) : b.paymentStatus;
+        await tx`
+          update rehearsal_bookings
+          set price_cents = ${price}, payment_status = ${status}, due_at = ${dueAt(v.start, now)},
+              pay_reminder_sent_at = null, overdue_notified_at = null
+          where id = ${id}
+        `;
+      }
       if (moved) {
         const rows = await tx`
           update rehearsal_bookings
@@ -231,6 +267,7 @@ export async function editAdminBooking(id: number, v: AdminEditInput, now = new 
     throw e;
   }
   if ('error' in res) return { ok: false, ...res };
+  if (res.moved) await closeOpenPayments([id]);
   await syncFreeForBookings([id]); // a new length or date can change what's free
 
   const past = v.start <= now;

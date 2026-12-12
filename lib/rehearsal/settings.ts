@@ -52,6 +52,7 @@ export interface RehearsalSettings {
   rateRegularText: string;
   rateFlexibleText: string;
   estimatesEnabled: boolean;
+  prepayNewBands: boolean; // newly added bands pay through Square first
   updatedAt: string;
 }
 
@@ -68,7 +69,7 @@ export type BookingRules = Pick<
 >;
 export type RateCard = Pick<
   RehearsalSettings,
-  'rateHourlyCents' | 'ratePackages' | 'rateRegularText' | 'rateFlexibleText' | 'estimatesEnabled'
+  'rateHourlyCents' | 'ratePackages' | 'rateRegularText' | 'rateFlexibleText' | 'estimatesEnabled' | 'prepayNewBands'
 >;
 type CoreSettings = Omit<RehearsalSettings, 'updatedAt' | keyof BookingRules | keyof RateCard>;
 
@@ -136,6 +137,7 @@ export async function getRehearsalSettings(): Promise<RehearsalSettings> {
       rate_regular_text as "rateRegularText",
       rate_flexible_text as "rateFlexibleText",
       estimates_enabled as "estimatesEnabled",
+      prepay_new_bands as "prepayNewBands",
       updated_at::text as "updatedAt"
     from rehearsal_settings
     where id
@@ -628,6 +630,7 @@ export function validateRateCard(body: unknown): Result<RateCard> {
   const flexible = text(b.rateFlexibleText, 'Flexible line', 1000);
   if (typeof flexible !== 'string') return { ok: false, error: flexible.error };
   if (typeof b.estimatesEnabled !== 'boolean') return { ok: false, error: 'estimatesEnabled must be true or false.' };
+  if (typeof b.prepayNewBands !== 'boolean') return { ok: false, error: 'prepayNewBands must be true or false.' };
   return {
     ok: true,
     value: {
@@ -636,6 +639,7 @@ export function validateRateCard(body: unknown): Result<RateCard> {
       rateRegularText: regular,
       rateFlexibleText: flexible,
       estimatesEnabled: b.estimatesEnabled,
+      prepayNewBands: b.prepayNewBands,
     },
   };
 }
@@ -648,6 +652,7 @@ export async function updateRateCard(v: RateCard): Promise<void> {
       rate_regular_text = ${v.rateRegularText},
       rate_flexible_text = ${v.rateFlexibleText},
       estimates_enabled = ${v.estimatesEnabled},
+      prepay_new_bands = ${v.prepayNewBands},
       updated_at = now()
     where id
   `;

@@ -10,6 +10,7 @@ import { changeLengths, onGrid, startOptions, subtract } from '@/lib/rehearsal/a
 import { estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
 import type { FreeCard } from '@/lib/rehearsal/free-sessions';
 import type { PaymentLabel, PaymentTone } from '@/lib/rehearsal/payment-label';
+import PaySessions, { type PayableView } from './PaySessions';
 import FreeCards from './FreeCards';
 import SeriesList, { type SeriesView } from './SeriesList';
 
@@ -79,6 +80,9 @@ export interface BookingViewProps {
   rates: RateCardInput | null; // null = no estimates shown
   bookings: ViewBooking[];
   past: PastSession[]; // sessions that ended more than a day ago, newest first
+  toPay: PayableView[]; // sessions to pay for online, soonest first
+  paysOnline: boolean; // new bookings are paid through Square once approved
+  justPaid: boolean; // back from Square
   freeCards: FreeCard[]; // count toward a free session; empty = doesn't apply to this band
   paymentsEnabled: boolean; // off = no prices or payment choice anywhere on the page
   priceCents: number;
@@ -1122,6 +1126,8 @@ export default function BookingView(props: BookingViewProps) {
         )}
       </section>
 
+      <PaySessions token={props.token} sessions={props.toPay} justPaid={props.justPaid} hasAddress={Boolean(props.address)} />
+
       {/* Your bookings */}
       <section aria-labelledby="yours" className="flex flex-col gap-3">
         <SectionHeader id="yours" label="Your bookings" count={live} />
@@ -1655,7 +1661,7 @@ export default function BookingView(props: BookingViewProps) {
                     {props.rates && !props.paymentsEnabled && (
                       <span className="text-data-caption-13 opacity-70">
                         {estimateLine(i.minutes, props.rates)}
-                        {SOFT}
+                        {props.paysOnline ? '. You’ll pay online once Alex approves.' : SOFT}
                       </span>
                     )}
                     {props.freeCards.some((c) => c.minutes === i.minutes && c.available > 0) && (

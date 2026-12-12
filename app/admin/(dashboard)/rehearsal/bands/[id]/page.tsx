@@ -13,6 +13,8 @@ import RehearsalBandEditor from '@/components/admin/rehearsal/RehearsalBandEdito
 import FreeCards from '@/components/rehearsal/FreeCards';
 import { bandFree } from '@/lib/rehearsal/free-sessions-data';
 import PaymentButtons from '@/components/rehearsal/PaymentButtons';
+import PrepayControls from '@/components/admin/rehearsal/PrepayControls';
+import { prepayView } from '@/lib/rehearsal/prepay-view';
 import CancelBooking from '@/components/admin/rehearsal/CancelBooking';
 import TourBadge from '@/components/admin/rehearsal/TourBadge';
 import EditBooking from '@/components/admin/rehearsal/EditBooking';
@@ -119,6 +121,9 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
                     {!tour && (status === 'confirmed' || status === 'pending') && (
                       <GearEdit id={b.id} options={settings.gearOptions} gearNeeded={b.gearNeeded} gearNotes={b.gearNotes} />
                     )}
+                    {b.prepay && (status === 'confirmed' || status === 'pending' || status === 'cancelled') && (
+                      <PrepayControls view={prepayView(b, now)} />
+                    )}
                     {status === 'confirmed' && !tour && (
                       <span className="ml-auto">
                         <PaymentButtons id={b.id} status={b.paymentStatus} method={b.paymentMethod} provider={b.paymentProvider} />
@@ -155,6 +160,7 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
           notes: band.notes,
           rateNotes: band.rateNotes,
           comped: band.comped,
+          prepay: band.prepay,
           specialRate: band.specialRateCents === null ? '' : (band.specialRateCents / 100).toFixed(band.specialRateCents % 100 ? 2 : 0),
           doorCode: band.doorCode,
           archived: band.archived,
