@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { sql } from '../db';
 import { getRehearsalSettings } from './settings';
 import { loadAvailability } from './availability-data';
-import { isOpenSpan } from './availability.ts';
+import { changeLengths, isOpenSpan } from './availability.ts';
 import { lockBookings, bufferClash } from './booking-lock';
 import { MAX_SESSIONS_PER_REQUEST, TOUR_MINUTES, canBandCancel, planRequest, type BookingKind, type ParsedRequest } from './request-rules.ts';
 import { describeRule, type Freq } from './series.ts';
@@ -268,13 +268,14 @@ export function canBandChange(b: { kind?: BookingKind; status: string; startsAt:
   return b.status === 'confirmed' || (b.status === 'pending' && b.expiresAt > now);
 }
 
-export function parseChangeBody(body: unknown, allowedLengths: number[]): { ok: true; value: ChangeInput } | { ok: false; error: string } {
+// The length is checked in createChange, against the booking being moved.
+export function parseChangeBody(body: unknown): { ok: true; value: ChangeInput } | { ok: false; error: string } {
   const b = (body ?? {}) as Record<string, unknown>;
   const bookingId = Number(b.bookingId);
   if (!Number.isInteger(bookingId) || bookingId <= 0) return { ok: false, error: 'Something went wrong — reload and try again.' };
   const start = typeof b.start === 'string' ? new Date(b.start) : null;
   if (!start || Number.isNaN(start.getTime())) return { ok: false, error: "That time isn't valid — reload and try again." };
-  if (typeof b.minutes !== 'number' || !allowedLengths.includes(b.minutes)) return { ok: false, error: 'Pick how long.' };
+  if (typeof b.minutes !== 'number' || !Number.isInteger(b.minutes) || b.minutes <= 0) return { ok: false, error: 'Pick how long.' };
   const note = typeof b.note === 'string' ? b.note.trim() : '';
   if (note.length > 2000) return { ok: false, error: 'Your note is too long (max 2000 characters).' };
   return { ok: true, value: { bookingId, start, minutes: b.minutes, note } };
@@ -294,6 +295,9 @@ export async function createChange(bandId: number, input: ChangeInput, now = new
   if (t.kind === 'tour') return { ok: false, status: 409, error: 'Tours can’t be changed — cancel it and book another time.' };
   if (!canBandChange(t, now)) return { ok: false, status: 409, error: 'This booking can’t be changed any more.' };
 
+  const allowedLengths = changeLengths(settings.allowedLengths, Math.round((t.endsAt.getTime() - t.startsAt.getTime()) / 60_000));
+  if (!allowedLengths.includes(input.minutes)) return { ok: false, status: 400, error: 'Pick how long.' };
+
   const end = new Date(input.start.getTime() + input.minutes * 60_000);
   if (input.start.getTime() === t.startsAt.getTime() && end.getTime() === t.endsAt.getTime() && input.note === t.note) {
     return { ok: false, status: 400, error: 'Nothing’s changed yet — pick a new time or edit the note.' };
@@ -303,7 +307,7 @@ export async function createChange(bandId: number, input: ChangeInput, now = new
   // a waiting change) the original it would replace.
   const ignore = [t.id, ...(t.replacesBookingId ? [t.replacesBookingId] : [])];
   const { availability } = await loadAvailability({ viewerBandId: bandId, now, ignoreBookingIds: ignore });
-  if (!isOpenSpan(availability, settings, input.start, input.minutes)) {
+  if (!isOpenSpan(availability, { startStepMinutes: settings.startStepMinutes, allowedLengths }, input.start, input.minutes)) {
     return { ok: false, status: 409, error: 'That time isn’t open any more. The calendar has been refreshed — pick another.' };
   }
 

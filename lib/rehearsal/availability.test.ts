@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  changeLengths,
   computeAvailability,
   findConflicts,
   forBand,
@@ -243,4 +244,9 @@ test('findConflicts flags confirmed upcoming bookings a new constraint lands on'
 
 test('chicagoDate uses Chicago, not UTC', () => {
   assert.equal(chicagoDate(new Date('2026-11-19T04:00:00Z')), '2026-11-18'); // 10pm Wed
+});
+
+test('moving a booking can keep its own length', () => {
+  assert.deepEqual(changeLengths([60, 180], 120), [60, 120, 180]); // booked before the menu changed
+  assert.deepEqual(changeLengths([60, 180], 180), [60, 180]);
 });

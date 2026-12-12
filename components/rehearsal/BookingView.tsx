@@ -6,7 +6,7 @@ import { SectionHeader } from '@/components/ui/SectionHeader';
 import { FORM } from '@/components/night/form';
 import { describeRule, occurrenceStarts, type Freq, type SeriesRule } from '@/lib/rehearsal/series';
 import { TOUR_MINUTES, planRequest, type BookingKind, type RequestItem } from '@/lib/rehearsal/request-rules';
-import { onGrid, startOptions, subtract } from '@/lib/rehearsal/availability';
+import { changeLengths, onGrid, startOptions, subtract } from '@/lib/rehearsal/availability';
 import { estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
 import type { FreeCard } from '@/lib/rehearsal/free-sessions';
 import type { PaymentLabel, PaymentTone } from '@/lib/rehearsal/payment-label';
@@ -700,27 +700,37 @@ export default function BookingView(props: BookingViewProps) {
   }, [flash]);
 
   const windowEnd = useMemo(() => new Date(props.windowEnd), [props.windowEnd]);
+  // What can be picked right now. Moving a booking can keep its own length.
+  const lengths = useMemo(
+    () =>
+      touring
+        ? [TOUR_MINUTES]
+        : changing
+          ? changeLengths(props.allowedLengths, (new Date(changing.end).getTime() - new Date(changing.start).getTime()) / 60_000)
+          : props.allowedLengths,
+    [props.allowedLengths, changing, touring],
+  );
   // While changing a booking, its own time counts as open on its day.
   // Stretches too short for what's being booked aren't worth showing.
   const days = useMemo(() => {
-    const min = (touring ? TOUR_MINUTES : Math.min(...props.allowedLengths)) * 60_000;
+    const min = Math.min(...lengths) * 60_000;
     const long = (f: ViewSpan) => new Date(f.end).getTime() - new Date(f.start).getTime() >= min;
     const changeDate = changing?.changeFree ? chicagoDateOf(changing.start) : null;
     return props.days.map((d) => ({ ...d, free: (d.date === changeDate ? changing!.changeFree! : d.free).filter(long) }));
-  }, [props.days, props.allowedLengths, changing, touring]);
+  }, [props.days, lengths, changing]);
   const dayByDate = useMemo(() => new Map(days.map((d) => [d.date, d])), [days]);
 
   // Same rule as the server (isOpenSpan): on the grid, an allowed length,
   // inside one free stretch, starting inside the window.
   const { isOpen, isOpenForTour } = useMemo(() => {
-    const openFor = (lengths: number[]) => (start: Date, minutes: number) => {
-      if (!lengths.includes(minutes) || !onGrid(start, props.startStepMinutes) || start >= windowEnd) return false;
+    const openFor = (allowed: number[]) => (start: Date, minutes: number) => {
+      if (!allowed.includes(minutes) || !onGrid(start, props.startStepMinutes) || start >= windowEnd) return false;
       const end = start.getTime() + minutes * 60_000;
       const day = dayByDate.get(chicagoDateOf(start.toISOString()));
       return Boolean(day?.free.some((f) => new Date(f.start) <= start && end <= new Date(f.end).getTime()));
     };
-    return { isOpen: openFor(props.allowedLengths), isOpenForTour: openFor([TOUR_MINUTES]) };
-  }, [props.startStepMinutes, props.allowedLengths, windowEnd, dayByDate]);
+    return { isOpen: openFor(touring ? props.allowedLengths : lengths), isOpenForTour: openFor([TOUR_MINUTES]) };
+  }, [props.startStepMinutes, props.allowedLengths, lengths, touring, windowEnd, dayByDate]);
 
   // One month at a time: this month through the month of the last bookable day.
   const firstMonth = props.today.slice(0, 7);
@@ -1417,7 +1427,7 @@ export default function BookingView(props: BookingViewProps) {
                   pos={panel.pos}
                   isOpen={touring ? isOpenForTour : isOpen}
                   windowEnd={windowEnd}
-                  props={touring ? { ...props, allowedLengths: [TOUR_MINUTES] } : props}
+                  props={{ ...props, allowedLengths: lengths }}
                   onSave={savePanel}
                   onRemove={() => panel.edit !== null && removeItem(panel.edit)}
                   onClose={() => setPanel(null)}

@@ -340,6 +340,12 @@ export function onGrid(start: Date, stepMinutes: number): boolean {
   return (h * 60 + m) % stepMinutes === 0;
 }
 
+// Lengths a band can pick when moving a booking: the menu, plus the length it
+// already has, so a session booked before the menu changed can keep it.
+export function changeLengths(allowedLengths: number[], currentMinutes: number): number[] {
+  return [...new Set([...allowedLengths, currentMinutes])].sort((a, b) => a - b);
+}
+
 // Can a band ask for `minutes` starting at `start` right now? Start on the
 // grid and inside the booking window, length allowed, and the whole span
 // inside one free stretch. The request route re-checks every pick against a
