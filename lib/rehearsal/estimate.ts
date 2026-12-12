@@ -3,8 +3,9 @@
 //
 // Cheapest mix of packages and the hourly rate (hourly charged per half hour).
 // A package may cover more time than asked for (a 2.5-hour session can use a
-// 3-hour package if that's cheaper). Repeating bookings get no discount: every
-// session is priced the same way (a band's special rate, if set, overrides it).
+// 3-hour package if that's cheaper). Every session is priced the same way,
+// repeating or not (a band's special rate, if set, overrides it). The free
+// session after 3 paid ones is separate: lib/rehearsal/free-sessions.ts.
 
 export interface RateCardInput {
   rateHourlyCents: number;
@@ -44,10 +45,10 @@ export function estimateLine(minutes: number, r: RateCardInput): string {
 }
 
 // The rate card as short lines, for /rehearsal and the invite email:
-//   ["$20 an hour", "3 hours for $50", "6 hours for $100"]
+//   ["1 hour for $20", "3 hours for $50"]
 export function rateCardLines(r: RateCardInput): string[] {
   return [
-    `${dollars(r.rateHourlyCents)} an hour`,
+    `1 hour for ${dollars(r.rateHourlyCents)}`,
     ...[...r.ratePackages].sort((a, b) => a.minutes - b.minutes).map((p) => `${hoursLabel(p.minutes)} for ${dollars(p.cents)}`),
   ];
 }

@@ -2,12 +2,15 @@ import { sql } from '../db';
 import { chicagoDate, type BookingStatus } from './availability.ts';
 import { describeRule, type Freq } from './series.ts';
 import type { BookingKind } from './request-rules.ts';
+import { syncFreeForBookings } from './free-sessions-data';
 
 // Admin-side reads and writes on rehearsal bookings: approve, decline, payment
 // status, and the lists the Requests and Bands screens show. Emails are sent
 // by the callers (lib/rehearsal/emails.ts) after a write commits.
 
-export type PaymentStatus = 'unpaid' | 'paid' | 'comped' | 'refunded';
+// 'free' is earned (3 paid sessions, lib/rehearsal/free-sessions.ts) and only set
+// by the sync there, never by hand.
+export type PaymentStatus = 'unpaid' | 'paid' | 'comped' | 'refunded' | 'free';
 export type PaymentMethod = 'venmo' | 'square' | 'cash';
 
 export interface AdminBooking {
@@ -180,6 +183,7 @@ export async function approveBookings(ids: number[], now = new Date()): Promise<
     return { approved: rows.map((r) => r.id), swapped };
   });
   await syncSeriesStatus(swapped);
+  await syncFreeForBookings(approved);
   return approved;
 }
 
@@ -197,9 +201,10 @@ export async function declineBookings(ids: number[], reason: string, now = new D
 
 // One-click payment status. Paid records how (the method the band chose,
 // unless told otherwise) and when; unpaid/comped clear both. Tours take none.
+// Then the band's free sessions are brought up to date.
 export async function setPaymentStatus(
   id: number,
-  status: PaymentStatus,
+  status: Exclude<PaymentStatus, 'free'>,
   provider?: PaymentMethod,
   now = new Date(),
 ): Promise<boolean> {
@@ -224,6 +229,7 @@ export async function setPaymentStatus(
             where id = ${id} and status = 'confirmed' and kind = 'rehearsal'
             returning id
           `;
+  if (rows.length > 0) await syncFreeForBookings([id]);
   return rows.length > 0;
 }
 

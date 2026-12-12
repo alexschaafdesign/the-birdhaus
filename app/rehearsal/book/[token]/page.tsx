@@ -8,7 +8,9 @@ import { getBandByToken } from '@/lib/rehearsal/bands';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
 import { addDays, chicagoDate, forBand, weekdayOf } from '@/lib/rehearsal/availability';
-import { canBandChange, listBandBookings } from '@/lib/rehearsal/requests';
+import { bandFree } from '@/lib/rehearsal/free-sessions-data';
+import { bandPaymentLabel } from '@/lib/rehearsal/payment-label';
+import { canBandChange, listBandBookings, listBandPast } from '@/lib/rehearsal/requests';
 import { TOUR_MINUTES, canBandCancel, paymentMethodsOffered } from '@/lib/rehearsal/request-rules';
 import { listBandSeries } from '@/lib/rehearsal/series-extend';
 import { describeEnd, describeRule } from '@/lib/rehearsal/series';
@@ -94,11 +96,15 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
       .map((b) => b.id),
   );
   const changeable = bookings.filter((b) => canBandChange(b, now) && !waitingFor.has(b.id) && !waitingIds.has(b.id));
-  const [settings, { availability, freeIgnoring }, series] = await Promise.all([
+  const [settings, { availability, freeIgnoring }, series, past, free] = await Promise.all([
     getRehearsalSettings(),
     loadAvailability({ viewerBandId: band.id, fromDate: sunday, now, freeIgnoring: changeable.map((b) => b.id) }),
     listBandSeries(band.id, now),
+    listBandPast(band.id),
+    bandFree(band.id),
   ]);
+  const payLabel = (b: { id: number; startsAt: Date; paymentStatus: string }) =>
+    bandPaymentLabel(b, { noCharge: band.comped, willBeFree: free.willBeFree, now });
   const view = forBand(availability);
   const minFree = Math.min(...settings.allowedLengths) * 60_000;
   const spans = (list: Array<{ start: Date; end: Date }>, min = minFree) =>
@@ -142,6 +148,7 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
       start: b.startsAt.toISOString(),
       end: b.endsAt.toISOString(),
       status: b.status,
+      payment: b.kind === 'rehearsal' && b.status === 'confirmed' ? payLabel(b) : null,
       priceCents: b.priceCents,
       gearNeeded: b.gearNeeded,
       gearNotes: b.gearNotes,
@@ -157,6 +164,14 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
         : null,
         };
       }),
+    freeCards: free.cards,
+    past: past.map((b) => ({
+      id: b.id,
+      catalogueId: b.catalogueId,
+      start: b.startsAt.toISOString(),
+      end: b.endsAt.toISOString(),
+      payment: payLabel(b),
+    })),
     paymentsEnabled: settings.paymentsEnabled,
     priceCents: settings.priceCents,
     repeatPriceCents: settings.repeatPriceCents ?? settings.priceCents,

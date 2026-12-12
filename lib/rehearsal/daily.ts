@@ -3,6 +3,7 @@ import { addDays, chicagoDate, startOfChicagoDay, type Reason } from './availabi
 import { clashesFor } from './availability-data';
 import { bookingsByIds, syncSeriesStatus, type AdminBooking } from './decisions';
 import { sendExpiredEmail, sendMorningEmail, sendReminderEmail, sendSeriesSkipEmail } from './emails';
+import { syncAllFree } from './free-sessions-data';
 import { extendSeries } from './series-extend';
 import { getRehearsalSettings } from './settings';
 
@@ -15,6 +16,7 @@ import { getRehearsalSettings } from './settings';
 //     and tell each band once.
 //  1b. Keep approved series going: book their dates that came into the
 //     window (confirmed), skip ones that aren't open, tell those bands once.
+//  1c. Bring every band's free sessions up to date (normally already done).
 //  2. Remind bands the day before a confirmed session.
 //  3. Flag confirmed bookings a show / Not-available day / blackout / busy time
 //     now lands on (never cancel); clear flags that no longer apply.
@@ -96,6 +98,9 @@ export async function runDaily(opts: { now?: Date; force?: boolean } = {}): Prom
       `
     ).map((r) => r.id),
   );
+
+  // 1c. Free sessions.
+  await syncAllFree();
 
   // 2. Day-before reminders, one email per band (a tour gets its own).
   const due = await sql<{ id: number; bandId: number; kind: string }[]>`

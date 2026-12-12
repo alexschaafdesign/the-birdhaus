@@ -8,6 +8,7 @@ import { estimateCents, type RateCardInput } from './estimate.ts';
 //   any session                           estimateCents(minutes), repeating or not
 //   band with a special rate              that rate, per session
 //   comped session or comped band         $0
+//   free session (every 4th)              $0, counted ahead once booked
 //   refunded                              $0 (counted as neither expected nor received)
 //
 // Per Chicago month of the session's start:
@@ -17,6 +18,7 @@ import { estimateCents, type RateCardInput } from './estimate.ts';
 //   upcoming   confirmed, not started yet (part of expected)
 //   pending    live requests' value, not yet confirmed (not in expected)
 //   comped     confirmed sessions that count $0 because of a comp
+//   free       confirmed sessions that are free after 3 paid ones
 
 export interface IncomeSession {
   id: number;
@@ -26,7 +28,8 @@ export interface IncomeSession {
   startsAt: Date;
   endsAt: Date;
   status: 'pending' | 'confirmed';
-  paymentStatus: 'unpaid' | 'paid' | 'comped' | 'refunded';
+  paymentStatus: 'unpaid' | 'paid' | 'comped' | 'refunded' | 'free';
+  willBeFree?: boolean; // unpaid, but free once the band pays for the ones before it
   paymentMethod: string;
   paymentProvider: string | null;
   seriesFreq: string | null;
@@ -36,11 +39,12 @@ export interface IncomeSession {
   month: string; // "YYYY-MM", Chicago
 }
 
-export type SessionKind = 'charged' | 'comped' | 'refunded';
+export type SessionKind = 'charged' | 'comped' | 'refunded' | 'free';
 
-export function sessionKind(s: Pick<IncomeSession, 'paymentStatus' | 'bandComped'>): SessionKind {
+export function sessionKind(s: Pick<IncomeSession, 'paymentStatus' | 'bandComped' | 'willBeFree'>): SessionKind {
   if (s.paymentStatus === 'refunded') return 'refunded';
   if (s.paymentStatus === 'comped' || s.bandComped) return 'comped';
+  if (s.paymentStatus === 'free' || (s.willBeFree && s.paymentStatus === 'unpaid')) return 'free';
   return 'charged';
 }
 
@@ -52,16 +56,16 @@ export function rateCardCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'ba
   return estimateCents(minutes, rates);
 }
 
-// What it's expected to bring in: the rate card, or $0 when comped/refunded.
-export function sessionCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'bandRateCents' | 'paymentStatus' | 'bandComped'>, rates: RateCardInput): number {
+// What it's expected to bring in: the rate card, or $0 when comped/refunded/free.
+export function sessionCents(s: Pick<IncomeSession, 'startsAt' | 'endsAt' | 'bandRateCents' | 'paymentStatus' | 'bandComped' | 'willBeFree'>, rates: RateCardInput): number {
   return sessionKind(s) === 'charged' ? rateCardCents(s, rates) : 0;
 }
 
 // The table's columns. Every number on the page is a tally over one of these,
 // and a cell's panel lists exactly the sessions `inCell` lets through, so the
 // two always agree.
-export type Cell = 'sessions' | 'expected' | 'received' | 'owed' | 'upcoming' | 'comped' | 'requests';
-export const CELLS: Cell[] = ['sessions', 'expected', 'received', 'owed', 'upcoming', 'comped', 'requests'];
+export type Cell = 'sessions' | 'expected' | 'received' | 'owed' | 'upcoming' | 'comped' | 'free' | 'requests';
+export const CELLS: Cell[] = ['sessions', 'expected', 'received', 'owed', 'upcoming', 'comped', 'free', 'requests'];
 
 export const CELL_LABELS: Record<Cell, string> = {
   sessions: 'Sessions',
@@ -70,6 +74,7 @@ export const CELL_LABELS: Record<Cell, string> = {
   owed: 'Still owed',
   upcoming: 'Coming up',
   comped: 'Comped',
+  free: 'Free',
   requests: 'Requests',
 };
 
@@ -82,6 +87,8 @@ export function inCell(s: IncomeSession, cell: Cell, now: Date): boolean {
       return true;
     case 'comped':
       return kind === 'comped';
+    case 'free':
+      return kind === 'free';
     case 'expected':
       return kind === 'charged';
     case 'received':
@@ -103,6 +110,7 @@ export interface Tally {
   pendingCents: number;
   pendingSessions: number;
   compedSessions: number;
+  freeSessions: number;
 }
 
 export interface MonthIncome extends Tally {
@@ -127,6 +135,7 @@ export function tally(sessions: IncomeSession[], rates: RateCardInput, now: Date
     pendingCents: 0,
     pendingSessions: 0,
     compedSessions: 0,
+    freeSessions: 0,
   };
   for (const s of sessions) {
     const cents = sessionCents(s, rates);
@@ -136,6 +145,7 @@ export function tally(sessions: IncomeSession[], rates: RateCardInput, now: Date
     }
     if (inCell(s, 'sessions', now)) t.sessions++;
     if (inCell(s, 'comped', now)) t.compedSessions++;
+    if (inCell(s, 'free', now)) t.freeSessions++;
     if (inCell(s, 'expected', now)) t.expectedCents += cents;
     if (inCell(s, 'received', now)) t.receivedCents += cents;
     if (inCell(s, 'owed', now)) {

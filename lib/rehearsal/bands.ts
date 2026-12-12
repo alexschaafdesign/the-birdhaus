@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { sql } from '../db';
 import { SITE_URL } from '../site';
+import { syncFree } from './free-sessions-data';
 
 // Rehearsal bands and their private booking links (/rehearsal/book/<token>).
 // No accounts: possession of the live link is the access. One live link per
@@ -13,6 +14,7 @@ export interface BandForPage {
   defaultGearNeeded: string[];
   defaultGearNotes: string;
   doorCode: string; // '' = none; the page shows it only with a live confirmed booking
+  comped: boolean; // not charged: the page says "No charge" instead of asking for payment
 }
 
 export interface BandListRow {
@@ -42,7 +44,7 @@ export async function getBandByToken(token: string): Promise<BandForPage | null>
   const [row] = await sql<BandForPage[]>`
     select b.id::int as id, b.name, b.contact_name as "contactName",
            b.default_gear_needed as "defaultGearNeeded", b.default_gear_notes as "defaultGearNotes",
-           b.door_code as "doorCode"
+           b.door_code as "doorCode", b.comped
     from rehearsal_band_links l
     join rehearsal_bands b on b.id = l.band_id
     where l.token = ${token} and l.revoked_at is null and b.archived_at is null
@@ -167,5 +169,7 @@ export async function updateBand(
     where id = ${id}
     returning id
   `;
+  // Comped or a special rate turned on or off changes whether free sessions apply.
+  if (rows.length > 0) await syncFree([id]);
   return rows.length > 0;
 }

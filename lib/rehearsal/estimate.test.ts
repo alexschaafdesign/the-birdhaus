@@ -30,5 +30,5 @@ test('estimate lines', () => {
 });
 
 test('rate card lines', () => {
-  assert.deepEqual(rateCardLines(CARD), ['$20 an hour', '3 hours for $50', '6 hours for $100']);
+  assert.deepEqual(rateCardLines(CARD), ['1 hour for $20', '3 hours for $50', '6 hours for $100']);
 });

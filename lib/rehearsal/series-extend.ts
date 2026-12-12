@@ -2,6 +2,7 @@ import { sql } from '../db';
 import { loadAvailability } from './availability-data';
 import { chicagoDate, spanFits } from './availability.ts';
 import { bufferClash, lockBookings } from './booking-lock';
+import { syncFree } from './free-sessions-data';
 import { occurrenceStarts, type Freq, type SeriesRule } from './series.ts';
 
 // Approved series keep going past the booking window. Each daily run (and
@@ -115,6 +116,7 @@ export async function extendSeries(opts: { now?: Date; seriesIds?: number[] } = 
       }
     }
   }
+  await syncFree(out.booked.map((b) => b.bandId));
   return out;
 }
 
@@ -141,7 +143,8 @@ export async function endSeries(
 ): Promise<EndOutcome> {
   const now = opts.now ?? new Date();
   const endsOn = chicagoDate(from);
-  return sql.begin(async (tx) => {
+  let bandId: number | null = null;
+  const res = await sql.begin(async (tx): Promise<EndOutcome> => {
     const [s] = await tx<{ id: number; bandId: number; status: string }[]>`
       select id::int as id, band_id::int as "bandId", status from rehearsal_series where id = ${seriesId} for update
     `;
@@ -151,6 +154,7 @@ export async function endSeries(
     if (s.status === 'ended' || s.status === 'declined' || s.status === 'cancelled' || s.status === 'expired') {
       return { ok: false as const, status: 409, error: 'That series has already stopped.' };
     }
+    bandId = s.bandId;
     const cancelled = await tx`
       update rehearsal_bookings
       set status = 'cancelled', cancelled_at = ${now}, cancelled_by = ${by}, updated_at = now()
@@ -166,6 +170,8 @@ export async function endSeries(
     `;
     return { ok: true as const, cancelled: cancelled.length, endsOn };
   });
+  if (bandId !== null) await syncFree([bandId]);
+  return res;
 }
 
 

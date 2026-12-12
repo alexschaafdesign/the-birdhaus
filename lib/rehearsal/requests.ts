@@ -7,6 +7,8 @@ import { lockBookings, bufferClash } from './booking-lock';
 import { MAX_SESSIONS_PER_REQUEST, TOUR_MINUTES, canBandCancel, planRequest, type BookingKind, type ParsedRequest } from './request-rules.ts';
 import { describeRule, type Freq } from './series.ts';
 import { chicagoDate } from './availability.ts';
+import { syncFree } from './free-sessions-data';
+import type { PaymentStatus } from './decisions';
 
 // Band-side writes: send a request, cancel a booking. Every pick is checked
 // against a fresh availability computation, then re-checked inside the write
@@ -23,6 +25,7 @@ export interface BandBooking {
   endsAt: Date;
   status: BookingStatus;
   priceCents: number;
+  paymentStatus: PaymentStatus;
   note: string;
   gearNeeded: string[];
   gearNotes: string;
@@ -37,7 +40,7 @@ export interface BandBooking {
 export async function listBandBookings(bandId: number): Promise<BandBooking[]> {
   return sql<BandBooking[]>`
     select id::int as id, kind, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
-           status, price_cents as "priceCents", note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
+           status, price_cents as "priceCents", payment_status as "paymentStatus", note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
            decline_reason as "declineReason", expires_at as "expiresAt",
            replaces_booking_id::int as "replacesBookingId",
            series_id::int as "seriesId", (select freq from rehearsal_series s where s.id = series_id) as freq,
@@ -53,6 +56,25 @@ export async function listBandBookings(bandId: number): Promise<BandBooking[]> {
       }),
     ),
   );
+}
+
+// Their confirmed rehearsals that ended before listBandBookings' list starts, newest first.
+export interface PastBooking {
+  id: number;
+  catalogueId: string;
+  startsAt: Date;
+  endsAt: Date;
+  paymentStatus: PaymentStatus;
+}
+
+export async function listBandPast(bandId: number): Promise<PastBooking[]> {
+  return sql<PastBooking[]>`
+    select id::int as id, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
+           payment_status as "paymentStatus"
+    from rehearsal_bookings
+    where band_id = ${bandId} and kind = 'rehearsal' and status = 'confirmed' and ends_at <= now() - interval '1 day'
+    order by starts_at desc
+  `;
 }
 
 export type Skipped = { start: Date; why: 'unavailable' };
@@ -170,7 +192,7 @@ export type CancelOutcome = { ok: true } | { ok: false; error: string; status: n
 
 export async function cancelBandBooking(bandId: number, bookingId: number, now = new Date()): Promise<CancelOutcome> {
   const settings = await getRehearsalSettings();
-  return sql.begin(async (tx) => {
+  const res = await sql.begin(async (tx): Promise<CancelOutcome> => {
     const [b] = await tx<{ status: BookingStatus; kind: BookingKind; startsAt: Date; replacesBookingId: number | null }[]>`
       select status, kind, starts_at as "startsAt", replaces_booking_id::int as "replacesBookingId"
       from rehearsal_bookings
@@ -200,6 +222,8 @@ export async function cancelBandBooking(bandId: number, bookingId: number, now =
     `;
     return { ok: true as const };
   });
+  if (res.ok) await syncFree([bandId]);
+  return res;
 }
 
 // --- changes -------------------------------------------------------------------

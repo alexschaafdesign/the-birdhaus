@@ -60,6 +60,8 @@ function cellValue(t: Tally, cell: Cell): { text: ReactNode; empty: boolean; ale
       return { text: money(t.upcomingCents), empty: !t.upcomingCents };
     case 'comped':
       return { text: t.compedSessions, empty: !t.compedSessions };
+    case 'free':
+      return { text: t.freeSessions, empty: !t.freeSessions };
     case 'requests':
       return { text: `${t.pendingSessions} · ${money(t.pendingCents)}`, empty: !t.pendingSessions };
   }
@@ -126,7 +128,7 @@ export default async function IncomePage({
   for (const s of panelSessions) groups.set(s.bandId, [...(groups.get(s.bandId) ?? []), s]);
   const panelBandName = panelBand !== null ? sessions.find((s) => s.bandId === panelBand)?.bandName : null;
   const panelTotal = panelSessions.reduce((t, s) => t + sessionCents(s, settings), 0);
-  const countCell = panelCell === 'sessions' || panelCell === 'comped';
+  const countCell = panelCell === 'sessions' || panelCell === 'comped' || panelCell === 'free';
 
   return (
     <main className="mx-auto max-w-6xl space-y-8 px-4 pt-8 pb-16 sm:px-8">
@@ -139,7 +141,7 @@ export default async function IncomePage({
             <Link href="/admin/rehearsal/settings" className={ADMIN_TYPE.link}>
               rate card
             </Link>{' '}
-            price for its length, repeating or not, unless the band has a special rate. Comped sessions and comped bands count $0. Click any
+            price for its length, repeating or not, unless the band has a special rate. Comped sessions, comped bands and free sessions (every 4th) count $0. Click any
             number to see the sessions behind it. Only you see this.
           </>
         }
@@ -340,7 +342,7 @@ export default async function IncomePage({
                                 ) : (
                                   <span className="text-surface-ink/60">
                                     <s>{money(rateCardCents(s, settings))}</s>{' '}
-                                    {kind === 'refunded' ? 'refunded' : s.bandComped ? 'band comped' : 'comped'}
+                                    {kind === 'refunded' ? 'refunded' : kind === 'free' ? (s.paymentStatus === 'free' ? 'free' : 'free once the 3 before it are paid') : s.bandComped ? 'band comped' : 'comped'}
                                   </span>
                                 )}
                               </span>

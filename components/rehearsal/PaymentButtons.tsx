@@ -6,9 +6,10 @@ import { useRouter } from 'next/navigation';
 // One-click payment status for a confirmed session: "Paid: Venmo · Cash ·
 // Card" / "Comp" while unpaid, else the status (and how) with an undo. Posts to the admin route
 // (requireAdmin), so it only works for a signed-in admin; pages render it
-// only then. `look` matches the page: the 2027 admin or the public paper pages.
+// only then. 'free' is earned (every 4th session) and can't be undone by hand,
+// only paid for anyway, which moves the free one to their next session. `look` matches the page: the 2027 admin or the public paper pages.
 
-type Status = 'unpaid' | 'paid' | 'comped' | 'refunded';
+type Status = 'unpaid' | 'paid' | 'comped' | 'refunded' | 'free';
 type Provider = 'venmo' | 'cash' | 'square';
 const PROVIDERS: Array<[Provider, string]> = [
   ['venmo', 'Venmo'],
@@ -95,9 +96,15 @@ export default function PaymentButtons({
           <span className={status === 'paid' ? s.paid : s.other}>
             {status === 'paid' ? `Paid ✓${provider ? ` · ${PROVIDERS.find(([p]) => p === provider)?.[1] ?? provider}` : ''}` : status}
           </span>
-          <button type="button" disabled={busy} onClick={() => set('unpaid')} className={s.undo}>
-            undo
-          </button>
+          {status === 'free' ? (
+            <button type="button" disabled={busy} onClick={() => set('paid')} className={s.undo}>
+              they paid anyway
+            </button>
+          ) : (
+            <button type="button" disabled={busy} onClick={() => set('unpaid')} className={s.undo}>
+              undo
+            </button>
+          )}
         </>
       )}
       {error && (

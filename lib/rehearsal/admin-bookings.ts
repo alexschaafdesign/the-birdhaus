@@ -8,6 +8,7 @@ import { sendAdminCancelledEmail, sendApprovedEmail } from './emails';
 import { syncSeriesStatus } from './decisions';
 import type { PaymentMethod } from './decisions';
 import type { BookingKind } from './request-rules.ts';
+import { syncFree, syncFreeForBookings } from './free-sessions-data';
 
 // Alex adds a rehearsal himself from the admin Calendar: a band, a day and a
 // time. It goes straight in as confirmed (no request step). Future sessions
@@ -116,6 +117,7 @@ export async function createAdminBooking(v: AdminBookingInput, now = new Date())
     }
     throw e;
   }
+  await syncFree([band.id]);
 
   // Heads-up only (admin can book over a block or a busy time).
   const { reasons } = past ? { reasons: new Map() } : await clashesFor([{ id: row.id, startsAt: v.start, endsAt: v.end }]);
@@ -158,6 +160,7 @@ export async function cancelAdminBooking(
   });
   if (!res.ok) return res;
   await syncSeriesStatus([id]);
+  await syncFreeForBookings([id]);
   const emailed = opts.email && !res.past ? await sendAdminCancelledEmail(id, opts.reason) : false;
   return { ok: true, emailed, past: res.past };
 }
@@ -228,6 +231,7 @@ export async function editAdminBooking(id: number, v: AdminEditInput, now = new 
     throw e;
   }
   if ('error' in res) return { ok: false, ...res };
+  await syncFreeForBookings([id]); // a new length or date can change what's free
 
   const past = v.start <= now;
   const { reasons } = res.moved && !past ? await clashesFor([{ id, startsAt: v.start, endsAt: v.end }]) : { reasons: new Map() };

@@ -24,6 +24,7 @@ import { getLead, leadSummary } from './leads';
 import { FREQUENCY_LABEL } from './lead-rules.ts';
 import { chicagoDate } from './availability.ts';
 import { buildIcs } from './ics-out.ts';
+import { bandFree } from './free-sessions-data';
 import { dollars, estimateCents, lengthLabel, rateCardLines, usualRateFor, type RateCardInput } from './estimate.ts';
 import { longDay, money, sessionLabel, shortDay, timeRange } from './format.ts';
 import type { Reason } from './availability.ts';
@@ -314,8 +315,12 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
   // Soft usual-rate lines (one per distinct length), beside the rate notes; plus
   // the total when there's more than one session.
   const usual = [...new Set(list.map((b) => usualRateFor(b.startsAt, b.endsAt, settings)).filter((x): x is string => Boolean(x)))];
+  // Sessions that come off their free-session count (every 4th paid-for one).
+  const willBeFree = new Set(usual.length ? (await bandFree(list[0].bandId, list.map((b) => b.id))).willBeFree : []);
+  const free = list.filter((b) => willBeFree.has(b.id));
+  if (free.length) usual.push(`${free.map((b) => shortDay(b.startsAt)).join(', ')} free (every 4th session)`);
   if (usual.length && list.length > 1) {
-    const sum = list.reduce((t, b) => t + estimateCents(Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000), settings), 0);
+    const sum = list.reduce((t, b) => t + (willBeFree.has(b.id) ? 0 : estimateCents(Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000), settings)), 0);
     usual.push(`${list.length} sessions: ${dollars(sum)}`);
   }
   // The band name, with Alex's private rate notes beside it.
@@ -480,7 +485,7 @@ export async function sendApprovedEmail(ids: number[], opts: { was?: { start: Da
         emailP(
           `<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong>${was ? `<br>Moved from ${esc(was)} — that time's released.` : ''}${g ? `<br>Gear: ${esc(g)}` : ''}`,
         ) +
-        (s.paymentsEnabled
+        (s.paymentsEnabled && b.paymentStatus !== 'free'
           ? emailButton(venmoPayUrl(s.venmoHandle, b.priceCents, memo), `Pay ${money(b.priceCents)} on Venmo`) +
             emailSmall(`Venmo @${esc(s.venmoHandle)} · $${venmoAmount(b.priceCents)} · memo "${esc(memo)}"`)
           : '')
@@ -488,12 +493,18 @@ export async function sendApprovedEmail(ids: number[], opts: { was?: { start: Da
     })
     .join('');
 
+  const free = list.filter((b) => b.paymentStatus === 'free');
+  const freeLine = free.length
+    ? `${list.length === 1 ? "This one's" : `${free.map((b) => shortDay(b.startsAt)).join(', ')}:`} free. You've paid for three, so it's on the house.`
+    : '';
+
   const html = bandEmail(
     `You're on: ${list.map((b) => `${shortDay(b.startsAt)} ${timeRange(b.startsAt, b.endsAt)}`).join(', ')}`,
     [
       emailP(esc(hi)),
       paragraphs(intro),
       sessionHtml,
+      freeLine ? emailP(esc(freeLine)) : '',
       s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
       s.arrivalNotes ? paragraphs(s.arrivalNotes) : '',
       paragraphs(cancel),
@@ -523,10 +534,11 @@ export async function sendApprovedEmail(ids: number[], opts: { was?: { start: Da
           sessionLabel(b.startsAt, b.endsAt),
           ...(was ? [`Moved from ${was} — that time's released.`] : []),
           ...(g ? [`Gear: ${g}`] : []),
-          ...(s.paymentsEnabled ? [`Venmo @${s.venmoHandle} · $${venmoAmount(b.priceCents)} · memo "${memo}": ${venmoPayUrl(s.venmoHandle, b.priceCents, memo)}`] : []),
+          ...(s.paymentsEnabled && b.paymentStatus !== 'free' ? [`Venmo @${s.venmoHandle} · $${venmoAmount(b.priceCents)} · memo "${memo}": ${venmoPayUrl(s.venmoHandle, b.priceCents, memo)}`] : []),
           '',
         ];
       }),
+      ...(freeLine ? [freeLine, ''] : []),
       ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
       ...(s.arrivalNotes ? [s.arrivalNotes] : []),
       '',
@@ -729,11 +741,11 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
     const pay = s.paymentsEnabled && b.kind !== 'tour' && b.paymentStatus === 'unpaid';
     return {
       html:
-        emailP(`<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong>${g ? `<br>I'll have out: ${esc(g)}` : ''}`) +
+        emailP(`<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong>${g ? `<br>I'll have out: ${esc(g)}` : ''}${b.paymentStatus === 'free' ? "<br>This one's free." : ''}`) +
         (pay
           ? emailButton(venmoPayUrl(s.venmoHandle, b.priceCents, memo), `Pay ${money(b.priceCents)} on Venmo`)
           : ''),
-      text: [sessionLabel(b.startsAt, b.endsAt), ...(g ? [`I'll have out: ${g}`] : []), ...(pay ? [`Venmo: ${venmoPayUrl(s.venmoHandle, b.priceCents, memo)}`] : [])],
+      text: [sessionLabel(b.startsAt, b.endsAt), ...(g ? [`I'll have out: ${g}`] : []), ...(b.paymentStatus === 'free' ? ["This one's free."] : []), ...(pay ? [`Venmo: ${venmoPayUrl(s.venmoHandle, b.priceCents, memo)}`] : [])],
     };
   });
   const html = bandEmail(`Tomorrow: ${list.map((b) => timeRange(b.startsAt, b.endsAt)).join(', ')}`, [
@@ -794,7 +806,7 @@ function sessionLine(b: AdminBooking, d: MorningData): string {
   }
   const g = gearLine(b);
   const pay = !d.paymentsEnabled ? '' : ` · ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`;
-  const usual = usualRateFor(b.startsAt, b.endsAt, d.rates);
+  const usual = b.paymentStatus === 'free' ? 'free session' : usualRateFor(b.startsAt, b.endsAt, d.rates);
   const notes = [b.rateNotes, usual && usual.replace(/^Usual rate for .*?: /, 'usual ')]
     .filter(Boolean)
     .join('; ');

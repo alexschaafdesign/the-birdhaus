@@ -21,7 +21,7 @@ export interface RowView {
   priceCents: number;
   status: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'expired';
   live: boolean;
-  paymentStatus: 'unpaid' | 'paid' | 'comped' | 'refunded';
+  paymentStatus: 'unpaid' | 'paid' | 'comped' | 'refunded' | 'free';
   paymentMethod: 'venmo' | 'square' | 'cash';
   paymentProvider: 'venmo' | 'square' | 'cash' | null; // how it was actually paid
   gear: string;
@@ -315,7 +315,7 @@ function PaymentTable({
                     ? ` · ${PROVIDERS.find(([p]) => p === r.paymentProvider)?.[1] ?? r.paymentProvider}`
                     : ''}
                 </StatusMark>
-                <button type="button" disabled={busy !== null} onClick={() => pay(r.id, 'unpaid')} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>
+                <button type="button" disabled={busy !== null} hidden={r.paymentStatus === 'free'} onClick={() => pay(r.id, 'unpaid')} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>
                   undo
                 </button>
               </>

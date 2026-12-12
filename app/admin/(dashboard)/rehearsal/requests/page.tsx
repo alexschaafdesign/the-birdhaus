@@ -43,7 +43,7 @@ export default async function RehearsalRequestsPage() {
     bandId: b.bandId,
     bandName: b.bandName,
     rateNotes: b.kind === 'tour' ? '' : b.rateNotes,
-    usualRate: b.kind === 'tour' ? null : usualRateFor(b.startsAt, b.endsAt, settings),
+    usualRate: b.kind === 'tour' ? null : b.paymentStatus === 'free' ? 'Free session' : usualRateFor(b.startsAt, b.endsAt, settings),
     when: `${sessionLabel(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)})`,
     shortWhen: shortDay(b.startsAt),
     price: money(b.priceCents),

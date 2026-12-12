@@ -8,6 +8,9 @@ import { describeRule, occurrenceStarts, type Freq, type SeriesRule } from '@/li
 import { TOUR_MINUTES, planRequest, type BookingKind, type RequestItem } from '@/lib/rehearsal/request-rules';
 import { onGrid, startOptions, subtract } from '@/lib/rehearsal/availability';
 import { estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
+import type { FreeCard } from '@/lib/rehearsal/free-sessions';
+import type { PaymentLabel, PaymentTone } from '@/lib/rehearsal/payment-label';
+import FreeCards from './FreeCards';
 import SeriesList, { type SeriesView } from './SeriesList';
 
 // The band's private booking page. Their bookings, then a calendar of days.
@@ -41,6 +44,7 @@ export interface ViewBooking {
   start: string;
   end: string;
   status: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'expired';
+  payment: PaymentLabel | null; // confirmed rehearsals only
   priceCents: number;
   gearNeeded: string[];
   gearNotes: string;
@@ -53,6 +57,12 @@ export interface ViewBooking {
   changeFree: ViewSpan[] | null;
   // A change the band asked for that's waiting for Alex (the original stays until then).
   pendingChange: (ViewSpan & { id: number; note: string }) | null;
+}
+
+export interface PastSession extends ViewSpan {
+  id: number;
+  catalogueId: string;
+  payment: PaymentLabel;
 }
 
 export interface BookingViewProps {
@@ -68,6 +78,8 @@ export interface BookingViewProps {
   bufferMinutes: number;
   rates: RateCardInput | null; // null = no estimates shown
   bookings: ViewBooking[];
+  past: PastSession[]; // sessions that ended more than a day ago, newest first
+  freeCards: FreeCard[]; // count toward a free session; empty = doesn't apply to this band
   paymentsEnabled: boolean; // off = no prices or payment choice anywhere on the page
   priceCents: number;
   repeatPriceCents: number; // per session in a repeating booking
@@ -186,6 +198,13 @@ const STATUS_TEXT: Record<ViewBooking['status'], string> = {
   cancelled: 'Cancelled',
   expired: 'Expired',
 };
+
+const PAYMENT_TONE: Record<PaymentTone, string> = {
+  done: 'font-bold',
+  due: 'text-accent-red font-bold',
+  quiet: 'opacity-70',
+};
+const PAST_SHOWN = 6;
 
 const toSpan = (s: ViewSpan) => ({ start: new Date(s.start), end: new Date(s.end) });
 
@@ -664,6 +683,7 @@ export default function BookingView(props: BookingViewProps) {
   const [cancelError, setCancelError] = useState<{ id: number; message: string } | null>(null);
   // Changing a booking: which one, and (once picked) the new time + note.
   const [changing, setChanging] = useState<ViewBooking | null>(null);
+  const [allPast, setAllPast] = useState(false);
   const [changePick, setChangePick] = useState<{ start: string; minutes: number } | null>(null);
   const [changeNote, setChangeNote] = useState('');
   // Booking a tour: the calendar picks one 30-minute start (and once picked,
@@ -1113,6 +1133,7 @@ export default function BookingView(props: BookingViewProps) {
                 >
                   {STATUS_TEXT[b.status]}
                 </span>
+                {b.payment && <span className={PAYMENT_TONE[b.payment.tone]}>{b.payment.text}</span>}
                 {b.repeatLabel && <span className="opacity-70">↻ {b.repeatLabel}</span>}
                 {b.gearNeeded.length > 0 || b.gearNotes ? (
                   <span className="opacity-70">Gear: {[b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ')}</span>
@@ -1188,6 +1209,37 @@ export default function BookingView(props: BookingViewProps) {
           </div>
         )}
       </section>
+
+      {/* Toward a free session */}
+      {props.freeCards.length > 0 && (
+        <section aria-labelledby="free" className="flex flex-col gap-3">
+          <SectionHeader id="free" label="Free sessions" />
+          <p className="text-body-3">Pay for 3 sessions and the next one of the same length is free.</p>
+          <FreeCards cards={props.freeCards} />
+        </section>
+      )}
+
+      {props.past.length > 0 && (
+        <section aria-labelledby="past" className="flex flex-col gap-3">
+          <SectionHeader id="past" label="Past sessions" count={props.past.length} />
+          <ul className="divide-surface-ink/20 border-surface-ink/20 divide-y border-y">
+            {(allPast ? props.past : props.past.slice(0, PAST_SHOWN)).map((b) => (
+              <li key={b.id} className="text-body-3 flex flex-wrap items-baseline gap-x-6 gap-y-1 py-3">
+                <span className="text-data-caption-13 text-text-meta w-24 shrink-0">{b.catalogueId}</span>
+                <span className="min-w-40 font-bold">
+                  {dayLabel(b.start)} · {timeRange(b.start, b.end)}
+                </span>
+                <span className={PAYMENT_TONE[b.payment.tone]}>{b.payment.text}</span>
+              </li>
+            ))}
+          </ul>
+          {!allPast && props.past.length > PAST_SHOWN && (
+            <button type="button" onClick={() => setAllPast(true)} className={`${FORM.link} text-body-3 self-start`}>
+              Show all {props.past.length}
+            </button>
+          )}
+        </section>
+      )}
 
       {/* Calendar */}
       <section aria-labelledby="pick" className="flex flex-col gap-4">
@@ -1594,6 +1646,11 @@ export default function BookingView(props: BookingViewProps) {
                       <span className="text-data-caption-13 opacity-70">
                         {estimateLine(i.minutes, props.rates)}
                         {SOFT}
+                      </span>
+                    )}
+                    {props.freeCards.some((c) => c.minutes === i.minutes && c.available > 0) && (
+                      <span className="text-data-caption-13 font-bold">
+                        You&apos;ve earned a free {i.minutes / 60}-hour session. It comes off your next one once Alex approves.
                       </span>
                     )}
                   </li>

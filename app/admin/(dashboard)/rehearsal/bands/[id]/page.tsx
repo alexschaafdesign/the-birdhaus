@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { bookingUrl, getBand } from '@/lib/rehearsal/bands';
-import { bandHistory, bandTotals, displayStatus, repeatLabel } from '@/lib/rehearsal/decisions';
+import { bandHistory, bandTotals, displayStatus, repeatLabel, type AdminBooking } from '@/lib/rehearsal/decisions';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import GearEdit from '@/components/admin/rehearsal/GearEdit';
 import SeriesList from '@/components/rehearsal/SeriesList';
@@ -10,6 +10,8 @@ import { describeEnd, describeRule } from '@/lib/rehearsal/series';
 import { chicagoDate, chicagoTime } from '@/lib/rehearsal/availability';
 import { money, sessionLabel } from '@/lib/rehearsal/format';
 import RehearsalBandEditor from '@/components/admin/rehearsal/RehearsalBandEditor';
+import FreeCards from '@/components/rehearsal/FreeCards';
+import { bandFree } from '@/lib/rehearsal/free-sessions-data';
 import PaymentButtons from '@/components/rehearsal/PaymentButtons';
 import CancelBooking from '@/components/admin/rehearsal/CancelBooking';
 import TourBadge from '@/components/admin/rehearsal/TourBadge';
@@ -29,13 +31,20 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
   if (!Number.isInteger(id) || id <= 0) notFound();
   const band = await getBand(id);
   if (!band) notFound();
-  const [history, totals, settings, series] = await Promise.all([
+  const [history, totals, settings, series, free] = await Promise.all([
     bandHistory(id),
     bandTotals(id),
     getRehearsalSettings(),
     listBandSeries(id),
+    bandFree(id),
   ]);
   const now = new Date();
+  // Coming up: live bookings, soonest first. Past: everything else, newest first.
+  const isUpcoming = (b: AdminBooking) => b.endsAt > now && ['confirmed', 'pending'].includes(displayStatus(b, now));
+  const groups: Array<[string, AdminBooking[], string]> = [
+    ['Coming up', history.filter(isUpcoming).reverse(), 'Nothing booked.'],
+    ['Past and cancelled', history.filter((b) => !isUpcoming(b)), 'No past bookings yet.'],
+  ];
 
   return (
     <main className="mx-auto max-w-6xl space-y-10 px-4 pt-8 pb-16 sm:px-8">
@@ -68,6 +77,73 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
           </div>
         ))}
       </section>
+
+      <section className="space-y-3">
+        <h2 className={ADMIN_TYPE.heading}>Free sessions</h2>
+        {free.eligible ? (
+          <>
+            <p className="text-body-3">Every 3 sessions marked paid earn a free one of the same length. The band sees this too.</p>
+            <FreeCards cards={free.cards} />
+          </>
+        ) : (
+          <p className="text-body-3 text-surface-ink/60">
+            Not counted: this band {band.comped ? 'is comped' : 'has a special rate'}.
+          </p>
+        )}
+      </section>
+
+      {groups.map(([title, list, none]) => (
+        <section key={title} className="space-y-3">
+          <h2 className={ADMIN_TYPE.heading}>{title}</h2>
+          {list.length === 0 ? (
+            <p className="text-body-3 text-surface-ink/60">{none}</p>
+          ) : (
+            <ul className="divide-y divide-surface-ink/20 border border-surface-ink text-body-3">
+              {list.map((b) => {
+                const status = displayStatus(b, now);
+                const tour = b.kind === 'tour';
+                return (
+                  <li key={b.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2">
+                    <span className="w-24 text-surface-ink/60">{b.catalogueId}</span>
+                    <span className="min-w-56 font-bold">{sessionLabel(b.startsAt, b.endsAt)}</span>
+                    <span className="w-24">
+                      <StatusMark tone={STATUS_TONE[status] ?? 'neutral'}>{status}</StatusMark>
+                    </span>
+                    {tour && <TourBadge />}
+                    {settings.paymentsEnabled && !tour && <span>{money(b.priceCents)}</span>}
+                    {status === 'confirmed' && b.paymentStatus === 'unpaid' && free.willBeFree.includes(b.id) && (
+                      <span className="text-data-caption-13 text-surface-ink/70">Free once the 3 before it are paid</span>
+                    )}
+                    {repeatLabel(b) && <span className="text-data-caption-13 text-surface-ink/70">↻ {repeatLabel(b)}</span>}
+                    {b.declineReason && <span className="text-surface-ink/60">“{b.declineReason}”</span>}
+                    {!tour && (status === 'confirmed' || status === 'pending') && (
+                      <GearEdit id={b.id} options={settings.gearOptions} gearNeeded={b.gearNeeded} gearNotes={b.gearNotes} />
+                    )}
+                    {status === 'confirmed' && !tour && (
+                      <span className="ml-auto">
+                        <PaymentButtons id={b.id} status={b.paymentStatus} method={b.paymentMethod} provider={b.paymentProvider} />
+                      </span>
+                    )}
+                    {status === 'confirmed' && (
+                      <EditBooking
+                        id={b.id}
+                        label={sessionLabel(b.startsAt, b.endsAt)}
+                        date={chicagoDate(b.startsAt)}
+                        from={chicagoTime(b.startsAt)}
+                        to={chicagoTime(b.endsAt)}
+                        note={b.note}
+                      />
+                    )}
+                    {status === 'confirmed' && (
+                      <CancelBooking id={b.id} label={sessionLabel(b.startsAt, b.endsAt)} started={b.startsAt <= now} />
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      ))}
 
       <RehearsalBandEditor
         band={{
@@ -106,54 +182,6 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
           </div>
         </section>
       )}
-
-      <section className="space-y-3">
-        <h2 className={ADMIN_TYPE.heading}>History</h2>
-        {history.length === 0 ? (
-          <p className="text-body-3 text-surface-ink/60">No bookings yet.</p>
-        ) : (
-          <ul className="divide-y divide-surface-ink/20 border border-surface-ink text-body-3">
-            {history.map((b) => {
-              const status = displayStatus(b, now);
-              const tour = b.kind === 'tour';
-              return (
-                <li key={b.id} className="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-2">
-                  <span className="w-24 text-surface-ink/60">{b.catalogueId}</span>
-                  <span className="min-w-56 font-bold">{sessionLabel(b.startsAt, b.endsAt)}</span>
-                  <span className="w-24">
-                    <StatusMark tone={STATUS_TONE[status] ?? 'neutral'}>{status}</StatusMark>
-                  </span>
-                  {tour && <TourBadge />}
-                  {settings.paymentsEnabled && !tour && <span>{money(b.priceCents)}</span>}
-                  {repeatLabel(b) && <span className="text-data-caption-13 text-surface-ink/70">↻ {repeatLabel(b)}</span>}
-                  {b.declineReason && <span className="text-surface-ink/60">“{b.declineReason}”</span>}
-                  {!tour && (status === 'confirmed' || status === 'pending') && (
-                    <GearEdit id={b.id} options={settings.gearOptions} gearNeeded={b.gearNeeded} gearNotes={b.gearNotes} />
-                  )}
-                  {status === 'confirmed' && !tour && (
-                    <span className="ml-auto">
-                      <PaymentButtons id={b.id} status={b.paymentStatus} method={b.paymentMethod} provider={b.paymentProvider} />
-                    </span>
-                  )}
-                  {status === 'confirmed' && (
-                    <EditBooking
-                      id={b.id}
-                      label={sessionLabel(b.startsAt, b.endsAt)}
-                      date={chicagoDate(b.startsAt)}
-                      from={chicagoTime(b.startsAt)}
-                      to={chicagoTime(b.endsAt)}
-                      note={b.note}
-                    />
-                  )}
-                  {status === 'confirmed' && (
-                    <CancelBooking id={b.id} label={sessionLabel(b.startsAt, b.endsAt)} started={b.startsAt <= now} />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
     </main>
   );
 }

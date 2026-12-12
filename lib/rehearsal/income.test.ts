@@ -75,6 +75,7 @@ test('a month splits into received, owed and upcoming; pending sits apart', () =
     pendingCents: 5000,
     pendingSessions: 1,
     compedSessions: 1,
+    freeSessions: 0,
   });
   assert.equal(jan.expectedCents, 0);
   assert.equal(jan.compedSessions, 1);
@@ -118,4 +119,14 @@ test('by band: most owed first', () => {
     ['Paid Up', 0, 5000, 0],
     ['Free', 0, 0, 1],
   ]);
+});
+
+test('free sessions count $0, including one that turns free once the others are paid', () => {
+  const set = ['05', '12', '19', '26'].map((d, i) => s({ start: `2026-12-${d}T19:00:00Z`, seriesFreq: 'weekly', willBeFree: i === 3 }));
+  const [dec] = incomeByMonth(set, ['2026-12'], CARD, NOW);
+  assert.equal(dec.expectedCents, 15000);
+  assert.equal(dec.freeSessions, 1);
+  assert.equal(sessionCents(s({ start: '2026-12-26T19:00:00Z', paymentStatus: 'free' }), CARD), 0);
+  // Paid for anyway: counts.
+  assert.equal(sessionCents(s({ start: '2026-12-26T19:00:00Z', paymentStatus: 'paid', willBeFree: true }), CARD), 5000);
 });

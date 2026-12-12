@@ -1,5 +1,6 @@
 import { sql } from '../db';
 import { TIME_ZONE } from './availability.ts';
+import { allWillBeFree } from './free-sessions-data';
 import type { IncomeSession } from './income.ts';
 
 // Loads the sessions Money → Rehearsal Income adds up (lib/rehearsal/income.ts): confirmed
@@ -7,7 +8,8 @@ import type { IncomeSession } from './income.ts';
 // waiting to replace a confirmed session is left out, so a move isn't counted
 // twice. Tours are free, so they're left out too. Months are Chicago months of the session's start.
 export async function incomeSessions(fromMonth: string, toMonth: string): Promise<IncomeSession[]> {
-  return sql<IncomeSession[]>`
+  const [rows, willBeFree] = await Promise.all([
+    sql<IncomeSession[]>`
     select b.id::int as id, b.catalogue_id as "catalogueId", b.band_id::int as "bandId", r.name as "bandName",
            b.starts_at as "startsAt", b.ends_at as "endsAt", b.status,
            b.payment_status as "paymentStatus", b.payment_method as "paymentMethod",
@@ -24,5 +26,8 @@ export async function incomeSessions(fromMonth: string, toMonth: string): Promis
         or (b.status = 'pending' and b.expires_at > now() and b.starts_at > now() and b.replaces_booking_id is null)
       )
     order by b.starts_at
-  `;
+  `,
+    allWillBeFree(),
+  ]);
+  return rows.map((s) => ({ ...s, willBeFree: willBeFree.has(s.id) }));
 }
