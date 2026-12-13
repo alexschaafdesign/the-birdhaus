@@ -40,6 +40,10 @@ export interface AdminBooking {
   dueAt: Date | null;
   payWaivedAt: Date | null;
   refundWaivedAt: Date | null;
+  // They say they've sent it on Venmo and Alex hasn't answered (venmo-claims.ts).
+  venmoKey: string | null;
+  venmoCents: number | null;
+  venmoSaidAt: Date | null;
   note: string;
   gearNeeded: string[];
   gearNotes: string;
@@ -83,7 +87,8 @@ function select() {
              join rehearsal_payments p on p.id = pi.payment_id
              where pi.booking_id = b.id and p.square_payment_id is not null
            ))::int as "cardCents", b.due_at as "dueAt", b.pay_waived_at as "payWaivedAt",
-           b.refund_waived_at as "refundWaivedAt", b.note, b.gear_needed as "gearNeeded", b.gear_notes as "gearNotes",
+           b.refund_waived_at as "refundWaivedAt", b.venmo_key as "venmoKey", b.venmo_cents as "venmoCents",
+           b.venmo_said_at as "venmoSaidAt", b.note, b.gear_needed as "gearNeeded", b.gear_notes as "gearNotes",
            b.decline_reason as "declineReason", b.request_key as "requestKey",
            b.calendar_unchecked as "calendarUnchecked", b.conflict, b.cancelled_by as "cancelledBy",
            b.admin_emailed_at as "adminEmailedAt", b.band_emailed_at as "bandEmailedAt",
@@ -176,11 +181,11 @@ export async function approveBookings(ids: number[], now = new Date()): Promise<
       if (r.prepay) await tx`update rehearsal_bookings set due_at = ${dueAt(r.startsAt, now)} where id = ${r.id}`;
       if (!r.replacesBookingId) continue;
       const [o] = await tx<
-        { status: BookingStatus; paymentStatus: PaymentStatus; paymentProvider: PaymentMethod | null; paymentRef: string | null; paidAt: Date | null; paidCents: number; payWaivedAt: Date | null }[]
+        { status: BookingStatus; paymentStatus: PaymentStatus; paymentProvider: PaymentMethod | null; paymentRef: string | null; paidAt: Date | null; paidCents: number; payWaivedAt: Date | null; venmoKey: string | null; venmoCents: number | null; venmoSaidAt: Date | null }[]
       >`
         select status, payment_status as "paymentStatus", payment_provider as "paymentProvider",
                payment_ref as "paymentRef", paid_at as "paidAt", paid_cents as "paidCents",
-               pay_waived_at as "payWaivedAt"
+               pay_waived_at as "payWaivedAt", venmo_key as "venmoKey", venmo_cents as "venmoCents", venmo_said_at as "venmoSaidAt"
         from rehearsal_bookings where id = ${r.replacesBookingId}
         for update
       `;
@@ -192,14 +197,16 @@ export async function approveBookings(ids: number[], now = new Date()): Promise<
           r.prepay && o.paymentStatus === 'paid' ? settledStatus(r.priceCents, o.paidCents) : o.paymentStatus
         },
             paid_cents = ${o.paidCents}, pay_waived_at = ${o.payWaivedAt}, payment_provider = ${o.paymentProvider},
-            payment_ref = ${o.paymentRef}, paid_at = ${o.paidAt}, updated_at = now()
+            payment_ref = ${o.paymentRef}, paid_at = ${o.paidAt},
+            venmo_key = ${o.venmoKey}, venmo_cents = ${o.venmoCents}, venmo_said_at = ${o.venmoSaidAt}, updated_at = now()
         where id = ${r.id}
       `;
       await tx`
         update rehearsal_bookings
         set status = 'cancelled', cancelled_at = ${now}, cancelled_by = 'band',
             payment_status = 'unpaid', payment_provider = null, payment_ref = null, paid_at = null,
-            paid_cents = 0, updated_at = now()
+            paid_cents = 0, venmo_key = null, venmo_cents = null, venmo_said_at = null, venmo_nudged_at = null,
+            updated_at = now()
         where id = ${r.replacesBookingId}
       `;
       // The payment follows the session, so a later refund finds it.
@@ -267,6 +274,11 @@ export async function setPaymentStatus(
             returning id
           `;
   if (rows.length > 0) {
+    // Alex has settled it himself, so there's no Venmo left to check.
+    await sql`
+      update rehearsal_bookings set venmo_key = null, venmo_cents = null, venmo_said_at = null, venmo_nudged_at = null
+      where id = ${id} and venmo_key is not null
+    `;
     await closeOpenPayments([id]);
     await syncFreeForBookings([id]);
   }

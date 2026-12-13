@@ -202,13 +202,12 @@ export default function RehearsalSettingsForm({ initial }: { initial: RehearsalS
             <input type="checkbox" className="accent-surface-ink size-4" checked={s.paymentsEnabled} onChange={(e) => set('paymentsEnabled', e.target.checked)} />
             Track payments
           </label>
-          {s.paymentsEnabled ? (
-            <Field title="Venmo business handle" note="without @">
-              <input {...txt('venmoHandle')} className={input} />
-            </Field>
-          ) : (
+          <Field title="Venmo business handle" note="without @; where bands that pay online first can send Venmo">
+            <input {...txt('venmoHandle')} className={input} />
+          </Field>
+          {!s.paymentsEnabled && (
             <p className="text-data-caption-13 text-surface-ink/60">
-              Off: no prices, totals, Venmo or paid/outstanding anywhere — on the site, in emails or in admin. Keep each
+              Off: no prices, totals or paid/outstanding anywhere for bands that don&apos;t pay online first. Keep each
               band&apos;s rate in its &ldquo;Rate &amp; payment notes&rdquo; on the band page.
             </p>
           )}

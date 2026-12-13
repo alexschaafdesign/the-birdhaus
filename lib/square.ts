@@ -341,33 +341,50 @@ export async function createCustomPaymentLink(v: {
   if (!isSquareSyncEnabled()) return;
   const token = requireEnv('SQUARE_ACCESS_TOKEN');
   const locationId = requireEnv('SQUARE_LOCATION_ID');
-  const res = await squareFetch<PaymentLinkResponse>(
-    '/v2/online-checkout/payment-links',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        idempotency_key: crypto.randomUUID(),
-        order: {
-          location_id: locationId,
-          line_items: v.lines.map((l) => ({
-            name: l.name.slice(0, 500),
-            quantity: '1',
-            base_price_money: { amount: l.amountCents, currency: 'USD' },
-          })),
-        },
-        checkout_options: { redirect_url: v.redirectUrl, allow_tipping: false, ask_for_shipping_address: false },
-        ...(v.buyerEmail ? { pre_populated_data: { buyer_email: v.buyerEmail } } : {}),
-        payment_note: v.note.slice(0, 500),
-      }),
-    },
-    token,
-  );
+  const create = (cashApp: boolean) =>
+    squareFetch<PaymentLinkResponse>(
+      '/v2/online-checkout/payment-links',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          idempotency_key: crypto.randomUUID(),
+          order: {
+            location_id: locationId,
+            line_items: v.lines.map((l) => ({
+              name: l.name.slice(0, 500),
+              quantity: '1',
+              base_price_money: { amount: l.amountCents, currency: 'USD' },
+            })),
+          },
+          checkout_options: {
+            redirect_url: v.redirectUrl,
+            allow_tipping: false,
+            ask_for_shipping_address: false,
+            // Square leaves Cash App Pay off unless it's asked for.
+            ...(cashApp
+              ? { accepted_payment_methods: { apple_pay: true, google_pay: true, cash_app_pay: true, afterpay_clearpay: false } }
+              : {}),
+          },
+          ...(v.buyerEmail ? { pre_populated_data: { buyer_email: v.buyerEmail } } : {}),
+          payment_note: v.note.slice(0, 500),
+        }),
+      },
+      token,
+    );
+  let res: PaymentLinkResponse;
+  try {
+    res = await create(true);
+  } catch (e) {
+    // If Cash App Pay is what Square objects to, they can still pay by card.
+    console.warn('[square] payment link with Cash App Pay failed, trying without', e);
+    res = await create(false);
+  }
   const link = res.payment_link;
   if (!link?.url || !link.order_id) throw new Error('[square] payment-link create returned no url or order id');
   return { url: link.url, paymentLinkId: link.id, orderId: link.order_id };
 }
 
-// Sends money back to the card a payment came from. `key` must be the same when
+// Sends money back the way a payment came in (card or Cash App). `key` must be the same when
 // retrying the same refund, so Square never makes it twice. Throws on error.
 // Square usually answers PENDING; the webhook says how it ended.
 export async function refundPayment(v: {

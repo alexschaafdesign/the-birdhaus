@@ -10,12 +10,13 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 
 // release / letstand: a session that wasn't paid for by its due date.
-export type LinkAction = 'approve' | 'decline' | 'release' | 'letstand';
-const ACTIONS: LinkAction[] = ['approve', 'decline', 'release', 'letstand'];
+// gotit / notthere: a Venmo payment a band says it sent (k = its venmo_key).
+export type LinkAction = 'approve' | 'decline' | 'release' | 'letstand' | 'gotit' | 'notthere';
+const ACTIONS: LinkAction[] = ['approve', 'decline', 'release', 'letstand', 'gotit', 'notthere'];
 
 export interface LinkPayload {
   a: LinkAction;
-  k?: string; // request_key: the whole request
+  k?: string; // request_key: the whole request (or a venmo_key)
   b?: number; // one booking
   e: number; // expiry, unix seconds
 }

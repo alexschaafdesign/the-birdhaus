@@ -60,6 +60,9 @@ export async function startCheckout(bandId: number, bookingIds: number[], now = 
   if (list.length !== ids.length || due.some((d) => d.cents === 0)) {
     return { ok: false, status: 409, error: 'One of those doesn’t need paying any more. Reload the page and check.' };
   }
+  if (list.some((b) => b.venmoKey)) {
+    return { ok: false, status: 409, error: 'You’ve said you sent Venmo for one of those. Reload the page to see it.' };
+  }
   const { willBeFree } = await bandFree(bandId);
   if (ids.some((id) => willBeFree.includes(id))) {
     return { ok: false, status: 409, error: 'One of those is going to be free. Reload the page and check.' };

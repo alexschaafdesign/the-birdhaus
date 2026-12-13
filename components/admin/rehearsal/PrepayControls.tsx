@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ADMIN_TYPE, StatusMark } from '@/components/admin/ui';
@@ -50,7 +51,12 @@ export default function PrepayControls({ view: v }: { view: PrepayView }) {
       )}
       {v.owed && (v.late && !v.waived ? <StatusMark tone="problem">{v.owed}</StatusMark> : <span className="text-surface-ink/60">{v.owed}</span>)}
       {v.waived && v.owed && <span className="text-surface-ink/60">letting it stand</span>}
-      {v.owed && !v.waived && (
+      {v.venmo && (
+        <Link href="/admin/rehearsal/requests#venmo" className={link}>
+          Says they sent {v.venmo}, check Venmo
+        </Link>
+      )}
+      {v.owed && !v.waived && !v.venmo && (
         <button
           type="button"
           disabled={busy}
@@ -70,7 +76,7 @@ export default function PrepayControls({ view: v }: { view: PrepayView }) {
               type="button"
               disabled={busy}
               onClick={() => {
-                if (confirm(`Refund ${v.cardRefund} to their card? This can't be undone.`)) act({ action: 'refund' });
+                if (confirm(`Refund ${v.cardRefund} through Square? It goes back the way they paid. This can't be undone.`)) act({ action: 'refund' });
               }}
               className={link}
             >

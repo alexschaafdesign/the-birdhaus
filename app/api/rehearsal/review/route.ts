@@ -4,6 +4,7 @@ import { cancelAdminBooking } from '@/lib/rehearsal/admin-bookings';
 import { bookingsByIds, bookingsByRequest, isLivePending, waiveDue } from '@/lib/rehearsal/decisions';
 import { decide } from '@/lib/rehearsal/decide';
 import { checkOpenPayments, confirmSettled, waitingToPay } from '@/lib/rehearsal/payments';
+import { answerClaim } from '@/lib/rehearsal/venmo-claims';
 import { isCleared } from '@/lib/rehearsal/prepay';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
@@ -25,6 +26,12 @@ export async function POST(request: Request) {
     );
   }
   const p = v.payload;
+  // A Venmo payment they say they've sent.
+  if (p.a === 'gotit' || p.a === 'notthere') {
+    const message = p.k ? await answerClaim(p.k, p.a) : null;
+    if (!message) return NextResponse.json({ error: 'Already sorted, or the band took it back.' }, { status: 409 });
+    return NextResponse.json({ ok: true, message });
+  }
   // A session that wasn't paid for in time.
   if (p.a === 'release' || p.a === 'letstand') {
     const id = p.b!;

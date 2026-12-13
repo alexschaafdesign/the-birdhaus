@@ -32,6 +32,8 @@ export interface BandBooking {
   prepay: boolean;
   paidCents: number;
   dueAt: Date | null;
+  venmoKey: string | null; // says they've sent it on Venmo; Alex hasn't answered yet
+  venmoCents: number | null;
   payWaivedAt: Date | null;
   note: string;
   gearNeeded: string[];
@@ -48,7 +50,7 @@ export async function listBandBookings(bandId: number): Promise<BandBooking[]> {
   return sql<BandBooking[]>`
     select id::int as id, kind, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
            status, price_cents as "priceCents", payment_status as "paymentStatus", prepay, paid_cents as "paidCents",
-           due_at as "dueAt", pay_waived_at as "payWaivedAt", note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
+           due_at as "dueAt", venmo_key as "venmoKey", venmo_cents as "venmoCents", pay_waived_at as "payWaivedAt", note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
            decline_reason as "declineReason", expires_at as "expiresAt",
            replaces_booking_id::int as "replacesBookingId",
            series_id::int as "seriesId", (select freq from rehearsal_series s where s.id = series_id) as freq,
@@ -77,12 +79,14 @@ export interface PastBooking {
   prepay: boolean;
   paidCents: number;
   dueAt: Date | null;
+  venmoKey: string | null; // says they've sent it on Venmo; Alex hasn't answered yet
+  venmoCents: number | null;
 }
 
 export async function listBandPast(bandId: number): Promise<PastBooking[]> {
   return sql<PastBooking[]>`
     select id::int as id, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
-           payment_status as "paymentStatus", price_cents as "priceCents", prepay, paid_cents as "paidCents", due_at as "dueAt"
+           payment_status as "paymentStatus", price_cents as "priceCents", prepay, paid_cents as "paidCents", due_at as "dueAt", venmo_key as "venmoKey", venmo_cents as "venmoCents"
     from rehearsal_bookings
     where band_id = ${bandId} and kind = 'rehearsal' and status = 'confirmed' and ends_at <= now() - interval '1 day'
     order by starts_at desc

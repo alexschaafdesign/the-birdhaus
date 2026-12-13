@@ -11,6 +11,7 @@ import { clashesFor } from '@/lib/rehearsal/availability-data';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { money, sessionLabel } from '@/lib/rehearsal/format';
 import { dueText } from '@/lib/rehearsal/payment-label';
+import { claimedBookings } from '@/lib/rehearsal/venmo-claims';
 import { isCleared, owedCents } from '@/lib/rehearsal/prepay';
 import type { LinkAction } from '@/lib/rehearsal/signed-links';
 
@@ -44,6 +45,8 @@ const ACTION: Record<LinkAction, string> = {
   decline: 'Decline',
   release: 'Release the slot',
   letstand: 'Let it stand',
+  gotit: 'Got it',
+  notthere: 'Not there',
 };
 
 export default async function ReviewPage({ params }: { params: Promise<{ token: string }> }) {
@@ -67,7 +70,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
   }
 
   const p = v.payload;
-  const list = p.k ? await bookingsByRequest(p.k) : await bookingsByIds([p.b!]);
+  const venmo = p.a === 'gotit' || p.a === 'notthere'; // a payment they say they've sent
+  const list = venmo ? await claimedBookings(p.k ?? '') : p.k ? await bookingsByRequest(p.k) : await bookingsByIds([p.b!]);
   const [settings, { reasons, calendarChecked }, isAdmin] = await Promise.all([
     getRehearsalSettings(),
     clashesFor(list.filter((b) => isLivePending(b))),
@@ -75,7 +79,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
   ]);
   const unpaid = p.a === 'release' || p.a === 'letstand'; // not paid for by its due date
   const actionable = list.filter((b) =>
-    unpaid ? b.status === 'confirmed' && !isCleared(b) : p.a === 'approve' ? isLivePending(b) : b.status === 'pending',
+    venmo ? b.venmoKey !== null : unpaid ? b.status === 'confirmed' && !isCleared(b) : p.a === 'approve' ? isLivePending(b) : b.status === 'pending',
   );
   const band = list[0];
   const tour = band?.kind === 'tour'; // a tour request is one session: no gear, rate or payment
@@ -86,7 +90,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
       <section aria-labelledby="r" className="text-body-3 flex w-full max-w-2xl flex-col gap-5 leading-normal">
         <SectionHeader id="r" label={`${ACTION[p.a]} · ${band?.bandName ?? 'request'}`} rule="m" />
         {!band ? (
-          <p>That request no longer exists.</p>
+          <p>{venmo ? 'Already sorted, or the band took it back.' : 'That request no longer exists.'}</p>
         ) : (
           <>
             <ul className="divide-surface-ink/20 border-surface-ink/20 divide-y border-y">
@@ -111,7 +115,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                         {STATUS[status]}
                       </span>
                     </span>
-                    {decided && (
+                    {decided && !venmo && (
                       <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
                         <span className="opacity-70">
                           {b.bandEmailedAt ? 'Band emailed' : 'Band not emailed yet — resend from Requests in admin'}
@@ -138,7 +142,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                           ))}
                       </span>
                     )}
-                    {owedCents(b) > 0 && (
+                    {b.venmoKey && <span className="font-bold">They say they sent {money(b.venmoCents ?? 0)} on Venmo.</span>}
+                    {owedCents(b) > 0 && !venmo && (
                       <span className="text-accent-red">
                         {money(owedCents(b))} not paid, due {dueText(b.startsAt, b.dueAt, new Date())}
                         {b.payWaivedAt ? ' (you let it stand)' : ''}
@@ -163,8 +168,11 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                 );
               })}
             </ul>
+            {venmo && list.length > 1 && (
+              <p className="font-bold">One payment of {money(list.reduce((t, b) => t + (b.venmoCents ?? 0), 0))} for all of these.</p>
+            )}
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
-              {!tour && (
+              {!tour && !venmo && (
                 <>
                   <dt className="opacity-70">Gear</dt>
                   <dd>{gear || 'nothing from the house'}</dd>
@@ -182,7 +190,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                   <dd>{band.rateNotes}</dd>
                 </>
               )}
-              {band.prepay && !unpaid && <><dt className="opacity-70">Pays</dt><dd>Online, once you approve</dd></>}
+              {band.prepay && !unpaid && !venmo && <><dt className="opacity-70">Pays</dt><dd>Online, once you approve</dd></>}
               {settings.paymentsEnabled && !band.prepay && !tour && (
                 <>
                   <dt className="opacity-70">Pays by</dt>
@@ -190,7 +198,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                 </>
               )}
             </dl>
-            {!unpaid && actionable.length > 0 && (!calendarChecked || list.some((b) => b.calendarUnchecked)) && (
+            {!unpaid && !venmo && actionable.length > 0 && (!calendarChecked || list.some((b) => b.calendarUnchecked)) && (
               <p className="text-accent-red">Couldn&apos;t check your calendar for this request — check it before approving.</p>
             )}
             {p.a === 'approve' && actionable.length > 0 && !settings.address && (

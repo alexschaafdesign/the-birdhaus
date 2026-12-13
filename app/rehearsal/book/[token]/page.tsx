@@ -128,15 +128,24 @@ export default async function RehearsalBookingPage({
   const letIn = liveBookings.filter((b) => isCleared({ ...b, bandComped: band.comped }));
   const hasLiveSession = letIn.some((b) => b.kind === 'rehearsal');
   const toPay = [...past, ...bookings]
-    .filter((b) => owed(b) > 0 && !free.willBeFree.includes(b.id))
+    .filter((b) => owed(b) > 0 && !b.venmoKey && !free.willBeFree.includes(b.id))
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
     .map((b) => ({
       id: b.id,
+      catalogueId: b.catalogueId,
       when: `${shortDay(b.startsAt)} · ${timeRange(b.startsAt, b.endsAt)}`,
       owedCents: owed(b),
       due: `Pay ${dueText(b.startsAt, b.dueAt, now)}`,
       late: !b.dueAt || b.dueAt <= now,
     }));
+
+  // Venmo they say they've sent, one entry per payment, until Alex checks it.
+  const sent = new Map<string, { key: string; cents: number; when: string[] }>();
+  for (const b of [...past, ...bookings]) {
+    if (!b.venmoKey || owed(b) === 0) continue;
+    const s = sent.get(b.venmoKey) ?? { key: b.venmoKey, cents: 0, when: [] };
+    sent.set(b.venmoKey, { ...s, cents: s.cents + (b.venmoCents ?? 0), when: [...s.when, `${shortDay(b.startsAt)} · ${timeRange(b.startsAt, b.endsAt)}`] });
+  }
 
   const props: BookingViewProps = {
     token,
@@ -188,6 +197,8 @@ export default async function RehearsalBookingPage({
         };
       }),
     toPay,
+    venmoSent: [...sent.values()],
+    venmoHandle: settings.venmoHandle,
     paysOnline: band.prepay && !band.comped,
     onlineRateCents: band.prepay && !band.comped ? band.specialRateCents : null,
     justPaid: (await searchParams).paid === '1',

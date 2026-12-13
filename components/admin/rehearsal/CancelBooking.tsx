@@ -7,7 +7,7 @@ import { FORM } from '@/components/night/form';
 
 // "Cancel" on a confirmed rehearsal in admin: opens a short form with an
 // optional note to the band and "Email the band" (upcoming sessions only),
-// then cancels just that session. If they paid by card, "Refund" sends it back in
+// then cancels just that session. If they paid through Square, "Refund" sends it back in
 // the same step. Past ones can be cancelled to fix the record.
 
 export default function CancelBooking({
@@ -32,7 +32,7 @@ export default function CancelBooking({
   async function cancel() {
     const emailing = email && !started;
     const refunding = refund && cardRefund !== null;
-    const also = [...(refunding ? [`refund ${cardRefund} to their card`] : []), ...(emailing ? ['email the band'] : [])];
+    const also = [...(refunding ? [`refund ${cardRefund} through Square`] : []), ...(emailing ? ['email the band'] : [])];
     const ask = `Cancel ${label}${also.length === 2 ? `, ${also[0]} and ${also[1]}` : also.length ? ` and ${also[0]}` : ''}? This frees the slot${refunding ? ", and the refund can't be undone" : ''}.`;
     if (!confirm(ask)) return;
     setBusy(true);
@@ -85,7 +85,7 @@ export default function CancelBooking({
       {cardRefund && (
         <label className="text-body-3 flex cursor-pointer flex-wrap items-center gap-2">
           <input type="checkbox" className="accent-surface-ink size-4" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
-          Refund {cardRefund} to their card
+          Refund {cardRefund} through Square
           {!refund && <span className="text-surface-ink/60">(it waits under To refund until you decide)</span>}
         </label>
       )}

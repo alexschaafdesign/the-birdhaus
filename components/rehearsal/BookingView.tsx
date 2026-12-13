@@ -10,7 +10,7 @@ import { changeLengths, onGrid, startOptions, subtract } from '@/lib/rehearsal/a
 import { dollars, estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
 import type { FreeCard } from '@/lib/rehearsal/free-sessions';
 import type { PaymentLabel, PaymentTone } from '@/lib/rehearsal/payment-label';
-import PaySessions, { type PayableView } from './PaySessions';
+import PaySessions, { type PayableView, type VenmoSentView } from './PaySessions';
 import FreeCards from './FreeCards';
 import SeriesList, { type SeriesView } from './SeriesList';
 
@@ -81,6 +81,8 @@ export interface BookingViewProps {
   bookings: ViewBooking[];
   past: PastSession[]; // sessions that ended more than a day ago, newest first
   toPay: PayableView[]; // sessions to pay for online, soonest first
+  venmoSent: VenmoSentView[]; // Venmo they say they've sent; Alex hasn't checked yet
+  venmoHandle: string;
   paysOnline: boolean; // new bookings are paid through Square once approved
   onlineRateCents: number | null; // their own price per session when paying online; null = the rate card
   justPaid: boolean; // back from Square
@@ -1127,7 +1129,15 @@ export default function BookingView(props: BookingViewProps) {
         )}
       </section>
 
-      <PaySessions token={props.token} sessions={props.toPay} justPaid={props.justPaid} hasAddress={Boolean(props.address)} />
+      <PaySessions
+        token={props.token}
+        bandName={props.bandName}
+        sessions={props.toPay}
+        sent={props.venmoSent}
+        venmoHandle={props.venmoHandle}
+        justPaid={props.justPaid}
+        hasAddress={Boolean(props.address)}
+      />
 
       {/* Your bookings */}
       <section aria-labelledby="yours" className="flex flex-col gap-3">

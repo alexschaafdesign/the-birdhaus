@@ -595,10 +595,12 @@ export async function sendApprovedEmail(
 
 // --- 2b. Paying online first -> band ---------------------------------------------
 
+const WAYS = 'Card, Cash App or Venmo.';
+
 // "Wednesday 18 November, 6–9pm" + "$50, pay by Mon 16 Nov"
 async function sendPayEmail(
   list: AdminBooking[],
-  m: { template: string; subject: string; intro: string; was?: { start: Date; end: Date } },
+  m: { template: string; subject: string; intro: string; also?: string; was?: { start: Date; end: Date } },
 ): Promise<boolean> {
   const band = await bandContact(list[0].bandId);
   const link = await liveLink(list[0].bandId);
@@ -622,7 +624,8 @@ async function sendPayEmail(
     emailP(esc(hi)),
     emailP(esc(m.intro)),
     ...rows.map((r) => emailP(`<strong>${esc(r.when)}</strong><br>${r.was ? `${esc(r.was)}<br>` : ''}${esc(r.pay)}`)),
-    link ? emailButton(`${link}#pay`, 'Pay online') : emailP('Reply and I’ll send you a link to pay.'),
+    link ? emailButton(`${link}#pay`, 'Pay online') + emailSmall(WAYS) : emailP('Reply and I’ll send you a link to pay.'),
+    m.also ? emailP(esc(m.also)) : '',
     emailP(esc(after)),
     emailP("Can't make it, or want to move it? You can do that on the same page, or just let me know."),
   ]);
@@ -633,8 +636,9 @@ async function sendPayEmail(
       m.intro,
       '',
       ...rows.flatMap((r) => [r.when, ...(r.was ? [r.was] : []), r.pay, '']),
-      link ? `Pay online: ${link}#pay` : 'Reply and I’ll send you a link to pay.',
+      link ? `Pay online: ${link}#pay\n${WAYS}` : 'Reply and I’ll send you a link to pay.',
       '',
+      ...(m.also ? [m.also, ''] : []),
       after,
       "Can't make it, or want to move it? You can do that on the same page, or just let me know.",
       '',
@@ -669,6 +673,57 @@ export async function sendPayReminderEmail(ids: number[]): Promise<boolean> {
   });
   if (ok) await sql`update rehearsal_bookings set pay_reminder_sent_at = now() where id in ${sql(list.map((b) => b.id))}`;
   return ok;
+}
+
+// Alex couldn't find a Venmo payment they said they'd sent.
+export async function sendVenmoMissingEmail(ids: number[]): Promise<boolean> {
+  const list = (await bookingsByIds(ids)).filter((b) => owedCents(b) > 0);
+  if (list.length === 0) return false;
+  const one = list.length === 1;
+  return sendPayEmail(list, {
+    template: 'rehearsal-venmo-missing',
+    subject: `Couldn't find your Venmo: rehearsal ${shortLabel(list[0].startsAt, list[0].endsAt)}`,
+    intro: `I looked for your Venmo but couldn't find it, so ${one ? 'this one still needs' : 'these still need'} paying:`,
+    also: 'If you did send it, reply with a screenshot and I’ll track it down.',
+  });
+}
+
+// They say they've sent it on Venmo -> Alex, who checks. `nudge`: still not
+// answered the day before the session (daily job).
+export async function sendVenmoSentEmail(list: AdminBooking[], opts: { nudge?: boolean } = {}): Promise<boolean> {
+  if (list.length === 0 || !list[0].venmoKey) return false;
+  const secret = linkSecret();
+  const s = await getRehearsalSettings();
+  const b = list[0];
+  const total = money(list.reduce((t, x) => t + (x.venmoCents ?? 0), 0));
+  const yes = reviewUrl(signLink({ a: 'gotit', k: b.venmoKey! }, secret));
+  const no = reviewUrl(signLink({ a: 'notthere', k: b.venmoKey! }, secret));
+  const rows = list.map((x) => `${x.catalogueId} · ${sessionLabel(x.startsAt, x.endsAt)}${x.status === 'cancelled' ? ' · cancelled since' : ''}`);
+  const intro = `${b.bandName} ${opts.nudge ? 'said they sent' : 'says they sent'} ${total} to @${s.venmoHandle} on Venmo.`;
+  const memo = `Look for the note "${venmoMemo(list.map((x) => x.catalogueId).join(', '), b.bandName)}".`;
+  const then = opts.nudge
+    ? "You haven't said if it arrived, and the session is close. They don't have the address until you do."
+    : "They don't get the address until you say it's there.";
+  const html = emailDocument({
+    variant: 'admin',
+    preheader: intro,
+    body:
+      emailP(`<strong>${esc(intro)}</strong><br>${rows.map(esc).join('<br>')}`) +
+      emailP(esc(memo)) +
+      emailP(`${emailLink(yes, 'Got it')} · ${emailLink(no, 'Not there')}`) +
+      emailP(esc(then)) +
+      emailSmall('Both links open a confirm page first and work for 7 days. It’s also under Check Venmo on Requests.'),
+  });
+  const text =
+    [intro, ...rows, '', memo, '', `Got it: ${yes}`, `Not there: ${no}`, '', then].join('\n') + emailTextFooter('admin');
+  return send({
+    template: 'rehearsal-venmo-sent',
+    to: ADMIN_TO(),
+    subject: `${opts.nudge ? 'Still to check' : 'Check'} Venmo: ${total} from ${b.bandName}`,
+    html,
+    text,
+    replyTo: b.bandEmail,
+  });
 }
 
 // Paid: the usual confirmation, with the address. A session that's already
@@ -776,7 +831,9 @@ export async function sendBandCancelledEmail(id: number): Promise<boolean> {
   // They'd already paid: Alex gives it back himself.
   const refund = b.paidCents
     ? `They've paid ${money(b.paidCents)}${b.paymentProvider ? ` by ${b.paymentProvider === 'square' ? 'Square' : b.paymentProvider}` : ''}, so they're owed a refund.${b.cardCents ? ' Press Refund next to it under To refund.' : ''}`
-    : '';
+    : b.venmoKey
+      ? `They'd said they sent ${money(b.venmoCents ?? 0)} on Venmo. Check for it under Check Venmo: if it's there, press Got it and it moves to To refund.`
+      : '';
   const html = emailDocument({
     variant: 'admin',
     preheader: `${tour ? 'TOUR · ' : ''}${b.bandName} cancelled ${b.catalogueId}`,
@@ -810,7 +867,7 @@ export async function sendAdminCancelledEmail(id: number, reason: string, refund
   const what = b.kind === 'tour' ? 'tour' : 'rehearsal';
   const line = `Sorry, I've had to cancel your ${what}:`;
   const why = reason.trim();
-  const back = refundCents ? `Your ${money(refundCents)} is on its way back to your card. It can take a few business days to show up.` : '';
+  const back = refundCents ? `Your ${money(refundCents)} is on its way back to you, the same way you paid. It can take a few business days to show up.` : '';
   const next = link ? "Grab another time on your booking page, or reply and we'll figure something out." : "Reply and we'll figure something out.";
   const html = bandEmail(`Your ${what} is cancelled`, [
     emailP(esc(hi)),
@@ -945,7 +1002,7 @@ function sessionLine(b: AdminBooking, d: MorningData): string {
   }
   const g = gearLine(b);
   const owed = owedCents(b);
-  const pay = b.prepay ? (owed ? ` · ${money(owed)} NOT PAID${b.payWaivedAt ? ' (you let it stand)' : ''}` : ` · ${b.paymentStatus}`) : !d.paymentsEnabled ? '' : ` · ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`;
+  const pay = b.prepay ? (owed ? ` · ${money(owed)} NOT PAID${b.venmoKey ? ' (says they sent Venmo, check it)' : b.payWaivedAt ? ' (you let it stand)' : ''}` : ` · ${b.paymentStatus}`) : !d.paymentsEnabled ? '' : ` · ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`;
   const usual = b.prepay ? null : b.paymentStatus === 'free' ? 'free session' : usualRateFor(b.startsAt, b.endsAt, d.rates);
   const notes = [b.rateNotes, usual && usual.replace(/^Usual rate for .*?: /, 'usual ')]
     .filter(Boolean)
