@@ -7,29 +7,45 @@ import { FORM } from '@/components/night/form';
 
 // "Cancel" on a confirmed rehearsal in admin: opens a short form with an
 // optional note to the band and "Email the band" (upcoming sessions only),
-// then cancels just that session. Past ones can be cancelled to fix the record.
+// then cancels just that session. If they paid by card, "Refund" sends it back in
+// the same step. Past ones can be cancelled to fix the record.
 
-export default function CancelBooking({ id, label, started }: { id: number; label: string; started: boolean }) {
+export default function CancelBooking({
+  id,
+  label,
+  started,
+  cardRefund,
+}: {
+  id: number;
+  label: string;
+  started: boolean;
+  cardRefund: string | null; // "$50" they paid through Square; null = nothing to refund here
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState(!started);
+  const [refund, setRefund] = useState(!started);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function cancel() {
     const emailing = email && !started;
-    if (!confirm(`Cancel ${label}${emailing ? ' and email the band' : ''}? This frees the slot.`)) return;
+    const refunding = refund && cardRefund !== null;
+    const also = [...(refunding ? [`refund ${cardRefund} to their card`] : []), ...(emailing ? ['email the band'] : [])];
+    const ask = `Cancel ${label}${also.length === 2 ? `, ${also[0]} and ${also[1]}` : also.length ? ` and ${also[0]}` : ''}? This frees the slot${refunding ? ", and the refund can't be undone" : ''}.`;
+    if (!confirm(ask)) return;
     setBusy(true);
     setError(null);
     try {
       const res = await fetch(`/api/admin/rehearsal/bookings/${id}/cancel`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: emailing, reason }),
+        body: JSON.stringify({ email: emailing, refund: refunding, reason }),
       });
       const d = await res.json().catch(() => null);
       if (!res.ok) return setError(d?.error ?? "Didn't cancel.");
+      if (d.refundError) alert(`Cancelled, but not refunded. ${d.refundError} It's under To refund on Requests, where you can try again.`);
       if (emailing && !d.emailed) alert('Cancelled, but the email to the band did not go out. Let them know yourself.');
       setOpen(false);
       router.refresh();
@@ -65,10 +81,17 @@ export default function CancelBooking({ id, label, started }: { id: number; labe
           </label>
         </>
       )}
-      {started && <p className="text-body-3 text-surface-ink/70">Already happened, so no email. Payment stays as marked.</p>}
+      {started && <p className="text-body-3 text-surface-ink/70">Already happened, so no email.{cardRefund ? '' : ' Payment stays as marked.'}</p>}
+      {cardRefund && (
+        <label className="text-body-3 flex cursor-pointer flex-wrap items-center gap-2">
+          <input type="checkbox" className="accent-surface-ink size-4" checked={refund} onChange={(e) => setRefund(e.target.checked)} />
+          Refund {cardRefund} to their card
+          {!refund && <span className="text-surface-ink/60">(it waits under To refund until you decide)</span>}
+        </label>
+      )}
       <div className="flex items-center gap-4">
         <button type="button" disabled={busy} onClick={cancel} className={buttonClassName('primary', 's')}>
-          {busy ? 'Cancelling…' : 'Cancel booking'}
+          {busy ? 'Cancelling…' : cardRefund && refund ? `Cancel and refund ${cardRefund}` : 'Cancel booking'}
         </button>
         <button type="button" disabled={busy} onClick={() => setOpen(false)} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>
           Keep it

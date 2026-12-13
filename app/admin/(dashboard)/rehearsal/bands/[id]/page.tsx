@@ -140,7 +140,7 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
                       />
                     )}
                     {status === 'confirmed' && (
-                      <CancelBooking id={b.id} label={sessionLabel(b.startsAt, b.endsAt)} started={b.startsAt <= now} />
+                      <CancelBooking id={b.id} label={sessionLabel(b.startsAt, b.endsAt)} started={b.startsAt <= now} cardRefund={b.cardCents ? money(b.cardCents) : null} />
                     )}
                   </li>
                 );

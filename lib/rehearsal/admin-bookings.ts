@@ -11,6 +11,7 @@ import type { BookingKind } from './request-rules.ts';
 import { bandPrepay } from './bands';
 import { syncFree, syncFreeForBookings } from './free-sessions-data';
 import { closeOpenPayments } from './payment-links';
+import { refundSession } from './payments';
 import { dueAt, prepayPrice, settledStatus } from './prepay.ts';
 
 // Alex adds a rehearsal himself from the admin Calendar: a band, a day and a
@@ -140,15 +141,16 @@ export async function createAdminBooking(v: AdminBookingInput, now = new Date())
 
 // Alex cancels a confirmed rehearsal (one session; a series' other sessions
 // stay). The slot frees up, any change the band asked for on it goes too, and
-// the payment record is left as it was (refunds are handled by hand). Past
+// any card payment goes back if Alex ticked Refund (else the session waits under
+// To refund). If the refund fails the session is still cancelled. Past
 // sessions can be cancelled to correct the record, but never emailed.
 export type AdminCancelOutcome =
-  | { ok: true; emailed: boolean; past: boolean }
+  | { ok: true; emailed: boolean; past: boolean; refundError: string | null }
   | { ok: false; error: string; status: number };
 
 export async function cancelAdminBooking(
   id: number,
-  opts: { email: boolean; reason: string },
+  opts: { email: boolean; refund?: boolean; reason: string },
   now = new Date(),
 ): Promise<AdminCancelOutcome> {
   const res = await sql.begin(async (tx) => {
@@ -173,8 +175,9 @@ export async function cancelAdminBooking(
   await closeOpenPayments([id]);
   await syncSeriesStatus([id]);
   await syncFreeForBookings([id]);
-  const emailed = opts.email && !res.past ? await sendAdminCancelledEmail(id, opts.reason) : false;
-  return { ok: true, emailed, past: res.past };
+  const refund = opts.refund ? await refundSession(id) : null;
+  const emailed = opts.email && !res.past ? await sendAdminCancelledEmail(id, opts.reason, refund?.ok ? refund.cents : 0) : false;
+  return { ok: true, emailed, past: res.past, refundError: refund && !refund.ok ? refund.error : null };
 }
 
 // Alex edits a confirmed rehearsal: new day, times and/or note. The booking is

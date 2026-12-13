@@ -36,6 +36,7 @@ export interface AdminBooking {
   prepay: boolean;
   bandComped: boolean;
   paidCents: number;
+  cardCents: number; // of that, paid through Square and not refunded: what Refund sends back
   dueAt: Date | null;
   payWaivedAt: Date | null;
   refundWaivedAt: Date | null;
@@ -76,7 +77,12 @@ function select() {
            b.starts_at as "startsAt", b.ends_at as "endsAt", b.status, b.expires_at as "expiresAt",
            b.price_cents as "priceCents", b.payment_method as "paymentMethod",
            b.payment_status as "paymentStatus", b.payment_provider as "paymentProvider", b.paid_at as "paidAt",
-           b.prepay, r.comped as "bandComped", b.paid_cents as "paidCents", b.due_at as "dueAt", b.pay_waived_at as "payWaivedAt",
+           b.prepay, r.comped as "bandComped", b.paid_cents as "paidCents",
+           least(b.paid_cents, (
+             select coalesce(sum(pi.amount_cents - pi.refunded_cents), 0) from rehearsal_payment_items pi
+             join rehearsal_payments p on p.id = pi.payment_id
+             where pi.booking_id = b.id and p.square_payment_id is not null
+           ))::int as "cardCents", b.due_at as "dueAt", b.pay_waived_at as "payWaivedAt",
            b.refund_waived_at as "refundWaivedAt", b.note, b.gear_needed as "gearNeeded", b.gear_notes as "gearNotes",
            b.decline_reason as "declineReason", b.request_key as "requestKey",
            b.calendar_unchecked as "calendarUnchecked", b.conflict, b.cancelled_by as "cancelledBy",
@@ -304,11 +310,16 @@ export async function refundsToGive(): Promise<AdminBooking[]> {
   `;
 }
 
-// Alex gave a hand-paid band its money back (Square refunds come in by themselves).
+// Alex gave a hand-paid band its money back. Not for money Square holds: that
+// goes back with Refund (payments.ts) or in the Square dashboard.
 export async function markRefundGiven(id: number): Promise<boolean> {
   const rows = await sql`
     update rehearsal_bookings set payment_status = 'refunded', paid_cents = 0, updated_at = now()
-    where id = ${id} and status = 'cancelled' and paid_cents > 0 and payment_provider is distinct from 'square'
+    where id = ${id} and status = 'cancelled' and paid_cents > 0
+      and not exists (
+        select 1 from rehearsal_payment_items i join rehearsal_payments p on p.id = i.payment_id
+        where i.booking_id = ${id} and p.square_payment_id is not null and i.refunded_cents < i.amount_cents
+      )
     returning id
   `;
   return rows.length > 0;

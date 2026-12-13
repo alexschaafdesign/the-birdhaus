@@ -13,12 +13,11 @@ export interface PrepayView {
   late: boolean;
   waived: boolean; // "Let it stand"
   refund: string | null; // "$50 paid by card" on a cancelled session
-  byCard: boolean; // Square tells us about the refund itself
+  cardRefund: string | null; // "$50" Refund can send back to their card; null = paid another way
 }
 
 export function prepayView(b: AdminBooking, now: Date): PrepayView {
   const owed = owedCents(b);
-  const byCard = b.paymentProvider === 'square';
   const back = b.status === 'cancelled' && b.paidCents > 0 && !b.refundWaivedAt;
   return {
     id: b.id,
@@ -28,7 +27,7 @@ export function prepayView(b: AdminBooking, now: Date): PrepayView {
     owed: owed ? `${money(owed)} due ${dueText(b.startsAt, b.dueAt, now)}` : null,
     late: owed > 0 && (!b.dueAt || b.dueAt <= now),
     waived: b.payWaivedAt !== null,
-    refund: back ? `${money(b.paidCents)} paid by ${byCard ? 'card' : (b.paymentProvider ?? 'hand')}` : null,
-    byCard,
+    refund: back ? `${money(b.paidCents)} paid by ${b.cardCents || b.paymentProvider === 'square' ? 'card' : (b.paymentProvider ?? 'hand')}` : null,
+    cardRefund: b.cardCents ? money(b.cardCents) : null,
   };
 }

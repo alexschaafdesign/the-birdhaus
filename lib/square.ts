@@ -367,6 +367,33 @@ export async function createCustomPaymentLink(v: {
   return { url: link.url, paymentLinkId: link.id, orderId: link.order_id };
 }
 
+// Sends money back to the card a payment came from. `key` must be the same when
+// retrying the same refund, so Square never makes it twice. Throws on error.
+// Square usually answers PENDING; the webhook says how it ended.
+export async function refundPayment(v: {
+  paymentId: string;
+  amountCents: number;
+  key: string;
+  reason: string;
+}): Promise<{ refundId: string; status: string }> {
+  if (!isSquareSyncEnabled()) throw new Error('[square] refunds are off here');
+  const { refund } = await squareFetch<{ refund?: { id?: string; status?: string } }>(
+    '/v2/refunds',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        idempotency_key: v.key,
+        payment_id: v.paymentId,
+        amount_money: { amount: v.amountCents, currency: 'USD' },
+        reason: v.reason.slice(0, 192),
+      }),
+    },
+    requireEnv('SQUARE_ACCESS_TOKEN'),
+  );
+  if (!refund?.id) throw new Error('[square] refund returned no id');
+  return { refundId: refund.id, status: refund.status ?? 'PENDING' };
+}
+
 export type CompletedPayment = { paymentId: string; amountCents: number; paidAt: string | null };
 
 // The completed payment on an order, or null while it's unpaid. Read-only.

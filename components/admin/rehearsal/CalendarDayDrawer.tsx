@@ -35,6 +35,7 @@ export interface DrawerDay {
     conflict: boolean;
     started: boolean;
     cancelLabel: string;
+    cardRefund: string | null;
     edit: { date: string; from: string; to: string; note: string };
   }>;
   holds: Array<{ id: number; label: string; note: string; removeLabel: string }>;
@@ -227,7 +228,7 @@ export default function CalendarDayDrawer({
                     {b.label} · {b.status}
                   </Link>
                   {b.status === 'confirmed' && <EditBooking id={b.id} label={b.cancelLabel} {...b.edit} />}
-                  {b.status === 'confirmed' && <CancelBooking id={b.id} label={b.cancelLabel} started={b.started} />}
+                  {b.status === 'confirmed' && <CancelBooking id={b.id} label={b.cancelLabel} started={b.started} cardRefund={b.cardRefund} />}
                 </li>
               ))}
             </ul>

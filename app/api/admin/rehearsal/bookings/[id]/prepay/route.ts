@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireAdmin } from '@/lib/admin-session';
 import { bookingsByIds, markRefundGiven, setBookingPrice, waiveDue, waiveRefund } from '@/lib/rehearsal/decisions';
-import { checkOpenPayments, confirmSettled, waitingToPay } from '@/lib/rehearsal/payments';
+import { checkOpenPayments, confirmSettled, refundSession, waitingToPay } from '@/lib/rehearsal/payments';
 
 // Alex's side of a session paid online first: change its price, let it stand
 // unpaid, or settle what happens to the money after a cancellation.
@@ -26,6 +26,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const waiting = await waitingToPay(booking.bandId);
     ok = await waiveDue(id);
     await confirmSettled(waiting);
+  } else if (body?.action === 'refund') {
+    const refund = await refundSession(id);
+    if (!refund.ok) return NextResponse.json({ error: refund.error }, { status: refund.status });
+    ok = true;
   } else if (body?.action === 'refunded') {
     ok = await markRefundGiven(id);
   } else if (body?.action === 'norefund') {

@@ -233,7 +233,7 @@ export default function RehearsalRequests({
             To refund <span className="text-surface-ink/60">({refunds.length})</span>
           </h2>
           <p className="text-body-3 text-surface-ink/60">
-            Cancelled after paying. Refund card payments in the Square dashboard and they drop off this list by themselves.
+            Cancelled after paying. Refund sends a card payment back through Square.
           </p>
           <ul className="divide-y divide-surface-ink/20 border border-surface-ink text-body-3">
             {refunds.map((r) => (

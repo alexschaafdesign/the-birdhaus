@@ -65,7 +65,19 @@ export default function PrepayControls({ view: v }: { view: PrepayView }) {
       {v.refund && (
         <>
           <span className="font-bold">{v.refund}</span>
-          {!v.byCard && (
+          {v.cardRefund && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (confirm(`Refund ${v.cardRefund} to their card? This can't be undone.`)) act({ action: 'refund' });
+              }}
+              className={link}
+            >
+              {busy ? 'Working…' : `Refund ${v.cardRefund}`}
+            </button>
+          )}
+          {!v.cardRefund && (
             <button type="button" disabled={busy} onClick={() => act({ action: 'refunded' })} className={link}>
               I refunded it
             </button>

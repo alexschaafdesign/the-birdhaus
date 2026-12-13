@@ -775,7 +775,7 @@ export async function sendBandCancelledEmail(id: number): Promise<boolean> {
   }
   // They'd already paid: Alex gives it back himself.
   const refund = b.paidCents
-    ? `They've paid ${money(b.paidCents)}${b.paymentProvider ? ` by ${b.paymentProvider === 'square' ? 'Square' : b.paymentProvider}` : ''}, so they're owed a refund.${b.paymentProvider === 'square' ? ' Refund it in the Square dashboard and the site picks it up.' : ''}`
+    ? `They've paid ${money(b.paidCents)}${b.paymentProvider ? ` by ${b.paymentProvider === 'square' ? 'Square' : b.paymentProvider}` : ''}, so they're owed a refund.${b.cardCents ? ' Press Refund next to it under To refund.' : ''}`
     : '';
   const html = emailDocument({
     variant: 'admin',
@@ -800,7 +800,7 @@ export async function sendBandCancelledEmail(id: number): Promise<boolean> {
 
 // --- 4b. Alex cancelled -> band -----------------------------------------------------
 
-export async function sendAdminCancelledEmail(id: number, reason: string): Promise<boolean> {
+export async function sendAdminCancelledEmail(id: number, reason: string, refundCents = 0): Promise<boolean> {
   const [b] = await bookingsByIds([id]);
   if (!b || b.status !== 'cancelled') return false;
   const band = await bandContact(b.bandId);
@@ -810,15 +810,17 @@ export async function sendAdminCancelledEmail(id: number, reason: string): Promi
   const what = b.kind === 'tour' ? 'tour' : 'rehearsal';
   const line = `Sorry, I've had to cancel your ${what}:`;
   const why = reason.trim();
+  const back = refundCents ? `Your ${money(refundCents)} is on its way back to your card. It can take a few business days to show up.` : '';
   const next = link ? "Grab another time on your booking page, or reply and we'll figure something out." : "Reply and we'll figure something out.";
   const html = bandEmail(`Your ${what} is cancelled`, [
     emailP(esc(hi)),
     emailP(esc(line)),
     emailP(`<strong>${esc(when)}</strong>`),
     why ? paragraphs(why) : '',
+    back ? emailP(esc(back)) : '',
     link ? emailP(`${emailLink(link, 'Grab another time')}, or reply and we'll figure something out.`) : emailP(esc(next)),
   ]);
-  const text = [hi, '', line, when, ...(why ? ['', why] : []), '', next, ...(link ? [link] : []), '', SIGN].join('\n') + emailTextFooter();
+  const text = [hi, '', line, when, ...(why ? ['', why] : []), ...(back ? ['', back] : []), '', next, ...(link ? [link] : []), '', SIGN].join('\n') + emailTextFooter();
   const ok = await send({
     template: 'rehearsal-cancelled-by-admin',
     to: band.email,

@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import type { TransactionSql } from 'postgres';
 import { sql } from '../db';
 import { sendAdminAlertEmail } from '../alerts';
 import { SITE_URL } from '../site';
-import { createCustomPaymentLink, findOrderPayment, isSquareSyncEnabled } from '../square';
+import { createCustomPaymentLink, findOrderPayment, isSquareSyncEnabled, refundPayment } from '../square';
 import { bookingsByIds } from './decisions';
 import { sendApprovedEmail, sendPaidEmail } from './emails';
 import { money, sessionLabel } from './format.ts';
@@ -16,7 +17,7 @@ import { afterRefund, allocateRefund, isCleared, owedCents, settledStatus } from
 // A payment is recorded once, whichever tells us first: Square's webhook, the
 // band coming back from checkout, or the daily job. Anything that doesn't add
 // up (paid twice, paid after it was cancelled, wrong amount) is kept on the
-// payment and emailed to Alex; nothing is refunded automatically.
+// payment and emailed to Alex; nothing is refunded unless Alex says so.
 
 export const MAX_SESSIONS_PER_PAYMENT = 12;
 
@@ -249,13 +250,131 @@ export interface SquareRefund {
   status: string;
 }
 
-// Records a refund Alex made in Square. False = not a rehearsal payment.
+const FAILED = new Set(['FAILED', 'REJECTED']);
+
+export type RefundOutcome = { ok: true; cents: number } | { ok: false; error: string; status: number };
+
+// Alex refunds a cancelled session from admin: everything it still holds in
+// card payments goes back to the card. Counted as soon as Square accepts it;
+// the webhook then changes nothing, unless Square turns it down later.
+// The payment stays locked while Square answers, so pressing twice (or the
+// webhook getting here first) can't count it twice.
+export async function refundSession(bookingId: number): Promise<RefundOutcome> {
+  if (!isSquareSyncEnabled()) return { ok: false, status: 503, error: 'Refunds only work on the live site.' };
+  const payments = await sql<{ id: number; bandId: number }[]>`
+    select p.id::int as id, p.band_id::int as "bandId"
+    from rehearsal_payment_items i join rehearsal_payments p on p.id = i.payment_id
+    where i.booking_id = ${bookingId} and p.square_payment_id is not null and i.refunded_cents < i.amount_cents
+    order by p.id
+  `;
+  let cents = 0;
+  let error: string | null = null;
+  for (const { id: paymentId } of payments) {
+    try {
+      const sent = await sql.begin(async (tx) => {
+        const [p] = await tx<{ squareId: string }[]>`
+          select square_payment_id as "squareId" from rehearsal_payments where id = ${paymentId} for update
+        `;
+        const [b] = await tx<{ leftCents: number; catalogueId: string; status: string; paymentStatus: string; priceCents: number; paidCents: number }[]>`
+          select i.amount_cents - i.refunded_cents as "leftCents", b.catalogue_id as "catalogueId", b.status,
+                 b.payment_status as "paymentStatus", b.price_cents as "priceCents", b.paid_cents as "paidCents"
+          from rehearsal_payment_items i join rehearsal_bookings b on b.id = i.booking_id
+          where i.payment_id = ${paymentId} and b.id = ${bookingId}
+          for update of b
+        `;
+        // Never more than the session is down as paid.
+        const amount = b?.status === 'cancelled' ? Math.min(b.leftCents, b.paidCents) : 0;
+        if (amount <= 0) return { cents: 0, failed: false };
+        const [{ n }] = await tx<{ n: number }[]>`
+          select count(*)::int as n from rehearsal_refunds where payment_id = ${paymentId} and booking_id = ${bookingId}
+        `;
+        const r = await refundPayment({
+          paymentId: p.squareId,
+          amountCents: amount,
+          key: `rehearsal-${paymentId}-${bookingId}-${n}`,
+          reason: `Rehearsal ${b.catalogueId} cancelled`,
+        });
+        const failed = FAILED.has(r.status);
+        await tx`
+          insert into rehearsal_refunds (square_refund_id, payment_id, amount_cents, booking_id, failed_at)
+          values (${r.refundId}, ${paymentId}, ${amount}, ${bookingId}, ${failed ? new Date() : null})
+        `;
+        if (failed) return { cents: 0, failed };
+        await applyRefund(tx, paymentId, { ...b, bookingId }, amount);
+        return { cents: amount, failed };
+      });
+      cents += sent.cents;
+      if (sent.failed) error = 'Square turned the refund down.';
+    } catch (e) {
+      console.error(`[rehearsal] refund of booking ${bookingId} (payment ${paymentId}) failed`, e);
+      error = 'The refund didn’t go through.';
+    }
+  }
+  if (payments.length) await syncFree([payments[0].bandId]);
+  if (error) return { ok: false, status: 502, error: cents ? `${error} ${money(cents)} of it did.` : error };
+  if (cents === 0) return { ok: false, status: 409, error: 'There’s no card payment left to refund on that session.' };
+  return { ok: true, cents };
+}
+
+// One session's part of a refund: on the payment, the booking and, once all of
+// it has gone back, the payment's status.
+async function applyRefund(
+  tx: TransactionSql,
+  paymentId: number,
+  b: { bookingId: number; status: string; paymentStatus: string; priceCents: number; paidCents: number },
+  cents: number,
+): Promise<void> {
+  const next = afterRefund(b, cents);
+  await tx`
+    update rehearsal_payment_items set refunded_cents = refunded_cents + ${cents}
+    where payment_id = ${paymentId} and booking_id = ${b.bookingId}
+  `;
+  await tx`
+    update rehearsal_bookings
+    set paid_cents = ${next.paidCents}, price_cents = ${next.priceCents}, payment_status = ${next.paymentStatus}, updated_at = now()
+    where id = ${b.bookingId}
+  `;
+  await tx`
+    update rehearsal_payments set status = 'refunded'
+    where id = ${paymentId} and not exists (
+      select 1 from rehearsal_payment_items i where i.payment_id = ${paymentId} and i.refunded_cents < i.amount_cents
+    )
+  `;
+}
+
+// Square turned down a refund it had accepted: the session holds the money
+// again, so it goes back on To refund.
+async function undoRefund(tx: TransactionSql, refundId: string): Promise<string> {
+  const [r] = await tx<{ paymentId: number; bookingId: number; cents: number }[]>`
+    update rehearsal_refunds set failed_at = now()
+    where square_refund_id = ${refundId} and booking_id is not null and failed_at is null
+    returning payment_id::int as "paymentId", booking_id::int as "bookingId", amount_cents as cents
+  `;
+  if (!r) return '';
+  await tx`
+    update rehearsal_payment_items set refunded_cents = refunded_cents - ${r.cents}
+    where payment_id = ${r.paymentId} and booking_id = ${r.bookingId}
+  `;
+  await tx`update rehearsal_payments set status = 'paid' where id = ${r.paymentId}`;
+  const [b] = await tx<{ catalogueId: string }[]>`
+    update rehearsal_bookings
+    set paid_cents = paid_cents + ${r.cents},
+        payment_status = case when payment_status = 'refunded' then 'paid' else payment_status end, updated_at = now()
+    where id = ${r.bookingId}
+    returning catalogue_id as "catalogueId"
+  `;
+  return `Square couldn’t refund ${money(r.cents)} for ${b.catalogueId}, so the band doesn’t have it. It’s back under To refund. Try again there, or look at it in the Square dashboard.`;
+}
+
+// Records how a refund ended, from Square's webhook: ones Alex made in the
+// Square dashboard, and ones from here. False = not a rehearsal payment.
 export async function recordRefund(v: SquareRefund): Promise<boolean> {
   const res = await sql.begin(async (tx) => {
     const [p] = await tx<{ id: number; bandId: number }[]>`
       select id::int as id, band_id::int as "bandId" from rehearsal_payments where square_payment_id = ${v.paymentId} for update
     `;
     if (!p) return null;
+    if (FAILED.has(v.status)) return { bandId: p.bandId, problem: await undoRefund(tx, v.refundId) };
     // Square sends a refund as pending first; only count it once it's through.
     if (v.status !== 'COMPLETED') return { bandId: p.bandId, problem: '' };
     const added = await tx`
@@ -284,24 +403,8 @@ export async function recordRefund(v: SquareRefund): Promise<boolean> {
       };
     }
     for (const part of parts) {
-      const b = items.find((i) => i.bookingId === part.bookingId)!;
-      const next = afterRefund(b, part.cents);
-      await tx`
-        update rehearsal_payment_items set refunded_cents = refunded_cents + ${part.cents}
-        where payment_id = ${p.id} and booking_id = ${part.bookingId}
-      `;
-      await tx`
-        update rehearsal_bookings
-        set paid_cents = ${next.paidCents}, price_cents = ${next.priceCents}, payment_status = ${next.paymentStatus}, updated_at = now()
-        where id = ${part.bookingId}
-      `;
+      await applyRefund(tx, p.id, items.find((i) => i.bookingId === part.bookingId)!, part.cents);
     }
-    await tx`
-      update rehearsal_payments set status = 'refunded'
-      where id = ${p.id} and not exists (
-        select 1 from rehearsal_payment_items i where i.payment_id = ${p.id} and i.refunded_cents < i.amount_cents
-      )
-    `;
     return { bandId: p.bandId, problem: '' };
   });
   if (!res) return false;

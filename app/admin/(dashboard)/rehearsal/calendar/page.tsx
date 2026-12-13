@@ -8,7 +8,7 @@ import { listHolds } from '@/lib/rehearsal/holds';
 import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { listBands } from '@/lib/rehearsal/bands';
-import { sessionLabel, timeRange } from '@/lib/rehearsal/format';
+import { money, sessionLabel, timeRange } from '@/lib/rehearsal/format';
 import TourBadge from '@/components/admin/rehearsal/TourBadge';
 import CalendarDayDrawer, { type DrawerDay } from '@/components/admin/rehearsal/CalendarDayDrawer';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
@@ -133,6 +133,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
           conflict: b.conflict,
           started: b.startsAt <= now,
           cancelLabel: `${b.bandName}, ${sessionLabel(b.startsAt, b.endsAt)}`,
+          cardRefund: b.cardCents ? money(b.cardCents) : null,
           edit: { date: chicagoDate(b.startsAt), from: chicagoTime(b.startsAt), to: chicagoTime(b.endsAt), note: b.note },
         })),
         holds: drawer.holds.map((h) => ({
