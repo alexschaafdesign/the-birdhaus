@@ -16,6 +16,7 @@ export interface BandForPage {
   doorCode: string; // '' = none; the page shows it only with a live confirmed booking
   prepay: boolean; // pays through Square before each session (prepay.ts)
   comped: boolean; // not charged: the page says "No charge" instead of asking for payment
+  specialRateCents: number | null; // fixed price per session; only shown to them when they pay online
 }
 
 export interface BandListRow {
@@ -45,7 +46,7 @@ export async function getBandByToken(token: string): Promise<BandForPage | null>
   const [row] = await sql<BandForPage[]>`
     select b.id::int as id, b.name, b.contact_name as "contactName",
            b.default_gear_needed as "defaultGearNeeded", b.default_gear_notes as "defaultGearNotes",
-           b.door_code as "doorCode", b.comped, b.prepay
+           b.door_code as "doorCode", b.comped, b.prepay, b.special_rate_cents as "specialRateCents"
     from rehearsal_band_links l
     join rehearsal_bands b on b.id = l.band_id
     where l.token = ${token} and l.revoked_at is null and b.archived_at is null

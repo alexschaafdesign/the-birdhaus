@@ -7,7 +7,7 @@ import { FORM } from '@/components/night/form';
 import { describeRule, occurrenceStarts, type Freq, type SeriesRule } from '@/lib/rehearsal/series';
 import { TOUR_MINUTES, planRequest, type BookingKind, type RequestItem } from '@/lib/rehearsal/request-rules';
 import { changeLengths, onGrid, startOptions, subtract } from '@/lib/rehearsal/availability';
-import { estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
+import { dollars, estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
 import type { FreeCard } from '@/lib/rehearsal/free-sessions';
 import type { PaymentLabel, PaymentTone } from '@/lib/rehearsal/payment-label';
 import PaySessions, { type PayableView } from './PaySessions';
@@ -82,6 +82,7 @@ export interface BookingViewProps {
   past: PastSession[]; // sessions that ended more than a day ago, newest first
   toPay: PayableView[]; // sessions to pay for online, soonest first
   paysOnline: boolean; // new bookings are paid through Square once approved
+  onlineRateCents: number | null; // their own price per session when paying online; null = the rate card
   justPaid: boolean; // back from Square
   freeCards: FreeCard[]; // count toward a free session; empty = doesn't apply to this band
   paymentsEnabled: boolean; // off = no prices or payment choice anywhere on the page
@@ -1658,7 +1659,11 @@ export default function BookingView(props: BookingViewProps) {
                         {skipped.length ? ` · skipped: ${skipped.map((s) => dayLabel(s.start.toISOString())).join(', ')}` : ''}
                       </span>
                     )}
-                    {props.rates && !props.paymentsEnabled && (
+                    {props.onlineRateCents !== null ? (
+                      <span className="text-data-caption-13 opacity-70">
+                        Your rate: {dollars(props.onlineRateCents)} a session. You’ll pay online once Alex approves.
+                      </span>
+                    ) : props.rates && !props.paymentsEnabled && (
                       <span className="text-data-caption-13 opacity-70">
                         {estimateLine(i.minutes, props.rates)}
                         {props.paysOnline ? '. You’ll pay online once Alex approves.' : SOFT}

@@ -189,6 +189,7 @@ export default async function RehearsalBookingPage({
       }),
     toPay,
     paysOnline: band.prepay && !band.comped,
+    onlineRateCents: band.prepay && !band.comped ? band.specialRateCents : null,
     justPaid: (await searchParams).paid === '1',
     freeCards: free.cards,
     past: past.map((b) => ({
