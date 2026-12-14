@@ -233,7 +233,7 @@ export const SHOW_COLUMNS = [
   'photo_credit', 'content_markdown', 'announced', 'created_at', 'updated_at', 'sound_engineer_name',
   'target_band_count', 'ignored_health_checks', 'advance_sent', 'square_item_id', 'square_image_id',
   'share_token', 'walkin_count', 'door_token', 'door_person_name', 'ticket_limit', 'photographer_id',
-  'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer',
+  'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer', 'confirmation_note',
 ];
 
 // The show's series memberships as JSON (Show.series), first-joined first.
@@ -288,6 +288,16 @@ export function videosJoinFragment() {
       where sv.show_id = shows.id
     ), '[]'::json) as videos
   `;
+}
+
+// The show's own note for its confirmation emails (RSVP and donation). Read on
+// its own, not part of Show: it's for people who signed up, and Show objects
+// feed public pages.
+export async function getConfirmationNote(showId: number): Promise<string | null> {
+  const [row] = await sql<{ note: string | null }[]>`
+    select confirmation_note as note from shows where id = ${showId}
+  `;
+  return row?.note ?? null;
 }
 
 export async function getAllShows(): Promise<Show[]> {

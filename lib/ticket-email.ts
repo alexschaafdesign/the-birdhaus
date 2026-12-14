@@ -5,7 +5,7 @@
 
 import { getResendClient } from './email';
 import { SITE_URL } from './site';
-import { emailButton, emailDocument, emailP, emailTextFooter } from './email-layout';
+import { emailButton, emailDocument, emailP, emailPlainText, emailTextFooter } from './email-layout';
 
 const BCC_EMAIL = 'alex@thebirdhaus.org';
 
@@ -30,12 +30,14 @@ export type DonationEmailInput = {
   slug: string;
   quantity: number;
   amountCents: number;
+  // The show's own note (shows.confirmation_note), right after the thanks line.
+  note?: string | null;
 };
 
 // The donation confirmation (2027 email shell, lib/email-layout). Copy as
 // updated in #30; the layout is new.
 export function renderDonationConfirmationEmail(input: DonationEmailInput): { subject: string; html: string; text: string } {
-  const { showTitle, showDate, doorsTime, showTime, slug, quantity, amountCents } = input;
+  const { showTitle, showDate, doorsTime, showTime, slug, quantity, amountCents, note } = input;
   const formattedDate = formatShowDate(showDate);
   const dollars = `$${(amountCents / 100).toFixed(amountCents % 100 === 0 ? 0 : 2)}`;
   const spots = quantity === 1 ? 'Your spot is' : `Your ${quantity} spots are`;
@@ -55,6 +57,7 @@ export function renderDonationConfirmationEmail(input: DonationEmailInput): { su
       emailP(
         `Thanks for your ${esc(dollars)} donation for <strong>${esc(showTitle)}</strong> on ${esc(formattedDate)}. ${spots} locked in!`
       ) +
+      emailPlainText(note ?? '') +
       emailP(`the BIRDHAUS is located at <strong>${address}</strong>, ${findIt}`) +
       (doorsTime && showTime
         ? emailP(`Doors open at <strong>${esc(doorsTime)}</strong> and music starts at <strong>${esc(showTime)}</strong>.`)
@@ -70,6 +73,7 @@ export function renderDonationConfirmationEmail(input: DonationEmailInput): { su
       'hi!',
       '',
       `Thanks for your ${dollars} donation for ${showTitle} on ${formattedDate}. ${spots} locked in!`,
+      ...(note?.trim() ? ['', note.trim()] : []),
       '',
       `the BIRDHAUS is located at ${address}, ${findIt}`,
       ...(doorsTime && showTime ? ['', `Doors open at ${doorsTime} and music starts at ${showTime}.`] : []),

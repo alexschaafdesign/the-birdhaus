@@ -216,10 +216,10 @@ export async function POST(request: Request) {
   for (const purchase of claimed) {
     try {
       const [show] = await sql<
-        { title: string; date: string; doorsTime: string | null; showTime: string | null; slug: string }[]
+        { title: string; date: string; doorsTime: string | null; showTime: string | null; slug: string; note: string | null }[]
       >`
         select title, date::text as date, doors_time as "doorsTime",
-          show_time as "showTime", slug
+          show_time as "showTime", slug, confirmation_note as note
         from shows where id = ${purchase.showId}
       `;
       if (show) {
@@ -232,6 +232,7 @@ export async function POST(request: Request) {
           slug: show.slug,
           quantity: purchase.quantity,
           amountCents: purchase.amountCents,
+          note: show.note,
         });
       }
     } catch (err) {

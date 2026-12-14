@@ -126,7 +126,8 @@ export async function POST(request: Request) {
           slug, title, date, doors_time, show_time, flyer, bands, description,
           photographer, photographer_id, rsvp_url, ticket_url, external_ticket_url, rsvp_form,
           videos, audio, photos, photo_folder, photo_credit, content_markdown, announced,
-          sound_engineer_name, door_person_name, target_band_count, advance_sent, needs_sound_engineer
+          sound_engineer_name, door_person_name, target_band_count, advance_sent, needs_sound_engineer,
+          confirmation_note
         )
         values (
           ${slug}, ${title}, ${date}, ${nullableTrim(body.doorsTime)}, ${nullableTrim(body.showTime)},
@@ -136,7 +137,8 @@ export async function POST(request: Request) {
           ${videosJson}, ${tx.json(audio)}, ${tx.json(photos)},
           ${nullableTrim(body.photoFolder)}, ${nullableTrim(body.photoCredit)},
           ${typeof body.content === 'string' ? body.content : ''}, ${announced},
-          ${nullableTrim(body.soundEngineerName)}, ${nullableTrim(body.doorPersonName)}, ${targetBandCount}, ${advanceSent}, ${needsSoundEngineer}
+          ${nullableTrim(body.soundEngineerName)}, ${nullableTrim(body.doorPersonName)}, ${targetBandCount}, ${advanceSent}, ${needsSoundEngineer},
+          ${nullableTrim(body.confirmationNote)}
         )
         returning ${tx(SHOW_COLUMNS)}, bands, videos, date::text as date
       `;

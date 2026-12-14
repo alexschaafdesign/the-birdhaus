@@ -164,6 +164,7 @@ export interface ShowFormInitialValues {
   ticketUrl?: string | null;
   externalTicketUrl?: string | null;
   ticketLimit?: number | null;
+  confirmationNote?: string | null;
   rsvpForm?: boolean;
   videos?: Array<{ youtube: string; title: string; bandIds?: number[] }>;
   audio?: Array<{ bandcamp: string; title: string; bandId?: number }>;
@@ -217,6 +218,8 @@ interface FormState {
   ticketMode: TicketMode;
   // Online ticket cap as a string ('' = no cap) so the input can be cleared.
   ticketLimit: string;
+  // Added to this show's RSVP and donation confirmation emails.
+  confirmationNote: string;
   videos: Video[];
   // Gallery photos with their per-photo photographer credit (id only; name is
   // cached separately for display). Uploading is the only way to add.
@@ -307,7 +310,7 @@ const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
     'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'status',
     'advanceSent', 'bands', 'targetBandCount', 'description', 'series',
     // Tickets, at the bottom of the Overview.
-    'ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm',
+    'ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm', 'confirmationNote',
   ],
   // Not 'announced': an existing show is announced from the workspace header
   // (AnnounceButton), which saves at once. Sending it here would let a form
@@ -378,6 +381,7 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
       initial?.ticketLimit === null || initial?.ticketLimit === undefined
         ? ''
         : String(initial.ticketLimit),
+    confirmationNote: initial?.confirmationNote ?? '',
     videos,
     photos: (initial?.photos ?? []).map((p) => {
       if (typeof p === 'string') return { url: p, photographerId: null };
@@ -911,6 +915,7 @@ export default function ShowForm({
       // The RSVP form follows the ticket choice: off only for a promoter's
       // show, whose page shows their ticket link instead.
       rsvpForm: form.ticketMode !== 'external',
+      confirmationNote: form.confirmationNote.trim(),
       videos: form.videos
         // Title is optional — keep any row that has a YouTube URL so a
         // blank title no longer silently drops the video on save.
@@ -2004,6 +2009,24 @@ export default function ShowForm({
               })()
             )}
             {squareMsg && <p className="text-data-caption-13 text-surface-ink/60">{squareMsg}</p>}
+          </div>
+        )}
+
+        {/* A promoter's show has no RSVP form or donations here, so no emails. */}
+        {form.ticketMode !== 'external' && (
+          <div className="mt-4">
+            <label htmlFor="show-confirmation-note" className={FORM.label}>Note for the confirmation email</label>
+            <textarea
+              id="show-confirmation-note"
+              rows={5}
+              value={form.confirmationNote}
+              onChange={(e) => set('confirmationNote', e.target.value)}
+              className={`${inputClass} w-full`}
+            />
+            <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+              Optional. Goes near the top of the email people get when they RSVP or donate, above the address and
+              house info. Only emails sent after you save include it.
+            </p>
           </div>
         )}
       </Section>

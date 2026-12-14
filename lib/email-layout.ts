@@ -90,6 +90,16 @@ export function emailP(html: string, extra = ''): string {
   return `<p class="bh-t" style="margin:0 0 16px;${TEXT}${extra}">${html}</p>`;
 }
 
+/** Plain text someone typed in the admin, as body paragraphs: escaped, blank
+ *  lines split paragraphs, single newlines are line breaks. */
+export function emailPlainText(text: string): string {
+  return escapeEmail(text.replace(/\r\n?/g, '\n').trim())
+    .split(/\n{2,}/)
+    .filter(Boolean)
+    .map((paragraph) => emailP(paragraph.replace(/\n/g, '<br>')))
+    .join('');
+}
+
 /** A small, quieter paragraph (fine print, "or paste this link"). */
 export function emailSmall(html: string): string {
   return `<p class="bh-m" style="margin:0 0 12px;font-family:${EMAIL_FONT};color:${C.meta};font-size:13px;line-height:1.55;word-break:break-word;">${html}</p>`;

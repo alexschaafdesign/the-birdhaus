@@ -3,7 +3,7 @@ import { isOwnTicketsUrl } from './donation-tiers';
 import type { Show } from './shows';
 import { splitName } from './name';
 import { SITE_URL } from './site';
-import { emailButton, emailDocument, emailImage, emailList, emailP, emailSmall, emailTextFooter, escapeEmail } from './email-layout';
+import { emailButton, emailDocument, emailImage, emailList, emailP, emailPlainText, emailSmall, emailTextFooter, escapeEmail } from './email-layout';
 
 const BCC_EMAIL = 'alex@thebirdhaus.org';
 
@@ -26,7 +26,9 @@ export function renderRsvpConfirmationEmail(
   show: Show,
   name: string,
   // The party size RSVP'd, so the donate link opens /tickets at that quantity.
-  guests = 1
+  guests = 1,
+  // The show's own note (shows.confirmation_note), right after the thanks line.
+  note: string | null = null
 ): { subject: string; html: string; text: string } {
   const showName = show.title;
   const formattedDate = formatShowDate(show.date);
@@ -70,6 +72,7 @@ export function renderRsvpConfirmationEmail(
       (flyerUrl ? emailImage(flyerUrl, `${showName} flyer`) : '') +
       emailP(e(greeting)) +
       emailP(`Thanks for RSVPing for <strong>${e(showName)}</strong> on ${e(formattedDate)}!`) +
+      emailPlainText(note ?? '') +
       emailP(`the BIRDHAUS is located at <strong>${address}</strong>, ${findIt}`) +
       (doorsTime && showTime
         ? emailP(`Doors open at <strong>${e(doorsTime)}</strong> and music starts at <strong>${e(showTime)}</strong>.`)
@@ -89,6 +92,7 @@ export function renderRsvpConfirmationEmail(
       greeting,
       '',
       `Thanks for RSVPing for ${showName} on ${formattedDate}!`,
+      ...(note?.trim() ? ['', note.trim()] : []),
       '',
       `the BIRDHAUS is located at ${address}, ${findIt}`,
       ...(doorsTime && showTime ? ['', `Doors open at ${doorsTime} and music starts at ${showTime}.`] : []),
@@ -186,16 +190,18 @@ export async function sendRsvpConfirmationEmail({
   name,
   email,
   guests = 1,
+  note = null,
 }: {
   show: Show;
   name: string;
   email: string;
   guests?: number;
+  note?: string | null;
 }): Promise<void> {
   const from = process.env.RESEND_FROM_EMAIL;
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
-  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests);
+  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests, note);
   const { error } = await getResendClient('rsvp-confirmation').emails.send({
     from,
     to: email,

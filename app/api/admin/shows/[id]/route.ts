@@ -56,6 +56,7 @@ const TEXT_FIELD_MAP: Record<string, string> = {
   photoCredit: 'photo_credit',
   content: 'content_markdown',
   doorPersonName: 'door_person_name',
+  confirmationNote: 'confirmation_note',
 };
 
 function parseId(id: string): number | null {

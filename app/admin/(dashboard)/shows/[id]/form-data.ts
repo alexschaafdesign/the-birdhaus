@@ -52,6 +52,7 @@ export interface ShowRow {
   square_item_id: string | null;
   square_image_id: string | null;
   ticket_limit: number | null;
+  confirmation_note: string | null;
 }
 
 export interface ShowFormData {
@@ -154,6 +155,7 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     externalTicketUrl: row.external_ticket_url,
     ticketLimit: row.ticket_limit,
     rsvpForm: row.rsvp_form,
+    confirmationNote: row.confirmation_note,
     videos: (row.videos as ShowFormInitialValues['videos']) ?? [],
     audio: (row.audio as ShowFormInitialValues['audio']) ?? [],
     photos: photoEntries.map((p) => ({
