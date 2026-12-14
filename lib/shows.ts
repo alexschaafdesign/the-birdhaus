@@ -58,6 +58,8 @@ export interface Show {
   targetBandCount: number;
   ignoredHealthChecks: string[];
   advanceSent?: boolean;
+  // The home and series lists show the title instead of the band names (150).
+  titleInLists: boolean;
   // Cap on online ticket sales. undefined = no cap. See migration 073 and
   // getTicketAvailability().
   ticketLimit?: number;
@@ -103,6 +105,7 @@ interface ShowRow {
   target_band_count: number;
   ignored_health_checks: unknown;
   advance_sent: boolean;
+  title_in_lists: boolean;
   ticket_limit: number | null;
   series?: unknown;
 }
@@ -150,6 +153,7 @@ async function rowToShow(row: ShowRow, renderContent = false): Promise<Show> {
     targetBandCount: row.target_band_count,
     ignoredHealthChecks: (row.ignored_health_checks as string[]) ?? [],
     advanceSent: row.advance_sent,
+    titleInLists: row.title_in_lists,
     ticketLimit: row.ticket_limit ?? undefined,
     series: ((row.series as Array<{ seriesId: number | string; slug: string; name: string; nightNumber?: number }>) ?? []).map(
       (m) => ({ ...m, seriesId: Number(m.seriesId) })
@@ -234,6 +238,7 @@ export const SHOW_COLUMNS = [
   'target_band_count', 'ignored_health_checks', 'advance_sent', 'square_item_id', 'square_image_id',
   'share_token', 'walkin_count', 'door_token', 'door_person_name', 'ticket_limit', 'photographer_id',
   'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer', 'confirmation_note',
+  'title_in_lists',
 ];
 
 // The show's series memberships as JSON (Show.series), first-joined first.

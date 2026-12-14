@@ -102,6 +102,7 @@ export async function POST(request: Request) {
   const advanceSent = Boolean(body?.advanceSent);
   // Opt-in: only flagged shows go in the sound-coverage queue (and email it).
   const needsSoundEngineer = Boolean(body?.needsSoundEngineer);
+  const titleInLists = Boolean(body?.titleInLists);
   const seriesMemberships = parseSeriesMemberships(body?.series);
   if (seriesMemberships === 'invalid') {
     return NextResponse.json({ error: 'Invalid series' }, { status: 400 });
@@ -127,7 +128,7 @@ export async function POST(request: Request) {
           photographer, photographer_id, rsvp_url, ticket_url, external_ticket_url, rsvp_form,
           videos, audio, photos, photo_folder, photo_credit, content_markdown, announced,
           sound_engineer_name, door_person_name, target_band_count, advance_sent, needs_sound_engineer,
-          confirmation_note
+          confirmation_note, title_in_lists
         )
         values (
           ${slug}, ${title}, ${date}, ${nullableTrim(body.doorsTime)}, ${nullableTrim(body.showTime)},
@@ -138,7 +139,7 @@ export async function POST(request: Request) {
           ${nullableTrim(body.photoFolder)}, ${nullableTrim(body.photoCredit)},
           ${typeof body.content === 'string' ? body.content : ''}, ${announced},
           ${nullableTrim(body.soundEngineerName)}, ${nullableTrim(body.doorPersonName)}, ${targetBandCount}, ${advanceSent}, ${needsSoundEngineer},
-          ${nullableTrim(body.confirmationNote)}
+          ${nullableTrim(body.confirmationNote)}, ${titleInLists}
         )
         returning ${tx(SHOW_COLUMNS)}, bands, videos, date::text as date
       `;

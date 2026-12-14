@@ -175,3 +175,10 @@ export function namedTitle(show: Pick<Show, 'title' | 'bands'>): string | null {
 export function bandNames(show: Pick<Show, 'bands'>): string[] {
   return show.bands.map(billedName);
 }
+
+// The one line a show goes by in the home and series lists: its lineup, or
+// its title when the show form's "Show this title in the show list" is ticked
+// (shows.title_in_lists) or there are no bands yet.
+export function listName(show: Pick<Show, 'title' | 'bands' | 'titleInLists'>): string {
+  return (show.titleInLists && show.title.trim()) || bandNames(show).join(' · ') || show.title;
+}

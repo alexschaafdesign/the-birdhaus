@@ -185,6 +185,7 @@ export interface ShowFormInitialValues {
   targetBandCount?: number;
   advanceSent?: boolean;
   needsSoundEngineer?: boolean;
+  titleInLists?: boolean;
   soundEngineers?: Array<{ soundEngineerId?: number | null; name: string; status: SoundEngineerStatus }>;
   squareItemId?: string | null;
   squareImageId?: string | null;
@@ -205,6 +206,8 @@ interface FormState {
   title: string;
   // false = the title follows the lineup (lineupTitle) until it's edited.
   titleTouched: boolean;
+  // The home and series lists show the title instead of the band names.
+  titleInLists: boolean;
   date: string;
   doorsTime: string;
   showTime: string;
@@ -307,7 +310,7 @@ type FormPart = 'overview' | 'lineup' | 'tickets' | 'archive';
 // The PATCH fields each section owns.
 const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
   overview: [
-    'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'status',
+    'title', 'titleInLists', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'status',
     'advanceSent', 'bands', 'targetBandCount', 'description', 'series',
     // Tickets, at the bottom of the Overview.
     'ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm', 'confirmationNote',
@@ -368,6 +371,7 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
     // A saved title that isn't the lineup spelled out was written by hand: keep
     // it. One saved in the older "A, B, and C" form still follows the lineup.
     titleTouched: Boolean(savedTitle) && !isLineupTitle(savedTitle, bands.map(billedName)),
+    titleInLists: initial?.titleInLists ?? false,
     date: initial?.date ?? '',
     doorsTime: initial?.scheduleTimes?.doorsTime ?? initial?.doorsTime ?? '',
     showTime: initial?.scheduleTimes?.showTime ?? initial?.showTime ?? '',
@@ -889,6 +893,7 @@ export default function ShowForm({
 
     const fullPayload: Record<string, unknown> = {
       title: form.title.trim(),
+      titleInLists: form.titleInLists,
       slug: slugify(form.slug) || undefined,
       date: form.date,
       // Send these nullable text fields even when blank (empty string, not
@@ -1640,6 +1645,17 @@ export default function ShowForm({
                 onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value, titleTouched: true }))}
                 className={`${inputClass} w-full`}
               />
+              {/* Without a lineup the lists show the title anyway. */}
+              {autoTitle && form.title.trim() !== autoTitle && (
+                <label className="mt-2 flex items-center gap-2 text-body-3">
+                  <input
+                    type="checkbox"
+                    checked={form.titleInLists}
+                    onChange={(e) => set('titleInLists', e.target.checked)}
+                  />
+                  Show this title in the show list instead of the band names
+                </label>
+              )}
             </div>
           ) : (
             <p className="text-body-3">

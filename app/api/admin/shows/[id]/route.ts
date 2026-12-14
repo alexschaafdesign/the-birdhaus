@@ -242,6 +242,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     updates.push({ column: 'advance_sent', value: Boolean(body.advanceSent) });
   }
 
+  if ('titleInLists' in body) {
+    updates.push({ column: 'title_in_lists', value: Boolean(body.titleInLists) });
+  }
+
   // Opt-in sound-coverage flag. Turning it on (off -> on) emails the
   // sound-coverage crew once the save commits; see lib/sound-queue.ts.
   let needsSoundEngineerTurnedOn = false;

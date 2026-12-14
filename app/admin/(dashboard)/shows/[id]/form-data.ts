@@ -47,6 +47,7 @@ export interface ShowRow {
   target_band_count: number;
   advance_sent: boolean;
   needs_sound_engineer: boolean;
+  title_in_lists: boolean;
   door_person_name: string | null;
   sound_engineers: unknown;
   square_item_id: string | null;
@@ -173,6 +174,7 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     targetBandCount: row.target_band_count,
     advanceSent: row.advance_sent,
     needsSoundEngineer: row.needs_sound_engineer,
+    titleInLists: row.title_in_lists,
     soundEngineers: (row.sound_engineers as ShowSoundEngineer[]) ?? [],
     squareItemId: row.square_item_id,
     squareImageId: row.square_image_id,

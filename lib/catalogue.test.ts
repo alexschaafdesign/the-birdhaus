@@ -51,6 +51,15 @@ test('namedTitle keeps a real title and drops the auto lineup one', async () => 
   assert.equal(namedTitle(show('')), null);
 });
 
+test('listName is the lineup unless the show asks for its title', async () => {
+  const { listName } = await import('./catalogue.ts');
+  const title = 'Ambient Book Rave (ft. Nikki Lemire)';
+  const bands = [{ name: 'Nikki Lemire' }];
+  assert.equal(listName({ title, bands, titleInLists: false }), 'Nikki Lemire');
+  assert.equal(listName({ title, bands, titleInLists: true }), title);
+  assert.equal(listName({ title, bands: [], titleInLists: false }), title);
+});
+
 test('lineupTitle joins with dots; the old comma-and form still counts as the lineup', async () => {
   const { lineupTitle, isLineupTitle } = await import('./catalogue.ts');
   const names = ['Mary Jam', 'Refute', 'Gauze'];

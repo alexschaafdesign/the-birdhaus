@@ -59,12 +59,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       insert into shows (
         slug, title, date, doors_time, show_time, flyer, bands, description, rsvp_form,
         external_ticket_url, content_markdown, announced, target_band_count, door_person_name,
-        ticket_limit, photographer_id, needs_sound_engineer, confirmation_note
+        ticket_limit, photographer_id, needs_sound_engineer, confirmation_note, title_in_lists
       )
       select
         ${slug}, title, ${date}, doors_time, show_time, flyer, bands, description, rsvp_form,
         external_ticket_url, content_markdown, announced, target_band_count, door_person_name,
-        ticket_limit, photographer_id, needs_sound_engineer, confirmation_note
+        ticket_limit, photographer_id, needs_sound_engineer, confirmation_note, title_in_lists
       from shows where id = ${showId}
       returning id, catalogue_id, needs_sound_engineer
     `;

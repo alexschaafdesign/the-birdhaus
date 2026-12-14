@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getAllShows, getNightDateCentral, renderMarkdown, type Show } from '@/lib/shows';
-import { bandNames, shortDate, isFreshCuts } from '@/lib/catalogue';
+import { isFreshCuts, listName, shortDate } from '@/lib/catalogue';
 import { getSeriesBySlug } from '@/lib/series';
 import { isPrivateBooking } from '@/lib/nights';
 import { isAdminSession } from '@/lib/admin-session';
@@ -81,7 +81,7 @@ export default async function SeriesPage({ params }: { params: Params }) {
         href={isPrivate ? `/admin/shows/${s.id}` : `/shows/${s.catalogueId}`}
         catalogueId={s.catalogueId}
         date={shortDate(s.date)}
-        lineup={bandNames(s).join(' · ') || s.title}
+        lineup={listName(s)}
         series={isFreshCuts(s) ? 'fc' : 'bh'}
         meta={nightMeta(s, numberOf(s), isPrivate)}
         thumb={s.flyer ?? null}
