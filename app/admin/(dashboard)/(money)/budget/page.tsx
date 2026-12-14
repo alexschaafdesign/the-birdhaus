@@ -230,7 +230,7 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
         title={`Budget ${year}`}
         description={
           <>
-            The operating plan against what shows, rehearsals, producing, design and Songhaus actually brought in and cost. Shows come from their{' '}
+            The operating plan against what shows, rehearsals, producing, design, Songhaus and private events actually brought in and cost. Shows come from their{' '}
             <Link href="/admin/settlements" className={ADMIN_TYPE.link}>
               settlements
             </Link>{' '}
@@ -249,6 +249,10 @@ export default async function BudgetPage({ searchParams }: { searchParams: Promi
             in the month they came in; Songhaus is the donations on{' '}
             <Link href="/admin/songhaus" className={ADMIN_TYPE.link}>
               Songhaus
+            </Link>
+            ; private events are what&apos;s entered on{' '}
+            <Link href="/admin/private-events" className={ADMIN_TYPE.link}>
+              Private events
             </Link>
             . Gear and other expenses aren&apos;t here.
           </>

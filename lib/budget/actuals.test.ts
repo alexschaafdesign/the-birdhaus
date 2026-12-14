@@ -82,6 +82,13 @@ test('design payments land on their own line, apart from producing', () => {
   assert.equal(totalIncome(months[0].lines), 65000);
 });
 
+test('private events land on their own income line', () => {
+  const months = actualsByMonth(2027, [], [], [], [12000], [], [60000]);
+  assert.equal(months[0].lines.songhaus, 12000);
+  assert.equal(months[0].lines.privateEvents, 60000);
+  assert.equal(totalIncome(months[0].lines), 72000);
+});
+
 test('rehearsals: played or prepaid sessions count; owed is played and unpaid; comped and future are left out', () => {
   const months = actualsByMonth(
     2027,

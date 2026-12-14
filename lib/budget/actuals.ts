@@ -21,9 +21,10 @@
 // uses. Played-but-unpaid is in the actual, and reported apart as owed.
 //
 // Producing and Design (their Money pages) count the payments received in each month,
-// and Songhaus (Money → Songhaus) the donations recorded in each month.
+// Songhaus (Money → Songhaus) the donations recorded in each month, and Private
+// events (Money → Private events) the income of each month's events.
 
-export type LineKey = 'door' | 'cooler' | 'rehearsal' | 'producing' | 'design' | 'songhaus' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'redirect';
+export type LineKey = 'door' | 'cooler' | 'rehearsal' | 'producing' | 'design' | 'songhaus' | 'privateEvents' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'redirect';
 
 export const INCOME_LINES: { key: LineKey; label: string }[] = [
   { key: 'door', label: 'Show door (gross)' },
@@ -32,6 +33,7 @@ export const INCOME_LINES: { key: LineKey; label: string }[] = [
   { key: 'producing', label: 'Recording / producing' },
   { key: 'design', label: 'Design' },
   { key: 'songhaus', label: 'Songhaus donations' },
+  { key: 'privateEvents', label: 'Private events' },
 ];
 
 export const EXPENSE_LINES: { key: LineKey; label: string }[] = [
@@ -47,7 +49,7 @@ const INCOME_KEYS = new Set<LineKey>(INCOME_LINES.map((l) => l.key));
 export type Lines = Record<LineKey, number>;
 
 export function emptyLines(): Lines {
-  return { door: 0, cooler: 0, rehearsal: 0, producing: 0, design: 0, songhaus: 0, payouts: 0, sound: 0, supplies: 0, fees: 0, redirect: 0 };
+  return { door: 0, cooler: 0, rehearsal: 0, producing: 0, design: 0, songhaus: 0, privateEvents: 0, payouts: 0, sound: 0, supplies: 0, fees: 0, redirect: 0 };
 }
 
 export function sumLines(list: Lines[]): Lines {
@@ -148,6 +150,7 @@ export function actualsByMonth(
   producingByMonth: number[] = [],
   songhausByMonth: number[] = [],
   designByMonth: number[] = [],
+  privateEventsByMonth: number[] = [],
 ): MonthActuals[] {
   const months: MonthActuals[] = Array.from({ length: 12 }, (_, i) => ({
     month: `${year}-${String(i + 1).padStart(2, '0')}`,
@@ -183,6 +186,7 @@ export function actualsByMonth(
     m.lines.producing = producingByMonth[i] ?? 0;
     m.lines.design = designByMonth[i] ?? 0;
     m.lines.songhaus = songhausByMonth[i] ?? 0;
+    m.lines.privateEvents = privateEventsByMonth[i] ?? 0;
   });
 
   return months;

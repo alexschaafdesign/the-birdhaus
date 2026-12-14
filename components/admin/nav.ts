@@ -36,6 +36,7 @@ export const MONEY_TABS: AdminNavLink[] = [
   { href: '/admin/settlements', label: 'Shows' },
   { href: '/admin/income', label: 'Rehearsals' },
   { href: '/admin/songhaus', label: 'Songhaus' },
+  { href: '/admin/private-events', label: 'Private events' },
   { href: '/admin/timesheet', label: 'Timesheet' },
   { href: '/admin/year', label: 'Year in Review' },
   { href: '/admin/expenses', label: 'Expenses' },

@@ -14,7 +14,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 type MoneyKey = 'avgDoorCents' | 'avgCoolerCents' | 'houseCutCents' | 'soundCents' | 'suppliesCents' | 'sessionCents';
 type PctKey = 'artistSplitPct' | 'feePct';
 type CountKey = 'showsByMonth' | 'sessionsByMonth';
-type LumpyKey = 'producingByMonth' | 'designByMonth' | 'songhausByMonth';
+type LumpyKey = 'producingByMonth' | 'designByMonth' | 'songhausByMonth' | 'privateEventsByMonth';
 
 function toDollars(cents: number) {
   return (cents / 100).toFixed(cents % 100 === 0 ? 0 : 2);
@@ -60,6 +60,7 @@ export default function PlanForm({
     producingByMonth: initial.producingByMonth.map((c) => (c ? toDollars(c) : '')),
     designByMonth: initial.designByMonth.map((c) => (c ? toDollars(c) : '')),
     songhausByMonth: initial.songhausByMonth.map((c) => (c ? toDollars(c) : '')),
+    privateEventsByMonth: initial.privateEventsByMonth.map((c) => (c ? toDollars(c) : '')),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -323,6 +324,14 @@ export default function PlanForm({
         'What you expect each Songhaus event to bring in, in the months they happen. Actuals come from Money → Songhaus.',
         'Songhaus donations',
         { label: 'Repeat January every other month', step: 2 },
+      )}
+
+      {lumpyFieldset(
+        'privateEventsByMonth',
+        'Private events, each month',
+        'What you expect private events to bring in each month, in dollars. Leave blank if you don’t plan for them. Actuals come from Money → Private events.',
+        'Private events income',
+        { label: 'Copy January to every month', step: 1 },
       )}
 
       <Field label="Notes" hint="Anything behind these numbers">

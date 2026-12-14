@@ -64,6 +64,13 @@ test('design is the month’s planned amount; a plan locked before it existed re
   assert.ok(old.ok && old.value.designByMonth.every((c) => c === 0));
 });
 
+test('private events are the month’s planned amount; a plan locked before they existed reads as zero', () => {
+  const p = { ...sheet, privateEventsByMonth: [60000, ...Array(11).fill(0)] };
+  assert.equal(totalIncome(planMonth(p, 0)) - totalIncome(planMonth(sheet, 0)), 60000);
+  const old = validatePlan({ ...sheet, privateEventsByMonth: undefined });
+  assert.ok(old.ok && old.value.privateEventsByMonth.every((c) => c === 0));
+});
+
 test('fees are a share of door + cooler only', () => {
   const l = planMonth({ ...sheet, feePct: 2.2 }, 1);
   assert.equal(l.fees, Math.round((148000 + 13200) * 0.022));
