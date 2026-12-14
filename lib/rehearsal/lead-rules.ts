@@ -70,3 +70,6 @@ export function parseLead(body: unknown): Result<LeadInput> {
   if (v.notes.length > 5000) return { ok: false, field: 'notes', error: 'That’s too long (max 5000 characters).' };
   return { ok: true, value: v };
 }
+
+// The longest message Alex can add to an invite email.
+export const INVITE_MESSAGE_MAX = 5000;

@@ -15,7 +15,7 @@ export default async function RehearsalLeadsPage() {
         description={
           <>
             From the &ldquo;I&apos;m interested&rdquo; form on /rehearsal. Invite creates the band and emails them
-            their private booking link.
+            their private booking link, with a message from you if you add one.
           </>
         }
       />

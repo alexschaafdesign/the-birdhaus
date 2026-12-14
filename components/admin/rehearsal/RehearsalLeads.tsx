@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ADMIN_TYPE, StatusMark, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
+import { INVITE_MESSAGE_MAX } from '@/lib/rehearsal/lead-rules';
 
 interface LeadRow {
   id: number;
@@ -29,23 +30,30 @@ export default function RehearsalLeads({ leads }: { leads: LeadRow[] }) {
   const router = useRouter();
   const [busy, setBusy] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ id: number; ok: boolean; text: string } | null>(null);
+  // The lead whose invite form is open, and what's typed for each.
+  const [inviting, setInviting] = useState<number | null>(null);
+  const [drafts, setDrafts] = useState<Record<number, string>>({});
   const [showArchived, setShowArchived] = useState(false);
 
   async function act(id: number, action: 'invite' | 'archive' | 'restore') {
-    if (action === 'invite' && !confirm('Create the band and email them their booking link?')) return;
     setBusy(id);
     setMsg(null);
     try {
       const res = await fetch(`/api/admin/rehearsal/leads/${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action }),
+        body: JSON.stringify({ action, ...(action === 'invite' ? { message: drafts[id] ?? '' } : {}) }),
       });
       const d = await res.json().catch(() => null);
       if (!res.ok) setMsg({ id, ok: false, text: d?.error ?? `Failed (${res.status})` });
-      else if (action === 'invite')
-        setMsg({ id, ok: d.emailed, text: d.emailed ? 'Invited — link emailed.' : 'Band made, but the email didn’t send. Use Email booking link on the band page.' });
+      else if (action === 'invite') {
+        // The form stays open on a failed send, so the message isn't lost.
+        if (d?.emailed) setInviting(null);
+        setMsg({ id, ok: !!d?.emailed, text: d?.emailed ? 'Invited — link emailed.' : 'Band made, but the email didn’t send. Try Send invite again.' });
+      }
       router.refresh();
+    } catch {
+      setMsg({ id, ok: false, text: 'No answer from the server. Check your connection, then reload to see if it went through.' });
     } finally {
       setBusy(null);
     }
@@ -71,14 +79,17 @@ export default function RehearsalLeads({ leads }: { leads: LeadRow[] }) {
                   <Link href={`/admin/rehearsal/bands/${l.bandId}`} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>
                     Band page
                   </Link>
-                ) : (
+                ) : inviting === l.id ? null : (
                   <button
                     type="button"
                     disabled={busy !== null}
-                    onClick={() => act(l.id, 'invite')}
+                    onClick={() => {
+                      setMsg(null);
+                      setInviting(l.id);
+                    }}
                     className={buttonClassName('primary', 's')}
                   >
-                    {busy === l.id ? 'Inviting…' : 'Invite'}
+                    Invite
                   </button>
                 )}
                 {l.status === 'new' && (
@@ -102,6 +113,43 @@ export default function RehearsalLeads({ leads }: { leads: LeadRow[] }) {
             {l.preferredTimes && <p><span className="text-surface-ink/60">Prefers:</span> {l.preferredTimes}</p>}
             {l.genreLinks && <p className="break-words"><span className="text-surface-ink/60">Genre / links:</span> {l.genreLinks}</p>}
             {l.notes && <p className="whitespace-pre-line"><span className="text-surface-ink/60">Notes:</span> {l.notes}</p>}
+            {inviting === l.id && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  act(l.id, 'invite');
+                }}
+                className="border-surface-ink/30 space-y-3 border-t pt-3"
+              >
+                <div>
+                  <label htmlFor={`invite-message-${l.id}`} className={FORM.label}>
+                    Message (optional)
+                  </label>
+                  <p id={`invite-hint-${l.id}`} className={FORM.hint}>
+                    Goes between &ldquo;Hey {l.name.trim().split(/\s+/)[0]},&rdquo; and their booking link. Signed &mdash; Alex.
+                  </p>
+                  <textarea
+                    id={`invite-message-${l.id}`}
+                    aria-describedby={`invite-hint-${l.id}`}
+                    autoFocus
+                    rows={5}
+                    maxLength={INVITE_MESSAGE_MAX}
+                    disabled={busy !== null}
+                    value={drafts[l.id] ?? ''}
+                    onChange={(e) => setDrafts({ ...drafts, [l.id]: e.target.value })}
+                    className={FORM.field}
+                  />
+                </div>
+                <div className="flex items-center gap-3">
+                  <button type="submit" disabled={busy !== null} className={buttonClassName('primary', 's')}>
+                    {busy === l.id ? 'Sending…' : 'Send invite'}
+                  </button>
+                  <button type="button" disabled={busy !== null} onClick={() => setInviting(null)} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
             {msg?.id === l.id && <p role={msg.ok ? 'status' : 'alert'} className={msg.ok ? 'font-bold' : FORM.error}>{msg.text}</p>}
           </li>
         ))}

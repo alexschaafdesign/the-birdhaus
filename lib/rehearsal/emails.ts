@@ -1231,7 +1231,9 @@ export async function sendLeadEmails(leadId: number): Promise<void> {
 
 // --- 11. Invite -> band: their private booking link ------------------------------------
 
-export async function sendInviteEmail(bandId: number): Promise<boolean> {
+// `message` is Alex's own note (answers to what they asked on the interest
+// form), shown between the greeting and the link.
+export async function sendInviteEmail(bandId: number, message = ''): Promise<boolean> {
   const band = await bandContact(bandId);
   const link = await liveLink(bandId);
   if (!band || !link) return false;
@@ -1251,6 +1253,7 @@ export async function sendInviteEmail(bandId: number): Promise<boolean> {
     subject: 'Your link to book the basement',
     html: bandEmail('Your link to book the basement', [
       emailP(esc(hi)),
+      ...(message ? [paragraphs(message)] : []),
       emailP("Here's your link to book the basement:"),
       emailButton(link, 'Book a time'),
       emailP(esc(how)),
@@ -1258,7 +1261,7 @@ export async function sendInviteEmail(bandId: number): Promise<boolean> {
       emailSmall('This link is private and specific to you.'),
     ]),
     text:
-      [hi, '', "Here's your link to book the basement:", link, '', how, '', ...cardText.flatMap((t) => [t, '']), 'This link is private and specific to you.', '', SIGN].join('\n') +
+      [hi, '', ...(message ? [message, ''] : []), "Here's your link to book the basement:", link, '', how, '', ...cardText.flatMap((t) => [t, '']), 'This link is private and specific to you.', '', SIGN].join('\n') +
       emailTextFooter(),
     replyTo: REPLY_TO,
   });
