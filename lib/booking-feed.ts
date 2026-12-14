@@ -3,7 +3,7 @@ import { sql } from './db';
 import { SITE_URL } from './site';
 import { parseLocalTime, wallTimeToUtc } from './local-time';
 import { STREAM_INFO } from './producing/shared';
-import type { BlockCategory } from './rehearsal/blackouts';
+import { listBlackouts, type Blackout } from './rehearsal/blackouts';
 import { bookingsBetween, displayStatus } from './rehearsal/decisions';
 import { listHolds, type Hold } from './rehearsal/holds';
 
@@ -126,15 +126,6 @@ interface FeedRehearsal {
   conflict: boolean;
 }
 
-interface FeedBlock {
-  id: number;
-  start: Date;
-  end: Date;
-  note: string;
-  appliesTo: 'all' | 'shows';
-  category: BlockCategory;
-}
-
 function showEvent(show: FeedShow, stamp: string): string[] {
   const local = parseLocalTime(show.doors_time) ?? parseLocalTime(show.show_time);
   const summary = show.announced ? show.title : `Draft: ${show.title}`;
@@ -220,8 +211,9 @@ function holdEvent(h: Hold, stamp: string): string[] {
 }
 
 // A block from the master Calendar. Whole Chicago days go out as all-day
-// events; anything else as timed.
-function blockEvent(block: FeedBlock, stamp: string): string[] {
+// events; anything else as timed. A producing or design session is named for
+// its project: "Producing: Artist · Title · note".
+function blockEvent(block: Blackout, stamp: string): string[] {
   const startDay = chicagoDateOf(block.start);
   const endDay = chicagoDateOf(block.end);
   const wholeDays =
@@ -230,10 +222,11 @@ function blockEvent(block: FeedBlock, stamp: string): string[] {
   const lines = ['BEGIN:VEVENT', `UID:block-${block.id}@thebirdhaus.org`, `DTSTAMP:${stamp}`];
   if (wholeDays) lines.push(`DTSTART;VALUE=DATE:${dateValue(startDay)}`, `DTEND;VALUE=DATE:${dateValue(endDay)}`);
   else lines.push(`DTSTART:${utcStamp(block.start)}`, `DTEND:${utcStamp(block.end)}`);
+  const kind =
+    block.category !== 'block' ? STREAM_INFO[block.category].label : block.appliesTo === 'shows' ? 'Blocked for shows' : 'Blocked';
+  const detail = [block.projectLabel, block.note].filter(Boolean).join(' · ');
   lines.push(
-    `SUMMARY:${escapeText(
-      `${block.category !== 'block' ? STREAM_INFO[block.category].label : block.appliesTo === 'shows' ? 'Blocked for shows' : 'Blocked'}${block.note ? `: ${block.note}` : ''}`,
-    )}`,
+    `SUMMARY:${escapeText(detail ? `${kind}: ${detail}` : kind)}`,
     'TRANSP:OPAQUE',
     `URL:${SITE_URL}/admin/calendar`,
     'END:VEVENT',
@@ -269,12 +262,7 @@ export async function buildBookingFeed(today: string): Promise<string> {
       order by date asc
     `,
     bookingsBetween(wallTimeToUtc(since, 0, 0, TIME_ZONE), new Date(Date.UTC(y + 5, m - 1, d))),
-    sql<FeedBlock[]>`
-      select id::int as id, starts_at as start, ends_at as "end", note, applies_to as "appliesTo", category
-      from rehearsal_blackouts
-      where ends_at >= ${since}::date
-      order by starts_at asc
-    `,
+    listBlackouts(wallTimeToUtc(since, 0, 0, TIME_ZONE), new Date(Date.UTC(y + 5, m - 1, d))),
     listHolds(wallTimeToUtc(since, 0, 0, TIME_ZONE), new Date(Date.UTC(y + 5, m - 1, d))),
   ]);
 

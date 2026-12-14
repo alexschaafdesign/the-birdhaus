@@ -131,6 +131,7 @@ export default async function MasterCalendarPage({
       .filter((x) => x.c)
       .map(({ b, c }) => ({
         id: b.id,
+        at: c!.start.getTime(),
         note: b.note,
         stream: b.category === 'block' ? null : b.category,
         projectId: b.projectId,
@@ -161,7 +162,14 @@ export default async function MasterCalendarPage({
       ...holds.filter((h) => chicagoDate(h.start) === d).map((h) => ({ at: h.start.getTime(), booking: null, hold: h })),
     ].sort((x, y) => x.at - y.at);
 
-    return { date: d, verdict, shows: dayShows, plan, blocks, slots };
+    // What the day's cell lists: sessions, blocks and rehearsals together in
+    // time order (hidden layers left out; all-day ones start the day).
+    const timeline = [
+      ...blocks.filter((b) => on(b.stream ?? 'blocks')).map((b) => ({ at: b.at, block: b, booking: null, hold: null })),
+      ...(on('rehearsal') ? slots.map((s) => ({ ...s, block: null })) : []),
+    ].sort((x, y) => x.at - y.at);
+
+    return { date: d, verdict, shows: dayShows, plan, blocks, slots, timeline };
   });
 
   const qs = (over: Record<string, string | null>) => {
@@ -266,32 +274,24 @@ export default async function MasterCalendarPage({
                     ✎ {d.plan.title}
                   </p>
                 )}
-                {d.blocks.map((b) =>
-                  b.stream && on(b.stream) ? (
+                {d.timeline.map(({ block, booking: b, hold: h }) =>
+                  block?.stream ? (
                     <p
-                      key={b.id}
-                      className={`${STREAM_INFO[b.stream].bar} truncate border-l-4 px-1 py-0.5`}
-                      title={[STREAM_INFO[b.stream].label, b.projectLabel, b.note].filter(Boolean).join(' · ')}
+                      key={`k${block.id}`}
+                      className={`${STREAM_INFO[block.stream].bar} truncate border-l-4 px-1 py-0.5`}
+                      title={[STREAM_INFO[block.stream].label, block.projectLabel, block.note].filter(Boolean).join(' · ')}
                     >
-                      {b.label} {b.projectLabel ?? STREAM_INFO[b.stream].label}
+                      {block.label} {block.projectLabel ?? STREAM_INFO[block.stream].label}
                     </p>
-                  ) : null,
-                )}
-                {on('blocks') &&
-                  d.blocks
-                    .filter((b) => !b.stream)
-                    .map((b) => (
-                      <p key={b.id} className="truncate text-surface-ink/80" title={b.note}>
-                        ■ {b.label}{b.showsOnly ? ' · shows only' : ''}{b.note ? ` · ${b.note}` : ''}
-                      </p>
-                    ))}
-                {on('rehearsal') &&
-                  d.slots.map(({ booking: b, hold: h }) =>
-                    h ? (
-                      <p key={`h${h.id}`} className="bg-surface-paper border-surface-ink truncate border px-1 py-0.5" title="Not signed up">
-                        {timeRange(h.start, h.end)} {h.bandName}
-                      </p>
-                    ) : b ? (
+                  ) : block ? (
+                    <p key={`k${block.id}`} className="truncate text-surface-ink/80" title={block.note}>
+                      ■ {block.label}{block.showsOnly ? ' · shows only' : ''}{block.note ? ` · ${block.note}` : ''}
+                    </p>
+                  ) : h ? (
+                    <p key={`h${h.id}`} className="bg-surface-paper border-surface-ink truncate border px-1 py-0.5" title="Not signed up">
+                      {timeRange(h.start, h.end)} {h.bandName}
+                    </p>
+                  ) : b ? (
                     <p
                       key={b.id}
                       className={`bg-surface-paper truncate px-1 py-0.5 ${
@@ -304,8 +304,8 @@ export default async function MasterCalendarPage({
                     >
                       {b.conflict ? '⚠ ' : ''}{b.kind === 'tour' && <><TourBadge />{' '}</>}{timeRange(b.startsAt, b.endsAt)} {b.bandName}
                     </p>
-                    ) : null,
-                  )}
+                  ) : null,
+                )}
               </Link>
             );
           })}
