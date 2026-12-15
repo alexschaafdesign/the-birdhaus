@@ -54,6 +54,10 @@ export interface ShowRow {
   square_image_id: string | null;
   ticket_limit: number | null;
   confirmation_note: string | null;
+  rsvp_email_subject: string | null;
+  rsvp_email_body: string | null;
+  donation_email_subject: string | null;
+  donation_email_body: string | null;
 }
 
 export interface ShowFormData {
@@ -157,6 +161,10 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     ticketLimit: row.ticket_limit,
     rsvpForm: row.rsvp_form,
     confirmationNote: row.confirmation_note,
+    rsvpEmailSubject: row.rsvp_email_subject,
+    rsvpEmailBody: row.rsvp_email_body,
+    donationEmailSubject: row.donation_email_subject,
+    donationEmailBody: row.donation_email_body,
     videos: (row.videos as ShowFormInitialValues['videos']) ?? [],
     audio: (row.audio as ShowFormInitialValues['audio']) ?? [],
     photos: photoEntries.map((p) => ({

@@ -128,7 +128,8 @@ export async function POST(request: Request) {
           photographer, photographer_id, rsvp_url, ticket_url, external_ticket_url, rsvp_form,
           videos, audio, photos, photo_folder, photo_credit, content_markdown, announced,
           sound_engineer_name, door_person_name, target_band_count, advance_sent, needs_sound_engineer,
-          confirmation_note, title_in_lists
+          confirmation_note, title_in_lists,
+          rsvp_email_subject, rsvp_email_body, donation_email_subject, donation_email_body
         )
         values (
           ${slug}, ${title}, ${date}, ${nullableTrim(body.doorsTime)}, ${nullableTrim(body.showTime)},
@@ -139,7 +140,9 @@ export async function POST(request: Request) {
           ${nullableTrim(body.photoFolder)}, ${nullableTrim(body.photoCredit)},
           ${typeof body.content === 'string' ? body.content : ''}, ${announced},
           ${nullableTrim(body.soundEngineerName)}, ${nullableTrim(body.doorPersonName)}, ${targetBandCount}, ${advanceSent}, ${needsSoundEngineer},
-          ${nullableTrim(body.confirmationNote)}, ${titleInLists}
+          ${nullableTrim(body.confirmationNote)}, ${titleInLists},
+          ${nullableTrim(body.rsvpEmailSubject)}, ${nullableTrim(body.rsvpEmailBody)},
+          ${nullableTrim(body.donationEmailSubject)}, ${nullableTrim(body.donationEmailBody)}
         )
         returning ${tx(SHOW_COLUMNS)}, bands, videos, date::text as date
       `;

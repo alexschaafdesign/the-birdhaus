@@ -57,6 +57,10 @@ const TEXT_FIELD_MAP: Record<string, string> = {
   content: 'content_markdown',
   doorPersonName: 'door_person_name',
   confirmationNote: 'confirmation_note',
+  rsvpEmailSubject: 'rsvp_email_subject',
+  rsvpEmailBody: 'rsvp_email_body',
+  donationEmailSubject: 'donation_email_subject',
+  donationEmailBody: 'donation_email_body',
 };
 
 function parseId(id: string): number | null {

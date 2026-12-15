@@ -7,6 +7,7 @@ import { type BandMatch, type TwinSceneBandOption } from './BandNameInput';
 import LineupEditor from './LineupEditor';
 import AddBandModal from './AddBandModal';
 import EmailPreviewModal from './EmailPreviewModal';
+import ConfirmationEmailEditor from './ConfirmationEmailEditor';
 import PhotographerNameInput, { type PhotographerMatch } from './PhotographerNameInput';
 import ImageUploadField from './ImageUploadField';
 import { FORM } from '@/components/night/form';
@@ -166,6 +167,10 @@ export interface ShowFormInitialValues {
   externalTicketUrl?: string | null;
   ticketLimit?: number | null;
   confirmationNote?: string | null;
+  rsvpEmailSubject?: string | null;
+  rsvpEmailBody?: string | null;
+  donationEmailSubject?: string | null;
+  donationEmailBody?: string | null;
   rsvpForm?: boolean;
   videos?: Array<{ youtube: string; title: string; bandIds?: number[] }>;
   audio?: Array<{ bandcamp: string; title: string; bandId?: number }>;
@@ -224,6 +229,11 @@ interface FormState {
   ticketLimit: string;
   // Added to this show's RSVP and donation confirmation emails.
   confirmationNote: string;
+  // The show's own full emails. A null body = the standard email.
+  rsvpEmailSubject: string;
+  rsvpEmailBody: string | null;
+  donationEmailSubject: string;
+  donationEmailBody: string | null;
   videos: Video[];
   // Gallery photos with their per-photo photographer credit (id only; name is
   // cached separately for display). Uploading is the only way to add.
@@ -315,6 +325,7 @@ const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
     'advanceSent', 'bands', 'targetBandCount', 'description', 'series',
     // Tickets, at the bottom of the Overview.
     'ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm', 'confirmationNote',
+    'rsvpEmailSubject', 'rsvpEmailBody', 'donationEmailSubject', 'donationEmailBody',
   ],
   // Not 'announced': an existing show is announced from the workspace header
   // (AnnounceButton), which saves at once. Sending it here would let a form
@@ -387,6 +398,10 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
         ? ''
         : String(initial.ticketLimit),
     confirmationNote: initial?.confirmationNote ?? '',
+    rsvpEmailSubject: initial?.rsvpEmailSubject ?? '',
+    rsvpEmailBody: initial?.rsvpEmailBody ?? null,
+    donationEmailSubject: initial?.donationEmailSubject ?? '',
+    donationEmailBody: initial?.donationEmailBody ?? null,
     videos,
     photos: (initial?.photos ?? []).map((p) => {
       if (typeof p === 'string') return { url: p, photographerId: null };
@@ -924,6 +939,11 @@ export default function ShowForm({
       // show, whose page shows their ticket link instead.
       rsvpForm: form.ticketMode !== 'external',
       confirmationNote: form.confirmationNote.trim(),
+      // '' = back to the standard email.
+      rsvpEmailSubject: form.rsvpEmailSubject.trim(),
+      rsvpEmailBody: (form.rsvpEmailBody ?? '').trim(),
+      donationEmailSubject: form.donationEmailSubject.trim(),
+      donationEmailBody: (form.donationEmailBody ?? '').trim(),
       videos: form.videos
         // Title is optional — keep any row that has a YouTube URL so a
         // blank title no longer silently drops the video on save.
@@ -2041,17 +2061,44 @@ export default function ShowForm({
         {/* A promoter's show has no RSVP form or donations here, so no emails. */}
         {form.ticketMode !== 'external' && (
           <div className="mt-4">
-            <label htmlFor="show-confirmation-note" className={FORM.label}>Note for the confirmation email</label>
-            <textarea
-              id="show-confirmation-note"
-              rows={5}
-              value={form.confirmationNote}
-              onChange={(e) => set('confirmationNote', e.target.value)}
-              className={`${inputClass} w-full`}
-            />
-            <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
-              Optional. Goes near the top of the email people get when they RSVP or donate, above the address and
-              house info. Only emails sent after you save include it.
+            <p className={FORM.label}>Confirmation emails</p>
+            {/* The note only goes in a standard email, so it's gone once every
+                email this show sends has its own text. */}
+            {(form.rsvpEmailBody === null || (form.ticketMode === 'square' && form.donationEmailBody === null)) && (
+              <div className="mb-4">
+                <label htmlFor="show-confirmation-note" className="text-body-3 block mb-1">Add a note</label>
+                <textarea
+                  id="show-confirmation-note"
+                  rows={5}
+                  value={form.confirmationNote}
+                  onChange={(e) => set('confirmationNote', e.target.value)}
+                  className={`${inputClass} w-full`}
+                />
+                <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+                  Optional. Goes near the top of the standard email, above the address and house info.
+                </p>
+              </div>
+            )}
+            {(form.ticketMode === 'square' ? (['rsvp', 'donation'] as const) : (['rsvp'] as const)).map((kind) => {
+              const subjectField = kind === 'rsvp' ? 'rsvpEmailSubject' : 'donationEmailSubject';
+              const bodyField = kind === 'rsvp' ? 'rsvpEmailBody' : 'donationEmailBody';
+              return (
+                <ConfirmationEmailEditor
+                  key={kind}
+                  kind={kind}
+                  subject={form[subjectField]}
+                  body={form[bodyField]}
+                  starter={{
+                    note: form.confirmationNote,
+                    hasTimes: Boolean(form.doorsTime.trim() && form.showTime.trim()),
+                    hasTickets: form.ticketMode !== 'none' && Boolean(form.ticketUrl.trim()),
+                  }}
+                  onChange={(next) => setForm((prev) => ({ ...prev, [subjectField]: next.subject, [bodyField]: next.body }))}
+                />
+              );
+            })}
+            <p className="text-data-caption-13 text-surface-ink/60 max-w-prose">
+              Changes only apply to emails sent after you save.
             </p>
             <button
               type="button"
@@ -2066,6 +2113,10 @@ export default function ShowForm({
                   ticketUrl: form.ticketMode === 'none' ? '' : form.ticketUrl,
                   showParam: initialValues?.catalogueId ?? form.slug,
                   note: form.confirmationNote,
+                  rsvpEmailSubject: form.rsvpEmailSubject,
+                  rsvpEmailBody: form.rsvpEmailBody ?? '',
+                  donationEmailSubject: form.donationEmailSubject,
+                  donationEmailBody: form.donationEmailBody ?? '',
                 })
               }
               className={`${buttonClassName('secondary', 's')} mt-3`}

@@ -25,7 +25,7 @@
 //
 // Pure: no env reads beyond SITE_URL, so templates can be previewed anywhere.
 
-import { SITE_URL } from './site';
+import { SITE_URL } from './site.ts';
 
 export const EMAIL_COLORS = {
   paper: '#F0EDE4', // surface/paper

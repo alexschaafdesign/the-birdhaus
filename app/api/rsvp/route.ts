@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
-import { getConfirmationNote, getShowById, getTodayCentral } from '@/lib/shows';
+import { getRsvpEmailCopy, getShowById, getTodayCentral } from '@/lib/shows';
 import { sendRsvpConfirmationEmail } from '@/lib/rsvp-email';
 import { upsertMailchimpSubscriber, getMailchimpConfigStatus } from '@/lib/mailchimp';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
@@ -82,8 +82,8 @@ export async function POST(request: Request) {
   `;
 
   try {
-    const note = await getConfirmationNote(showId);
-    await sendRsvpConfirmationEmail({ show, name, email, guests, note });
+    const copy = await getRsvpEmailCopy(showId);
+    await sendRsvpConfirmationEmail({ show, name, email, guests, copy });
     await sql`update rsvps set confirmation_email_sent_at = now() where id = ${rsvp.id}`;
   } catch (err) {
     console.error('[rsvp] Failed to send confirmation email:', err);

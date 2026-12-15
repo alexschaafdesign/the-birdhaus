@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     },
     'Sam Sample',
     1,
-    note
+    { note, subject: text(body.rsvpEmailSubject), body: text(body.rsvpEmailBody) }
   );
   const donation = renderDonationConfirmationEmail({
     showTitle: title,
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
     slug: showParam,
     quantity: 1,
     amountCents: 2000,
-    note,
+    copy: { note, subject: text(body.donationEmailSubject), body: text(body.donationEmailBody) },
   });
 
   return NextResponse.json({
