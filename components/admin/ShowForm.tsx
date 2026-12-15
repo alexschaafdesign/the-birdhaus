@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { type BandMatch, type TwinSceneBandOption } from './BandNameInput';
 import LineupEditor from './LineupEditor';
 import AddBandModal from './AddBandModal';
+import EmailPreviewModal from './EmailPreviewModal';
 import PhotographerNameInput, { type PhotographerMatch } from './PhotographerNameInput';
 import ImageUploadField from './ImageUploadField';
 import { FORM } from '@/components/night/form';
@@ -503,6 +504,8 @@ export default function ShowForm({
   const [squareBusy, setSquareBusy] = useState(false);
   const [squareMsg, setSquareMsg] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
+  // The confirmation email preview: what to render, captured when it opens.
+  const [emailPreview, setEmailPreview] = useState<Record<string, string> | null>(null);
 
   // The series picker's options (with each series' next night number).
   // Fetched with the Overview, which owns the series fields.
@@ -1409,6 +1412,13 @@ export default function ShowForm({
         onClose={() => setAddBandModal(null)}
       />
     )}
+    {emailPreview && (
+      <EmailPreviewModal
+        request={emailPreview}
+        showDonation={form.ticketMode === 'square'}
+        onClose={() => setEmailPreview(null)}
+      />
+    )}
     <form onSubmit={handleSubmit} className="space-y-6">
       {!embedded && (
         <PageHeader
@@ -2043,6 +2053,25 @@ export default function ShowForm({
               Optional. Goes near the top of the email people get when they RSVP or donate, above the address and
               house info. Only emails sent after you save include it.
             </p>
+            <button
+              type="button"
+              onClick={() =>
+                setEmailPreview({
+                  title: form.title,
+                  date: form.date,
+                  doorsTime: form.doorsTime,
+                  showTime: form.showTime,
+                  flyer: form.flyer,
+                  // As saved (see the payload): no link when tickets are off.
+                  ticketUrl: form.ticketMode === 'none' ? '' : form.ticketUrl,
+                  showParam: initialValues?.catalogueId ?? form.slug,
+                  note: form.confirmationNote,
+                })
+              }
+              className={`${buttonClassName('secondary', 's')} mt-3`}
+            >
+              Preview email
+            </button>
           </div>
         )}
       </Section>

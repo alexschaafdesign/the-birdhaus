@@ -23,7 +23,7 @@ function formatShowDate(isoDate: string): string {
 // new. The donate paragraph and button only appear when the show has a ticket
 // link, and the doors line only when both times are set.
 export function renderRsvpConfirmationEmail(
-  show: Show,
+  show: Pick<Show, 'title' | 'date' | 'doorsTime' | 'showTime' | 'flyer' | 'ticketUrl'>,
   name: string,
   // The party size RSVP'd, so the donate link opens /tickets at that quantity.
   guests = 1,
