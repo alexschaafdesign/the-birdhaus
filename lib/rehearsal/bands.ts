@@ -11,6 +11,7 @@ export interface BandForPage {
   id: number;
   name: string;
   contactName: string;
+  needsPhone: boolean; // none on file: they give one with their next request
   defaultGearNeeded: string[];
   defaultGearNotes: string;
   doorCode: string; // '' = none; the page shows it only with a live confirmed booking
@@ -44,6 +45,7 @@ export async function getBandByToken(token: string): Promise<BandForPage | null>
   if (!/^[A-Za-z0-9_-]{32,}$/.test(token)) return null;
   const [row] = await sql<BandForPage[]>`
     select b.id::int as id, b.name, b.contact_name as "contactName",
+           trim(b.phone) = '' as "needsPhone",
            b.default_gear_needed as "defaultGearNeeded", b.default_gear_notes as "defaultGearNotes",
            b.door_code as "doorCode", b.comped, b.special_rate_cents as "specialRateCents"
     from rehearsal_band_links l

@@ -2,6 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { getBandByToken } from '@/lib/rehearsal/bands';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { parseRequestBody } from '@/lib/rehearsal/request-rules';
+import { phoneError } from '@/lib/rehearsal/lead-rules';
 import { createRequest } from '@/lib/rehearsal/requests';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { sendRequestEmail } from '@/lib/rehearsal/emails';
@@ -19,10 +20,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
 
   const settings = await getRehearsalSettings();
-  const parsed = parseRequestBody(await request.json().catch(() => null), settings);
+  const body = await request.json().catch(() => null);
+  const parsed = parseRequestBody(body, settings);
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
-  const outcome = await createRequest(band.id, parsed.value);
+  // No number on file: they have to give one (tours too).
+  let phone: string | null = null;
+  if (band.needsPhone) {
+    phone = typeof body?.phone === 'string' ? body.phone.trim() : '';
+    const badPhone = phoneError(phone ?? '');
+    if (badPhone) return NextResponse.json({ error: badPhone }, { status: 400 });
+  }
+
+  const outcome = await createRequest(band.id, parsed.value, { phone });
   if (!outcome.ok) return NextResponse.json({ error: outcome.error }, { status: outcome.status });
   // Email Alex after responding; a failed send shows as "not emailed" in admin.
   const { requestKey } = outcome;

@@ -69,6 +69,7 @@ export interface PastSession extends ViewSpan {
 export interface BookingViewProps {
   token: string;
   bandName: string;
+  needsPhone: boolean; // no number on file: ask for one with the request
   doorCode: string | null; // shown while they have a confirmed session
   address: string | null; // the space's address, same rule as the door code
   contactEmail: string;
@@ -668,6 +669,27 @@ function PickPanel({
 
 // --- main -------------------------------------------------------------------
 
+// Asked once: after the first request the number is on file.
+function PhoneField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <div>
+      <label htmlFor={id} className={FORM.label}>
+        Phone number
+      </label>
+      <input
+        id={id}
+        type="tel"
+        required
+        autoComplete="tel"
+        maxLength={40}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={FORM.field}
+      />
+    </div>
+  );
+}
+
 export default function BookingView(props: BookingViewProps) {
   const router = useRouter();
   const calendarRef = useRef<HTMLDivElement>(null);
@@ -678,6 +700,7 @@ export default function BookingView(props: BookingViewProps) {
   const [reviewing, setReviewing] = useState(false);
   const [gear, setGear] = useState<string[]>(props.defaultGearNeeded);
   const [gearNotes, setGearNotes] = useState(props.defaultGearNotes);
+  const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [method, setMethod] = useState<PaymentMethod>(props.paymentMethods[0] ?? 'venmo');
   const [sending, setSending] = useState(false);
@@ -867,7 +890,7 @@ export default function BookingView(props: BookingViewProps) {
       const res = await fetch(`/api/rehearsal/book/${props.token}/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items, note, gearNeeded: gear, gearNotes, paymentMethod: method }),
+        body: JSON.stringify({ items, phone, note, gearNeeded: gear, gearNotes, paymentMethod: method }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -927,7 +950,7 @@ export default function BookingView(props: BookingViewProps) {
       const res = await fetch(`/api/rehearsal/book/${props.token}/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'tour', items: [{ start: tourPick, minutes: TOUR_MINUTES }], note: tourNote }),
+        body: JSON.stringify({ kind: 'tour', items: [{ start: tourPick, minutes: TOUR_MINUTES }], phone, note: tourNote }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -1486,6 +1509,7 @@ export default function BookingView(props: BookingViewProps) {
               {dayLabel(tourPick)} · {timeRange(tourPick, endOf(tourPick, TOUR_MINUTES))}
             </p>
             <p className="opacity-70">Alex will show you around the basement: the room, the gear, and what times could work.</p>
+            {props.needsPhone && <PhoneField id="tour-phone" value={phone} onChange={setPhone} />}
             <div>
               <label htmlFor="tour-note" className={FORM.label}>
                 Note to Alex (optional)
@@ -1715,6 +1739,7 @@ export default function BookingView(props: BookingViewProps) {
                 />
               </div>
             )}
+            {props.needsPhone && <PhoneField id="phone" value={phone} onChange={setPhone} />}
             <div>
               <label htmlFor="note" className={FORM.label}>
                 Note to Alex (optional)

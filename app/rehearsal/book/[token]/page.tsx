@@ -138,6 +138,7 @@ export default async function RehearsalBookingPage({
   const props: BookingViewProps = {
     token,
     bandName: band.name,
+    needsPhone: band.needsPhone,
     doorCode: band.doorCode && hasLiveSession ? band.doorCode : null,
     address: settings.address.trim() && liveBookings.length > 0 ? settings.address.trim() : null,
     contactEmail: CONTACT_EMAIL,

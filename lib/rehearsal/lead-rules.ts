@@ -29,6 +29,14 @@ type Result<T> = { ok: true; value: T } | { ok: true; spam: true } | { ok: false
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+// What's wrong with a (trimmed) phone number, or null. At least 10 digits,
+// however it's punctuated. The booking page asks with the same rule.
+export function phoneError(phone: string): string | null {
+  if (phone.replace(/\D/g, '').length < 10) return 'Enter a phone number, with area code.';
+  if (phone.length > 40) return 'That phone number is too long.';
+  return null;
+}
+
 export function parseLead(body: unknown): Result<LeadInput> {
   const b = (body ?? {}) as Record<string, unknown>;
   if (typeof b.website === 'string' && b.website.trim() !== '') return { ok: true, spam: true };
@@ -50,7 +58,8 @@ export function parseLead(body: unknown): Result<LeadInput> {
   if (v.name.length > 200) return { ok: false, field: 'name', error: 'That name is too long.' };
   if (v.project.length > 200) return { ok: false, field: 'project', error: 'That band name is too long.' };
   if (!EMAIL.test(v.email) || v.email.length > 320) return { ok: false, field: 'email', error: 'Enter an email we can reach you at.' };
-  if (v.phone.length > 40) return { ok: false, field: 'phone', error: 'That phone number is too long.' };
+  const badPhone = phoneError(v.phone);
+  if (badPhone) return { ok: false, field: 'phone', error: badPhone };
   if (b.people !== undefined && b.people !== null && b.people !== '') {
     const n = Number(b.people);
     if (!Number.isInteger(n) || n < 1 || n > 50) return { ok: false, field: 'people', error: 'How many people, 1 to 50?' };

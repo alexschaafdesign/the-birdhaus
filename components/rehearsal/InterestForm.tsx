@@ -123,9 +123,9 @@ export default function InterestForm() {
         </div>
         <div>
           <label htmlFor="ri-phone" className={FORM.label}>
-            Phone <span className="font-normal normal-case opacity-70">(optional)</span>
+            Phone number
           </label>
-          <input id="ri-phone" type="tel" autoComplete="tel" value={f.phone} onChange={set('phone')} className={field('phone')} {...aria('phone')} />
+          <input id="ri-phone" type="tel" required autoComplete="tel" value={f.phone} onChange={set('phone')} className={field('phone')} {...aria('phone')} />
           {fieldError('phone')}
         </div>
       </div>
