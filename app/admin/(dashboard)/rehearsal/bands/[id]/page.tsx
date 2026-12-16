@@ -122,7 +122,7 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
                       <GearEdit id={b.id} options={settings.gearOptions} gearNeeded={b.gearNeeded} gearNotes={b.gearNotes} />
                     )}
                     {b.prepay && (status === 'confirmed' || status === 'pending' || status === 'cancelled') && (
-                      <PrepayControls view={prepayView(b, now)} />
+                      <PrepayControls view={prepayView(b)} />
                     )}
                     {status === 'confirmed' && !tour && (
                       <span className="ml-auto">
@@ -160,7 +160,6 @@ export default async function RehearsalBandPage({ params }: { params: Promise<{ 
           notes: band.notes,
           rateNotes: band.rateNotes,
           comped: band.comped,
-          prepay: band.prepay,
           specialRate: band.specialRateCents === null ? '' : (band.specialRateCents / 100).toFixed(band.specialRateCents % 100 ? 2 : 0),
           doorCode: band.doorCode,
           archived: band.archived,

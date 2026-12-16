@@ -1,15 +1,16 @@
 import { estimateCents, type RateCardInput } from './estimate.ts';
 
-// Paying through Square before a session. PURE (loading, saving and Square
-// live in payments.ts and payment-links.ts).
+// What a session costs, and what's been paid for it. PURE (loading, saving and
+// Square live in payments.ts and payment-links.ts).
 //
-// - Only bookings with `prepay` are part of this; it's copied from the band's
-//   switch when the session is booked.
-// - The price is saved on the booking: the band's special rate, else the rate
-//   card for its length. Alex can change it.
-// - Due any time before the session starts; there's no earlier deadline. (The
-//   due_at column from migration 145 held one, and isn't used any more.)
-// - Until it's settled the band doesn't get the address or door code from it.
+// - Every band works the same way: the price is saved on the session when it's
+//   booked (the band's special rate, else the rate card for its length; Alex
+//   can change it), and the confirmation email says it and how to pay.
+// - They pay whenever, however: Square on their booking page, Venmo or cash.
+//   Nothing waits for it, and nobody is chased.
+// - `prepay` on a booking means its price was saved this way. Sessions from
+//   before, tours and comped bands have none. The band's own `prepay` switch,
+//   due_at, pay_waived_at and the venmo_* columns (145, 147) aren't used any more.
 
 export function prepayPrice(minutes: number, specialRateCents: number | null, rates: RateCardInput): number {
   return specialRateCents ?? estimateCents(minutes, rates);
@@ -23,19 +24,13 @@ export interface Payable {
   paymentStatus: string;
   priceCents: number;
   paidCents: number;
-  payWaivedAt: Date | null;
 }
 
-// What's left to pay online. 0 for anything that isn't a confirmed, unpaid
-// prepay session (free, comped, hand-marked paid, the old way of paying…).
-export function owedCents(b: Omit<Payable, 'payWaivedAt'>): number {
+// What's left to pay. 0 for anything that isn't a confirmed, unpaid
+// prepay session (free, comped, marked paid, no price saved…).
+export function owedCents(b: Payable): number {
   if (!b.prepay || b.bandComped || b.kind !== 'rehearsal' || b.status !== 'confirmed' || b.paymentStatus !== 'unpaid') return 0;
   return Math.max(0, b.priceCents - b.paidCents);
-}
-
-// Sorted as far as coming in goes: nothing left to pay, or Alex let it stand.
-export function isCleared(b: Payable): boolean {
-  return owedCents(b) === 0 || b.payWaivedAt !== null;
 }
 
 // Paid or unpaid after the price or the amount paid changed. Only for

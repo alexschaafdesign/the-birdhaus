@@ -30,7 +30,7 @@ interface SeriesRow {
   anchor: Date;
   blockMinutes: number;
   priceCents: number;
-  prepay: boolean; // the band pays through Square first, as of now
+  prepay: boolean; // false = the band is comped, as of now
   specialRateCents: number | null;
   paymentMethod: string;
   gearNeeded: string[];
@@ -49,7 +49,7 @@ export async function extendSeries(opts: { now?: Date; seriesIds?: number[] } = 
            band.prepay, band."specialRateCents"
     from rehearsal_series
     cross join lateral (
-      select prepay and not comped as prepay, special_rate_cents as "specialRateCents"
+      select not comped as prepay, special_rate_cents as "specialRateCents"
       from rehearsal_bands where id = band_id
     ) band
     where status = 'confirmed' and ended_at is null and anchor_starts_at is not null

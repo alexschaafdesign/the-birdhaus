@@ -14,7 +14,6 @@ interface Band {
   notes: string;
   rateNotes: string;
   comped: boolean;
-  prepay: boolean;
   specialRate: string; // dollars per session, '' = the rate card
   doorCode: string;
   archived: boolean;
@@ -157,12 +156,8 @@ export default function RehearsalBandEditor({ band }: { band: Band }) {
           <input type="checkbox" className="accent-surface-ink size-4" checked={form.comped} onChange={(e) => setForm({ ...form, comped: e.target.checked })} />
           Comped <span className="text-surface-ink/60">(not charged: every session counts $0 on Rehearsal Income; only you see this)</span>
         </label>
-        <label className="text-body-3 flex cursor-pointer flex-wrap items-center gap-2 sm:col-span-2">
-          <input type="checkbox" className="accent-surface-ink size-4" checked={form.prepay} onChange={(e) => setForm({ ...form, prepay: e.target.checked })} />
-          Pays online before each session <span className="text-surface-ink/60">(through Square, once you approve; only for sessions booked from now on)</span>
-        </label>
         <label className="space-y-1.5 sm:col-span-2">
-          <span className={label}>Special rate per session (only you see this; blank = the rate card)</span>
+          <span className={label}>Special rate per session (what they&apos;re told it costs; blank = the rate card)</span>
           <input
             value={form.specialRate}
             inputMode="decimal"
@@ -171,7 +166,7 @@ export default function RehearsalBandEditor({ band }: { band: Band }) {
             className={`${input} sm:max-w-xs`}
           />
           <span className="text-data-caption-13 block text-surface-ink/60">
-            Each session counts this on Rehearsal Income, whatever its length, and it&apos;s what they pay online. E.g. $150 for 4 sessions → 37.50.
+            Each session counts this on Rehearsal Income, whatever its length, and it&apos;s the price in their emails and on their page. E.g. $150 for 4 sessions → 37.50.
           </span>
         </label>
         <label className="space-y-1.5 sm:col-span-2">

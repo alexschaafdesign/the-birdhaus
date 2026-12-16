@@ -71,10 +71,9 @@ export async function inviteLead(id: number): Promise<{ bandId: number } | null>
     if (!lead) return null;
     if (lead.bandId) return { bandId: lead.bandId };
     const [band] = await tx<{ id: number }[]>`
-      insert into rehearsal_bands (name, contact_name, email, phone, notes, prepay)
+      insert into rehearsal_bands (name, contact_name, email, phone, notes)
       values (${lead.project || lead.name}, ${lead.name}, ${lead.email}, ${lead.phone},
-              ${`From the interest form:\n${leadSummary(lead)}`.slice(0, 10000)},
-              (select prepay_new_bands from rehearsal_settings where id))
+              ${`From the interest form:\n${leadSummary(lead)}`.slice(0, 10000)})
       returning id::int as id
     `;
     await tx`insert into rehearsal_band_links (band_id, token) values (${band.id}, ${randomBytes(32).toString('base64url')})`;

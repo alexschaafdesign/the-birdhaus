@@ -2,13 +2,11 @@ import { sql } from '../db';
 import { addDays, chicagoDate, startOfChicagoDay, type Reason } from './availability.ts';
 import { clashesFor } from './availability-data';
 import { bookingsByIds, syncSeriesStatus, type AdminBooking } from './decisions';
-import { sendExpiredEmail, sendMorningEmail, sendOverdueEmail, sendPayReminderEmail, sendReminderEmail, sendSeriesSkipEmail, sendVenmoSentEmail } from './emails';
-import { allWillBeFree, syncAllFree } from './free-sessions-data';
+import { sendExpiredEmail, sendMorningEmail, sendReminderEmail, sendSeriesSkipEmail } from './emails';
+import { syncAllFree } from './free-sessions-data';
 import { checkOpenPayments } from './payments';
-import { isCleared } from './prepay.ts';
 import { extendSeries } from './series-extend';
 import { getRehearsalSettings } from './settings';
-import { openClaims } from './venmo-claims';
 
 // The rehearsal daily job (Vercel Cron ~7am Chicago, production only; admin
 // "Run now" anywhere). Every step is safe to repeat: each email records when
@@ -20,10 +18,7 @@ import { openClaims } from './venmo-claims';
 //  1b. Keep approved series going: book their dates that came into the
 //     window (confirmed), skip ones that aren't open, tell those bands once.
 //  1c. Bring every band's free sessions up to date (normally already done).
-//  1d. Paying online: catch payments Square didn't tell us about, remind bands
-//     the day before the session, and ask Alex that morning about any still unpaid. One they
-//     say they've sent on Venmo isn't chased; Alex gets one nudge to check it
-//     the day before the session.
+//  1d. Catch card payments Square didn't tell us about.
 //  2. Remind bands the day before a confirmed session.
 //  3. Flag confirmed bookings a show / Not-available day / blackout / busy time
 //     now lands on (never cancel); clear flags that no longer apply.
@@ -34,9 +29,6 @@ export interface DailySummary {
   expired: number;
   expiryEmails: number;
   reminders: number;
-  payReminders: number;
-  overdue: number;
-  venmoNudges: number;
   newConflicts: number;
   clearedConflicts: number;
   morningEmail: 'sent' | 'already sent today' | 'nothing to say' | 'failed';
@@ -112,35 +104,8 @@ export async function runDaily(opts: { now?: Date; force?: boolean } = {}): Prom
   // 1c. Free sessions.
   await syncAllFree();
 
-  // 1d. Sessions paid through Square first. One that will be free once the
-  // earlier ones are paid isn't chased.
+  // 1d. Card payments.
   await checkOpenPayments();
-  const soon = await sql<{ id: number; due: boolean }[]>`
-    select id::int as id, starts_at < ${tomorrowStart} as due
-    from rehearsal_bookings
-    where prepay and kind = 'rehearsal' and status = 'confirmed' and payment_status = 'unpaid' and pay_waived_at is null
-      and venmo_key is null and starts_at > ${now} and starts_at < ${dayAfterStart}
-      and case when starts_at < ${tomorrowStart} then overdue_notified_at is null
-               else pay_reminder_sent_at is null and coalesce(band_emailed_at, created_at) < ${now}::timestamptz - interval '12 hours' end
-  `;
-  const willBeFree = soon.length ? await allWillBeFree() : new Set<number>();
-  const chase = soon.filter((r) => !willBeFree.has(r.id));
-  let payReminders = 0;
-  for (const g of group(await bookingsByIds(chase.filter((r) => !r.due).map((r) => r.id)), (b) => String(b.bandId))) {
-    if (await sendPayReminderEmail(g.map((b) => b.id))) payReminders += 1;
-  }
-  const overdueIds = chase.filter((r) => r.due).map((r) => r.id);
-  const overdue = overdueIds.length && (await sendOverdueEmail(overdueIds)) ? overdueIds.length : 0;
-
-  let venmoNudges = 0;
-  for (const g of await openClaims()) {
-    const near = g.some((b) => b.status === 'confirmed' && b.startsAt > now && b.startsAt < dayAfterStart);
-    if (!near || now.getTime() - g[0].venmoSaidAt!.getTime() < 3 * 3_600_000) continue;
-    const [nudged] = await sql`select 1 from rehearsal_bookings where venmo_key = ${g[0].venmoKey} and venmo_nudged_at is not null limit 1`;
-    if (nudged || !(await sendVenmoSentEmail(g, { nudge: true }))) continue;
-    await sql`update rehearsal_bookings set venmo_nudged_at = now() where venmo_key = ${g[0].venmoKey}`;
-    venmoNudges += 1;
-  }
 
   // 2. Day-before reminders, one email per band (a tour gets its own).
   const due = await sql<{ id: number; bandId: number; kind: string }[]>`
@@ -148,11 +113,9 @@ export async function runDaily(opts: { now?: Date; force?: boolean } = {}): Prom
     where status = 'confirmed' and reminder_sent_at is null
       and starts_at >= ${tomorrowStart} and starts_at < ${dayAfterStart}
   `;
-  // Not for one that still has to be paid for: that email has the address.
-  const cleared = new Set((await bookingsByIds(due.map((r) => r.id))).filter(isCleared).map((b) => b.id));
   let reminders = 0;
   if (settings.reminderEmailsEnabled) {
-    for (const g of group(due.filter((r) => cleared.has(r.id)), (r) => `${r.bandId}:${r.kind}`)) {
+    for (const g of group(due, (r) => `${r.bandId}:${r.kind}`)) {
       if (await sendReminderEmail(g.map((r) => r.id))) reminders += 1;
     }
   }
@@ -258,9 +221,6 @@ export async function runDaily(opts: { now?: Date; force?: boolean } = {}): Prom
     expired: expiredRows.length,
     expiryEmails,
     reminders,
-    payReminders,
-    overdue,
-    venmoNudges,
     newConflicts: newConflicts.length,
     clearedConflicts,
     morningEmail,

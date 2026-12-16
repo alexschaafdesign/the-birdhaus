@@ -9,8 +9,8 @@ import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
 import { addDays, chicagoDate, forBand, weekdayOf } from '@/lib/rehearsal/availability';
 import { bandFree } from '@/lib/rehearsal/free-sessions-data';
-import { bandPaymentLabel, dueText } from '@/lib/rehearsal/payment-label';
-import { isCleared, owedCents } from '@/lib/rehearsal/prepay';
+import { bandPaymentLabel } from '@/lib/rehearsal/payment-label';
+import { owedCents } from '@/lib/rehearsal/prepay';
 import { shortDay, timeRange } from '@/lib/rehearsal/format';
 import { canBandChange, listBandBookings, listBandPast } from '@/lib/rehearsal/requests';
 import { TOUR_MINUTES, canBandCancel, paymentMethodsOffered } from '@/lib/rehearsal/request-rules';
@@ -111,7 +111,7 @@ export default async function RehearsalBookingPage({
     listBandPast(band.id),
     bandFree(band.id),
   ]);
-  // Paying through Square first: what each session still costs (0 = nothing).
+  // What each session still costs (0 = nothing).
   const owed = (b: { prepay: boolean; paymentStatus: string; priceCents: number; paidCents: number; kind?: string; status?: string }) =>
     owedCents({ kind: 'rehearsal', status: 'confirmed', ...b, bandComped: band.comped });
   const payLabel = (b: (typeof past)[number] | (typeof bookings)[number]) =>
@@ -124,34 +124,22 @@ export default async function RehearsalBookingPage({
   // The address only while they have a confirmed booking that hasn't ended.
   // The door code needs a confirmed rehearsal: Alex lets a tour in himself.
   const liveBookings = bookings.filter((b) => b.status === 'confirmed' && b.endsAt > now);
-  // One they still have to pay for doesn't open either yet.
-  const letIn = liveBookings.filter((b) => isCleared({ ...b, bandComped: band.comped }));
-  const hasLiveSession = letIn.some((b) => b.kind === 'rehearsal');
-  const toPay = [...past, ...bookings]
-    .filter((b) => owed(b) > 0 && !b.venmoKey && !free.willBeFree.includes(b.id))
+  const hasLiveSession = liveBookings.some((b) => b.kind === 'rehearsal');
+  // Not older ones: cash and Venmo only count once Alex marks them.
+  const toPay = bookings
+    .filter((b) => owed(b) > 0 && !free.willBeFree.includes(b.id))
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
     .map((b) => ({
       id: b.id,
-      catalogueId: b.catalogueId,
       when: `${shortDay(b.startsAt)} · ${timeRange(b.startsAt, b.endsAt)}`,
       owedCents: owed(b),
-      due: `Pay ${dueText(b.startsAt, now)}`,
-      late: b.startsAt <= now,
     }));
-
-  // Venmo they say they've sent, one entry per payment, until Alex checks it.
-  const sent = new Map<string, { key: string; cents: number; when: string[] }>();
-  for (const b of [...past, ...bookings]) {
-    if (!b.venmoKey || owed(b) === 0) continue;
-    const s = sent.get(b.venmoKey) ?? { key: b.venmoKey, cents: 0, when: [] };
-    sent.set(b.venmoKey, { ...s, cents: s.cents + (b.venmoCents ?? 0), when: [...s.when, `${shortDay(b.startsAt)} · ${timeRange(b.startsAt, b.endsAt)}`] });
-  }
 
   const props: BookingViewProps = {
     token,
     bandName: band.name,
     doorCode: band.doorCode && hasLiveSession ? band.doorCode : null,
-    address: settings.address.trim() && letIn.length > 0 ? settings.address.trim() : null,
+    address: settings.address.trim() && liveBookings.length > 0 ? settings.address.trim() : null,
     contactEmail: CONTACT_EMAIL,
     today,
     days: view.days.map((d) => ({
@@ -165,7 +153,7 @@ export default async function RehearsalBookingPage({
     allowedLengths: settings.allowedLengths,
     bufferMinutes: settings.bufferMinutes,
     rates:
-      settings.estimatesEnabled && !settings.paymentsEnabled
+      settings.estimatesEnabled && !settings.paymentsEnabled && !band.comped
         ? { rateHourlyCents: settings.rateHourlyCents, ratePackages: settings.ratePackages }
         : null,
     bookings: bookings
@@ -197,10 +185,8 @@ export default async function RehearsalBookingPage({
         };
       }),
     toPay,
-    venmoSent: [...sent.values()],
     venmoHandle: settings.venmoHandle,
-    paysOnline: band.prepay && !band.comped,
-    onlineRateCents: band.prepay && !band.comped ? band.specialRateCents : null,
+    specialRateCents: band.comped ? null : band.specialRateCents,
     justPaid: (await searchParams).paid === '1',
     freeCards: free.cards,
     past: past.map((b) => ({

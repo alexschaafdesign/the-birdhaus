@@ -16,7 +16,7 @@ export interface RowView {
   bandId: number;
   bandName: string;
   rateNotes: string;
-  prepay: PrepayView | null; // pays online first
+  prepay: PrepayView | null; // its saved price
   usualRate: string | null; // soft estimate (payments off, estimates on)
   when: string;
   shortWhen: string;

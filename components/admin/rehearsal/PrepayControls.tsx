@@ -1,13 +1,12 @@
 'use client';
 
-import Link from 'next/link';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ADMIN_TYPE, StatusMark } from '@/components/admin/ui';
+import { ADMIN_TYPE } from '@/components/admin/ui';
 import type { PrepayView } from '@/lib/rehearsal/prepay-view';
 
-// Next to a session paid online first: its price (click to change), what's
-// still due, and what to do when it's late or cancelled after paying.
+// Next to a session with a saved price: the price (click to change), whether
+// it's been paid, and what to do when it's cancelled after paying.
 const link = `text-data-caption-13 ${ADMIN_TYPE.link} disabled:opacity-40`;
 
 export default function PrepayControls({ view: v }: { view: PrepayView }) {
@@ -49,25 +48,7 @@ export default function PrepayControls({ view: v }: { view: PrepayView }) {
           {v.price}
         </button>
       )}
-      {v.owed && (v.late && !v.waived ? <StatusMark tone="problem">{v.owed}</StatusMark> : <span className="text-surface-ink/60">{v.owed}</span>)}
-      {v.waived && v.owed && <span className="text-surface-ink/60">letting it stand</span>}
-      {v.venmo && (
-        <Link href="/admin/rehearsal/requests#venmo" className={link}>
-          Says they sent {v.venmo}, check Venmo
-        </Link>
-      )}
-      {v.owed && !v.waived && !v.venmo && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            if (confirm('Let this session stand unpaid? The band gets the address and door code now, and no more payment reminders.')) act({ action: 'letstand' });
-          }}
-          className={link}
-        >
-          Let it stand
-        </button>
-      )}
+      {v.owed && <span className="text-surface-ink/60">{v.owed}</span>}
       {v.refund && (
         <>
           <span className="font-bold">{v.refund}</span>

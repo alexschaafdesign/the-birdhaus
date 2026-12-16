@@ -38,7 +38,7 @@ export default async function RehearsalSettingsPage() {
         <div className="space-y-1">
           <h2 className={ADMIN_TYPE.heading}>Rates</h2>
           <p className={`${ADMIN_TYPE.body} ${ADMIN_TYPE.muted} max-w-prose`}>
-            Shown on /rehearsal and in the invite email. Bands that pay online are charged these prices; a change only
+            Shown on /rehearsal and in the invite email. Bands are charged these prices; a change only
             affects sessions booked after it.
           </p>
         </div>
@@ -49,7 +49,6 @@ export default async function RehearsalSettingsPage() {
             rateRegularText: settings.rateRegularText,
             rateFlexibleText: settings.rateFlexibleText,
             estimatesEnabled: settings.estimatesEnabled,
-            prepayNewBands: settings.prepayNewBands,
           }}
         />
       </section>

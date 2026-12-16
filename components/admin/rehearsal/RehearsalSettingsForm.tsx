@@ -198,19 +198,9 @@ export default function RehearsalSettingsForm({ initial }: { initial: RehearsalS
         </Group>
 
         <Group title="Payments">
-          <label className="text-body-3 flex cursor-pointer items-center gap-2">
-            <input type="checkbox" className="accent-surface-ink size-4" checked={s.paymentsEnabled} onChange={(e) => set('paymentsEnabled', e.target.checked)} />
-            Track payments
-          </label>
-          <Field title="Venmo business handle" note="without @; where bands that pay online first can send Venmo">
+          <Field title="Venmo business handle" note="without @; in the confirmation email and on their page">
             <input {...txt('venmoHandle')} className={input} />
           </Field>
-          {!s.paymentsEnabled && (
-            <p className="text-data-caption-13 text-surface-ink/60">
-              Off: no prices, totals or paid/outstanding anywhere for bands that don&apos;t pay online first. Keep each
-              band&apos;s rate in its &ldquo;Rate &amp; payment notes&rdquo; on the band page.
-            </p>
-          )}
         </Group>
 
         <Group title="House gear">
@@ -279,12 +269,6 @@ export default function RehearsalSettingsForm({ initial }: { initial: RehearsalS
           <Field title="Address">
             <textarea {...txt('address')} className={area} />
           </Field>
-          <Field title="Arrival notes">
-            <textarea {...txt('arrivalNotes')} className={area} />
-          </Field>
-          <Field title="Cancellation policy">
-            <textarea {...txt('cancellationPolicy')} className={area} />
-          </Field>
         </Group>
       </div>
 
@@ -319,9 +303,6 @@ export default function RehearsalSettingsForm({ initial }: { initial: RehearsalS
 
       <Group title="Email wording">
         <div className="grid gap-4 lg:grid-cols-2">
-          <Field title="Approval email intro">
-            <textarea {...txt('emailApprovedIntro')} className={area} />
-          </Field>
           <Field title="Decline email intro">
             <textarea {...txt('emailDeclinedIntro')} className={area} />
           </Field>

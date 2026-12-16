@@ -8,7 +8,7 @@ import { sendAdminCancelledEmail, sendApprovedEmail } from './emails';
 import { syncSeriesStatus } from './decisions';
 import type { PaymentMethod } from './decisions';
 import type { BookingKind } from './request-rules.ts';
-import { bandPrepay } from './bands';
+import { bandPricing } from './bands';
 import { syncFree, syncFreeForBookings } from './free-sessions-data';
 import { closeOpenPayments } from './payment-links';
 import { refundSession } from './payments';
@@ -93,8 +93,8 @@ export async function createAdminBooking(v: AdminBookingInput, now = new Date())
   if (!band) return { ok: false, status: 404, error: 'That band wasn’t found.' };
   const settings = await getRehearsalSettings();
   const tour = v.kind === 'tour';
-  // A band that pays through Square first; a session that's already been is just a record.
-  const pre = tour || v.start <= now ? null : await bandPrepay(v.bandId);
+  // A session that's already been is just a record.
+  const pre = tour || v.start <= now ? null : await bandPricing(v.bandId);
   const price = pre
     ? prepayPrice(Math.round((v.end.getTime() - v.start.getTime()) / 60_000), pre.specialRateCents, settings)
     : settings.paymentsEnabled && !tour
@@ -236,8 +236,7 @@ export async function editAdminBooking(id: number, v: AdminEditInput, now = new 
       `;
       let withdrawn = 0;
       if (moved && b.prepay) {
-        // A new length is priced again, so there may be some left to pay; a new
-        // time gets fresh payment reminders.
+        // A new length is priced again, so there may be some left to pay.
         const minutes = (s: Date, e: Date) => Math.round((e.getTime() - s.getTime()) / 60_000);
         const price =
           minutes(v.start, v.end) === minutes(b.startsAt, b.endsAt)
@@ -246,8 +245,7 @@ export async function editAdminBooking(id: number, v: AdminEditInput, now = new 
         const status = ['paid', 'unpaid'].includes(b.paymentStatus) ? settledStatus(price, b.paidCents) : b.paymentStatus;
         await tx`
           update rehearsal_bookings
-          set price_cents = ${price}, payment_status = ${status},
-              pay_reminder_sent_at = null, overdue_notified_at = null
+          set price_cents = ${price}, payment_status = ${status}
           where id = ${id}
         `;
       }

@@ -1,5 +1,4 @@
 import RehearsalRequests, { type RowView } from '@/components/admin/rehearsal/RehearsalRequests';
-import CheckVenmo from '@/components/admin/rehearsal/CheckVenmo';
 import RunDailyButton from '@/components/admin/rehearsal/RunDailyButton';
 import {
   displayStatus,
@@ -16,7 +15,6 @@ import { clashesFor } from '@/lib/rehearsal/availability-data';
 import { lengthLabel, usualRateFor } from '@/lib/rehearsal/estimate';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { money, sessionLabel, shortDay } from '@/lib/rehearsal/format';
-import { openClaims } from '@/lib/rehearsal/venmo-claims';
 import { prepayView } from '@/lib/rehearsal/prepay-view';
 import { PageHeader, StatusMark } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
@@ -32,13 +30,12 @@ const REASON: Record<string, string> = {
 
 export default async function RehearsalRequestsPage() {
   const now = new Date();
-  const [pending, outstanding, upcoming, settings, refunds, claims] = await Promise.all([
+  const [pending, outstanding, upcoming, settings, refunds] = await Promise.all([
     pendingBookings(),
     outstandingBookings(),
     upcomingConfirmed(),
     getRehearsalSettings(),
     refundsToGive(),
-    openClaims(),
   ]);
   const { reasons } = await clashesFor([...pending.filter((b) => isLivePending(b, now)), ...upcoming]);
 
@@ -49,7 +46,7 @@ export default async function RehearsalRequestsPage() {
     bandId: b.bandId,
     bandName: b.bandName,
     rateNotes: b.kind === 'tour' ? '' : b.rateNotes,
-    prepay: b.prepay ? prepayView(b, now) : null,
+    prepay: b.prepay ? prepayView(b) : null,
     usualRate: b.kind === 'tour' || b.prepay ? null : b.paymentStatus === 'free' ? 'Free session' : usualRateFor(b.startsAt, b.endsAt, settings),
     when: `${sessionLabel(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)})`,
     shortWhen: shortDay(b.startsAt),
@@ -89,16 +86,6 @@ export default async function RehearsalRequestsPage() {
           </p>
         )}
       </div>
-      <CheckVenmo
-        claims={claims.map((c) => ({
-          key: c[0].venmoKey!,
-          bandId: c[0].bandId,
-          bandName: c[0].bandName,
-          total: money(c.reduce((t, b) => t + (b.venmoCents ?? 0), 0)),
-          said: shortDay(c[0].venmoSaidAt!),
-          sessions: c.map((b) => `${b.catalogueId} · ${sessionLabel(b.startsAt, b.endsAt)}${b.status === 'cancelled' ? ' · cancelled since' : ''}`),
-        }))}
-      />
       <RehearsalRequests
         requests={groupByRequest(pending).map((g) => g.map(view))}
         outstanding={outstanding.map(view)}

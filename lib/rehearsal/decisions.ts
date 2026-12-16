@@ -4,7 +4,8 @@ import { describeRule, type Freq } from './series.ts';
 import type { BookingKind } from './request-rules.ts';
 import { syncFreeForBookings } from './free-sessions-data';
 import { closeOpenPayments } from './payment-links';
-import { settledStatus } from './prepay.ts';
+import { getRehearsalSettings } from './settings';
+import { prepayPrice, settledStatus } from './prepay.ts';
 
 // Admin-side reads and writes on rehearsal bookings: approve, decline, payment
 // status, and the lists the Requests and Bands screens show. Emails are sent
@@ -32,17 +33,12 @@ export interface AdminBooking {
   paymentStatus: PaymentStatus;
   paymentProvider: PaymentMethod | null;
   paidAt: Date | null;
-  // Paying through Square first (prepay.ts); false = the old way, by hand.
+  // Its price is saved on it (prepay.ts); false = from before, a tour, or comped.
   prepay: boolean;
   bandComped: boolean;
   paidCents: number;
   cardCents: number; // of that, paid through Square and not refunded: what Refund sends back
-  payWaivedAt: Date | null;
   refundWaivedAt: Date | null;
-  // They say they've sent it on Venmo and Alex hasn't answered (venmo-claims.ts).
-  venmoKey: string | null;
-  venmoCents: number | null;
-  venmoSaidAt: Date | null;
   note: string;
   gearNeeded: string[];
   gearNotes: string;
@@ -85,9 +81,7 @@ function select() {
              select coalesce(sum(pi.amount_cents - pi.refunded_cents), 0) from rehearsal_payment_items pi
              join rehearsal_payments p on p.id = pi.payment_id
              where pi.booking_id = b.id and p.square_payment_id is not null
-           ))::int as "cardCents", b.pay_waived_at as "payWaivedAt",
-           b.refund_waived_at as "refundWaivedAt", b.venmo_key as "venmoKey", b.venmo_cents as "venmoCents",
-           b.venmo_said_at as "venmoSaidAt", b.note, b.gear_needed as "gearNeeded", b.gear_notes as "gearNotes",
+           ))::int as "cardCents", b.refund_waived_at as "refundWaivedAt", b.note, b.gear_needed as "gearNeeded", b.gear_notes as "gearNotes",
            b.decline_reason as "declineReason", b.request_key as "requestKey",
            b.calendar_unchecked as "calendarUnchecked", b.conflict, b.cancelled_by as "cancelledBy",
            b.admin_emailed_at as "adminEmailedAt", b.band_emailed_at as "bandEmailedAt",
@@ -166,6 +160,7 @@ export function groupByRequest(list: AdminBooking[]): AdminBooking[][] {
 // totals. The new booking already carries the original's price.
 export async function approveBookings(ids: number[], now = new Date()): Promise<number[]> {
   if (ids.length === 0) return [];
+  const settings = await getRehearsalSettings();
   const { approved, swapped } = await sql.begin(async (tx) => {
     const rows = await tx<{ id: number; replacesBookingId: number | null; prepay: boolean; priceCents: number }[]>`
       update rehearsal_bookings
@@ -178,11 +173,10 @@ export async function approveBookings(ids: number[], now = new Date()): Promise<
     for (const r of rows) {
       if (!r.replacesBookingId) continue;
       const [o] = await tx<
-        { status: BookingStatus; paymentStatus: PaymentStatus; paymentProvider: PaymentMethod | null; paymentRef: string | null; paidAt: Date | null; paidCents: number; payWaivedAt: Date | null; venmoKey: string | null; venmoCents: number | null; venmoSaidAt: Date | null }[]
+        { status: BookingStatus; paymentStatus: PaymentStatus; paymentProvider: PaymentMethod | null; paymentRef: string | null; paidAt: Date | null; paidCents: number }[]
       >`
         select status, payment_status as "paymentStatus", payment_provider as "paymentProvider",
-               payment_ref as "paymentRef", paid_at as "paidAt", paid_cents as "paidCents",
-               pay_waived_at as "payWaivedAt", venmo_key as "venmoKey", venmo_cents as "venmoCents", venmo_said_at as "venmoSaidAt"
+               payment_ref as "paymentRef", paid_at as "paidAt", paid_cents as "paidCents"
         from rehearsal_bookings where id = ${r.replacesBookingId}
         for update
       `;
@@ -193,22 +187,36 @@ export async function approveBookings(ids: number[], now = new Date()): Promise<
           // Paid for an hour and moved to three: there's some left to pay.
           r.prepay && o.paymentStatus === 'paid' ? settledStatus(r.priceCents, o.paidCents) : o.paymentStatus
         },
-            paid_cents = ${o.paidCents}, pay_waived_at = ${o.payWaivedAt}, payment_provider = ${o.paymentProvider},
-            payment_ref = ${o.paymentRef}, paid_at = ${o.paidAt},
-            venmo_key = ${o.venmoKey}, venmo_cents = ${o.venmoCents}, venmo_said_at = ${o.venmoSaidAt}, updated_at = now()
+            paid_cents = ${o.paidCents}, payment_provider = ${o.paymentProvider},
+            payment_ref = ${o.paymentRef}, paid_at = ${o.paidAt}, updated_at = now()
         where id = ${r.id}
       `;
       await tx`
         update rehearsal_bookings
         set status = 'cancelled', cancelled_at = ${now}, cancelled_by = 'band',
             payment_status = 'unpaid', payment_provider = null, payment_ref = null, paid_at = null,
-            paid_cents = 0, venmo_key = null, venmo_cents = null, venmo_said_at = null, venmo_nudged_at = null,
-            updated_at = now()
+            paid_cents = 0, updated_at = now()
         where id = ${r.replacesBookingId}
       `;
       // The payment follows the session, so a later refund finds it.
       await tx`update rehearsal_payment_items set booking_id = ${r.id} where booking_id = ${r.replacesBookingId}`;
       swapped.push(r.replacesBookingId);
+    }
+    // Asked for before every session had its price saved: save it now.
+    const bare = rows.filter((r) => !r.prepay).map((r) => r.id);
+    if (bare.length) {
+      const list = await tx<{ id: number; minutes: number; specialRateCents: number | null }[]>`
+        select b.id::int as id, (extract(epoch from b.ends_at - b.starts_at) / 60)::int as minutes,
+               r.special_rate_cents as "specialRateCents"
+        from rehearsal_bookings b join rehearsal_bands r on r.id = b.band_id
+        where b.id in ${tx(bare)} and b.kind = 'rehearsal' and b.payment_status = 'unpaid' and not r.comped
+      `;
+      for (const b of list) {
+        await tx`
+          update rehearsal_bookings set prepay = true, price_cents = ${prepayPrice(b.minutes, b.specialRateCents, settings)}
+          where id = ${b.id}
+        `;
+      }
     }
     return { approved: rows.map((r) => r.id), swapped };
   });
@@ -248,7 +256,7 @@ export async function setPaymentStatus(
     `;
     if (paid) return false;
   }
-  // Paid by hand on a prepay session counts as its full price.
+  // Paid by hand counts as the full price, where one is saved.
   const rows =
     status === 'paid'
       ? await sql`
@@ -271,11 +279,6 @@ export async function setPaymentStatus(
             returning id
           `;
   if (rows.length > 0) {
-    // Alex has settled it himself, so there's no Venmo left to check.
-    await sql`
-      update rehearsal_bookings set venmo_key = null, venmo_cents = null, venmo_said_at = null, venmo_nudged_at = null
-      where id = ${id} and venmo_key is not null
-    `;
     await closeOpenPayments([id]);
     await syncFreeForBookings([id]);
   }
@@ -283,7 +286,7 @@ export async function setPaymentStatus(
 }
 
 // Alex changes what one session costs (a sliding-scale deal), before or after
-// it's paid. Confirmed or requested prepay sessions only.
+// it's paid. Confirmed or requested sessions only.
 export async function setBookingPrice(id: number, cents: number): Promise<boolean> {
   const rows = await sql`
     update rehearsal_bookings
@@ -299,16 +302,6 @@ export async function setBookingPrice(id: number, cents: number): Promise<boolea
   await closeOpenPayments([id]);
   await syncFreeForBookings([id]);
   return true;
-}
-
-// "Let it stand": no more chasing, and the band gets the address and code.
-export async function waiveDue(id: number): Promise<boolean> {
-  const rows = await sql`
-    update rehearsal_bookings set pay_waived_at = now(), updated_at = now()
-    where id = ${id} and prepay and status = 'confirmed' and payment_status = 'unpaid'
-    returning id
-  `;
-  return rows.length > 0;
 }
 
 // Cancelled sessions still holding the band's money (any way they paid).

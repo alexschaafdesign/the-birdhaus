@@ -7,7 +7,7 @@ import { lockBookings, bufferClash } from './booking-lock';
 import { MAX_SESSIONS_PER_REQUEST, TOUR_MINUTES, canBandCancel, planRequest, type BookingKind, type ParsedRequest } from './request-rules.ts';
 import { describeRule, type Freq } from './series.ts';
 import { chicagoDate } from './availability.ts';
-import { bandPrepay } from './bands';
+import { bandPricing } from './bands';
 import { syncFree } from './free-sessions-data';
 import { closeOpenPayments } from './payment-links';
 import { prepayPrice } from './prepay.ts';
@@ -31,9 +31,6 @@ export interface BandBooking {
   paymentStatus: PaymentStatus;
   prepay: boolean;
   paidCents: number;
-  venmoKey: string | null; // says they've sent it on Venmo; Alex hasn't answered yet
-  venmoCents: number | null;
-  payWaivedAt: Date | null;
   note: string;
   gearNeeded: string[];
   gearNotes: string;
@@ -49,7 +46,7 @@ export async function listBandBookings(bandId: number): Promise<BandBooking[]> {
   return sql<BandBooking[]>`
     select id::int as id, kind, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
            status, price_cents as "priceCents", payment_status as "paymentStatus", prepay, paid_cents as "paidCents",
-           venmo_key as "venmoKey", venmo_cents as "venmoCents", pay_waived_at as "payWaivedAt", note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
+           note, gear_needed as "gearNeeded", gear_notes as "gearNotes",
            decline_reason as "declineReason", expires_at as "expiresAt",
            replaces_booking_id::int as "replacesBookingId",
            series_id::int as "seriesId", (select freq from rehearsal_series s where s.id = series_id) as freq,
@@ -77,14 +74,12 @@ export interface PastBooking {
   priceCents: number;
   prepay: boolean;
   paidCents: number;
-  venmoKey: string | null; // says they've sent it on Venmo; Alex hasn't answered yet
-  venmoCents: number | null;
 }
 
 export async function listBandPast(bandId: number): Promise<PastBooking[]> {
   return sql<PastBooking[]>`
     select id::int as id, catalogue_id as "catalogueId", starts_at as "startsAt", ends_at as "endsAt",
-           payment_status as "paymentStatus", price_cents as "priceCents", prepay, paid_cents as "paidCents", venmo_key as "venmoKey", venmo_cents as "venmoCents"
+           payment_status as "paymentStatus", price_cents as "priceCents", prepay, paid_cents as "paidCents"
     from rehearsal_bookings
     where band_id = ${bandId} and kind = 'rehearsal' and status = 'confirmed' and ends_at <= now() - interval '1 day'
     order by starts_at desc
@@ -133,8 +128,8 @@ export async function createRequest(bandId: number, req: ParsedRequest, now = ne
   // nothing is stored as owed (the rate card is display-only). Tours are free.
   const onePrice = settings.paymentsEnabled && !tour ? settings.priceCents : 0;
   const repeatPrice = settings.paymentsEnabled ? (settings.repeatPriceCents ?? settings.priceCents) : 0;
-  // Bands that pay through Square: the real price of each session, by length.
-  const pre = tour ? null : await bandPrepay(bandId);
+  // What each session costs, by length (nothing for a comped band).
+  const pre = tour ? null : await bandPricing(bandId);
   const prePrice = (start: Date, end: Date) =>
     pre ? prepayPrice(Math.round((end.getTime() - start.getTime()) / 60_000), pre.specialRateCents, settings) : 0;
 

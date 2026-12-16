@@ -10,7 +10,7 @@ import { changeLengths, onGrid, startOptions, subtract } from '@/lib/rehearsal/a
 import { dollars, estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
 import type { FreeCard } from '@/lib/rehearsal/free-sessions';
 import type { PaymentLabel, PaymentTone } from '@/lib/rehearsal/payment-label';
-import PaySessions, { type PayableView, type VenmoSentView } from './PaySessions';
+import PaySessions, { type PayableView } from './PaySessions';
 import FreeCards from './FreeCards';
 import SeriesList, { type SeriesView } from './SeriesList';
 
@@ -80,11 +80,9 @@ export interface BookingViewProps {
   rates: RateCardInput | null; // null = no estimates shown
   bookings: ViewBooking[];
   past: PastSession[]; // sessions that ended more than a day ago, newest first
-  toPay: PayableView[]; // sessions to pay for online, soonest first
-  venmoSent: VenmoSentView[]; // Venmo they say they've sent; Alex hasn't checked yet
+  toPay: PayableView[]; // sessions not paid yet, soonest first
   venmoHandle: string;
-  paysOnline: boolean; // new bookings are paid through Square once approved
-  onlineRateCents: number | null; // their own price per session when paying online; null = the rate card
+  specialRateCents: number | null; // their own price per session; null = the rate card
   justPaid: boolean; // back from Square
   freeCards: FreeCard[]; // count toward a free session; empty = doesn't apply to this band
   paymentsEnabled: boolean; // off = no prices or payment choice anywhere on the page
@@ -1130,12 +1128,9 @@ export default function BookingView(props: BookingViewProps) {
 
       <PaySessions
         token={props.token}
-        bandName={props.bandName}
         sessions={props.toPay}
-        sent={props.venmoSent}
         venmoHandle={props.venmoHandle}
         justPaid={props.justPaid}
-        hasAddress={Boolean(props.address)}
       />
 
       {/* Your bookings */}
@@ -1668,14 +1663,13 @@ export default function BookingView(props: BookingViewProps) {
                         {skipped.length ? ` · skipped: ${skipped.map((s) => dayLabel(s.start.toISOString())).join(', ')}` : ''}
                       </span>
                     )}
-                    {props.onlineRateCents !== null ? (
+                    {props.specialRateCents !== null ? (
                       <span className="text-data-caption-13 opacity-70">
-                        Your rate: {dollars(props.onlineRateCents)} a session. You’ll pay online once Alex approves.
+                        Your rate: {dollars(props.specialRateCents)} a session
                       </span>
                     ) : props.rates && !props.paymentsEnabled && (
                       <span className="text-data-caption-13 opacity-70">
                         {estimateLine(i.minutes, props.rates)}
-                        {props.paysOnline ? '. You’ll pay online once Alex approves.' : ''}
                       </span>
                     )}
                     {props.freeCards.some((c) => c.minutes === i.minutes && c.available > 0) && (

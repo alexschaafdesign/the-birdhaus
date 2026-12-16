@@ -8,10 +8,6 @@ import type { LinkAction } from '@/lib/rehearsal/signed-links';
 const DONE: Record<LinkAction, string> = {
   approve: 'Approved',
   decline: 'Declined',
-  release: 'Cancelled',
-  letstand: 'Letting it stand:',
-  gotit: 'Marked paid', // the server says the rest
-  notthere: 'Back to not paid',
 };
 
 // The one button on the email-link confirm page (plus an optional reason when
@@ -46,15 +42,11 @@ export default function ReviewActions({
         setError(data?.error ?? 'That didn’t work — try again.');
         return;
       }
-      if (data.message) {
-        setDone(data.message); // no refresh: the answered payment would drop off the page, and this with it
-        return;
-      }
       const n = data.changed.length;
       const what = `${n} block${n === 1 ? '' : 's'}`;
       setDone(
         `${DONE[action]} ${what}. ` +
-          (action === 'letstand' ? 'The band has been sent the address.' : data.emailed ? 'The band has been emailed.' : 'The email to the band didn’t go out — resend it from Requests in admin.'),
+          (data.emailed ? 'The band has been emailed.' : 'The email to the band didn’t go out — resend it from Requests in admin.'),
       );
       router.refresh();
     } catch {
@@ -72,14 +64,10 @@ export default function ReviewActions({
     );
   }
 
-  const label = action === 'gotit' ? 'Got it, mark it paid' : action === 'notthere' ? 'Not there, tell the band' : action === 'release' ? 'Cancel it and tell the band' : action === 'letstand' ? 'Let it stand' : action === 'approve' ? (count === 1 ? 'Approve' : `Approve all ${count}`) : count === 1 ? 'Decline' : `Decline all ${count}`;
+  const label = action === 'approve' ? (count === 1 ? 'Approve' : `Approve all ${count}`) : count === 1 ? 'Decline' : `Decline all ${count}`;
   return (
     <form onSubmit={go} className="flex flex-col gap-4">
-      {action === 'release' && <p>This cancels the session and emails the band. The time opens up again.</p>}
-      {action === 'gotit' && <p>This marks it paid and sends the band the address.</p>}
-      {action === 'notthere' && <p>This puts it back to not paid and emails the band that you couldn&apos;t find it.</p>}
-      {action === 'letstand' && <p>They keep the session and get the address and door code. They can still pay online.</p>}
-      {(action === 'decline' || action === 'release') && (
+      {action === 'decline' && (
         <div>
           <label htmlFor="reason" className={FORM.label}>
             Reason for the band (optional)

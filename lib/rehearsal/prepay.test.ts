@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterRefund, allocateRefund, isCleared, owedCents, prepayPrice, settledStatus } from './prepay.ts';
+import { afterRefund, allocateRefund, owedCents, prepayPrice, settledStatus } from './prepay.ts';
 
 const RATES = { rateHourlyCents: 2000, ratePackages: [{ minutes: 180, cents: 5000 }] };
 const b = (over = {}) => ({
   kind: 'rehearsal', status: 'confirmed', prepay: true, bandComped: false, paymentStatus: 'unpaid',
-  priceCents: 5000, paidCents: 0, payWaivedAt: null as Date | null, ...over,
+  priceCents: 5000, paidCents: 0, ...over,
 });
 
 test('price: rate card, or the special rate', () => {
@@ -23,13 +23,6 @@ test('owed: only confirmed, unpaid prepay sessions', () => {
     { prepay: false }, { bandComped: true }, { kind: 'tour' }, { status: 'pending' }, { status: 'cancelled' },
     { paymentStatus: 'paid' }, { paymentStatus: 'free' }, { paymentStatus: 'comped' }, { priceCents: 0 },
   ]) assert.equal(owedCents(b(over)), 0, JSON.stringify(over));
-});
-
-test('cleared: settled, or Alex let it stand', () => {
-  assert.equal(isCleared(b()), false);
-  assert.equal(isCleared(b({ payWaivedAt: new Date() })), true);
-  assert.equal(isCleared(b({ paymentStatus: 'paid', paidCents: 5000 })), true);
-  assert.equal(isCleared(b({ prepay: false, priceCents: 0 })), true); // the old way
 });
 
 test('settled status', () => {

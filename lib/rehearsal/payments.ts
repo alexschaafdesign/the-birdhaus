@@ -5,11 +5,10 @@ import { sendAdminAlertEmail } from '../alerts';
 import { SITE_URL } from '../site';
 import { createCustomPaymentLink, findOrderPayment, isSquareSyncEnabled, refundPayment } from '../square';
 import { bookingsByIds } from './decisions';
-import { sendApprovedEmail, sendPaidEmail } from './emails';
 import { money, sessionLabel } from './format.ts';
 import { bandFree, syncFree } from './free-sessions-data';
 import { closeOpenPayments } from './payment-links';
-import { afterRefund, allocateRefund, isCleared, owedCents, settledStatus } from './prepay.ts';
+import { afterRefund, allocateRefund, owedCents, settledStatus } from './prepay.ts';
 
 // Rehearsal payments through Square: start a checkout, record the payment when
 // Square says it went through, record refunds. Rules: prepay.ts.
@@ -60,9 +59,6 @@ export async function startCheckout(bandId: number, bookingIds: number[], now = 
   if (list.length !== ids.length || due.some((d) => d.cents === 0)) {
     return { ok: false, status: 409, error: 'One of those doesn’t need paying any more. Reload the page and check.' };
   }
-  if (list.some((b) => b.venmoKey)) {
-    return { ok: false, status: 409, error: 'You’ve said you sent Venmo for one of those. Reload the page to see it.' };
-  }
   const { willBeFree } = await bandFree(bandId);
   if (ids.some((id) => willBeFree.includes(id))) {
     return { ok: false, status: 409, error: 'One of those is going to be free. Reload the page and check.' };
@@ -97,28 +93,6 @@ export async function startCheckout(bandId: number, bookingIds: number[], now = 
   return { ok: true, url: link.url };
 }
 
-// --- sending the address once a session is settled -------------------------------
-
-// Upcoming sessions the band hasn't had the address for, because there's still
-// something to pay. Take this before a change that might settle some…
-export async function waitingToPay(bandId: number, now = new Date()): Promise<number[]> {
-  const rows = await sql<{ id: number }[]>`
-    select id::int as id from rehearsal_bookings
-    where band_id = ${bandId} and prepay and kind = 'rehearsal' and status = 'confirmed'
-      and payment_status = 'unpaid' and ends_at > ${now}
-  `;
-  return (await bookingsByIds(rows.map((r) => r.id))).filter((b) => !isCleared(b)).map((b) => b.id);
-}
-
-// …then this after it: the confirmation (address, calendar file) for the ones
-// that are settled now. That includes a session that just became free.
-export async function confirmSettled(waiting: number[], opts: { paid?: boolean } = {}): Promise<void> {
-  const ids = (await bookingsByIds(waiting)).filter((b) => b.status === 'confirmed' && isCleared(b)).map((b) => b.id);
-  if (ids.length === 0) return;
-  if (opts.paid) await sendPaidEmail(ids);
-  else await sendApprovedEmail(ids);
-}
-
 // --- recording a payment -------------------------------------------------------
 
 export interface SquarePaid {
@@ -134,7 +108,6 @@ export async function recordPayment(v: SquarePaid, now = new Date()): Promise<bo
     select band_id::int as "bandId" from rehearsal_payments where square_order_id = ${v.orderId}
   `;
   if (!known) return false;
-  const waiting = await waitingToPay(known.bandId, now);
   const res = await sql.begin(async (tx) => {
     const [p] = await tx<{ id: number; bandId: number; amountCents: number; paymentId: string | null }[]>`
       select id::int as id, band_id::int as "bandId", amount_cents as "amountCents", square_payment_id as "paymentId"
@@ -192,7 +165,6 @@ export async function recordPayment(v: SquarePaid, now = new Date()): Promise<bo
     await syncFree([res.bandId]);
     // Paid: any other checkout still open for the same sessions goes.
     await closeOpenPayments(res.touched);
-    await confirmSettled(waiting, { paid: true });
   }
   if (res.problems.length) {
     await alertAlex(res.bandId, 'Rehearsal payment needs a look', [
