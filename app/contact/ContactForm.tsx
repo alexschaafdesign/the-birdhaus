@@ -34,9 +34,10 @@ const SHOW_REQUEST_URL = '/api/show-request';
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Common typo TLDs -> the TLD the user almost certainly meant.
+// Only endings that aren't real: .co and .ne are, so they're left alone.
 const TLD_TYPOS: Record<string, string> = {
   con: 'com', cpm: 'com', ocm: 'com', cmo: 'com', comm: 'com',
-  co: 'com', vom: 'com', xom: 'com', nett: 'net', ne: 'net',
+  vom: 'com', xom: 'com', nett: 'net',
   orgg: 'org', ogr: 'org', rog: 'org', edi: 'edu',
 };
 
