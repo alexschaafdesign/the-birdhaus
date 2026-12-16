@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import AvailabilityPicker from '@/components/AvailabilityPicker';
 import { FORM } from '@/components/night/form';
 import {
@@ -41,6 +42,7 @@ const TLD_TYPOS: Record<string, string> = {
 
 function validateEmail(email: string): string | null {
   const trimmed = email.trim();
+  if (!trimmed) return 'Enter your email.';
   if (!EMAIL_REGEX.test(trimmed)) {
     return 'Please enter a valid email address.';
   }
@@ -65,6 +67,65 @@ const CHECK =
 const CHECK_ROW = 'text-body-3 flex w-fit cursor-pointer items-center gap-2';
 const LABEL = FORM.label;
 const FALLBACK_ERROR = 'Something went wrong — try emailing us directly at alex@thebirdhaus.org';
+
+// Field name -> what's wrong with it.
+type Errors = Record<string, string | undefined>;
+
+// Inline errors for one form. The forms are noValidate, so these replace the
+// browser's one-at-a-time bubbles. `prefix` is the form's element id prefix.
+function useFieldErrors(prefix: string) {
+  const formRef = useRef<HTMLFormElement>(null);
+  const [errors, setErrors] = useState<Errors>({});
+
+  const errorId = (field: string) => `${prefix}-${field}-error`;
+
+  function setError(field: string, text: string | null) {
+    setErrors(prev => ((prev[field] ?? null) === text ? prev : { ...prev, [field]: text ?? undefined }));
+  }
+
+  // Shows every error at once and takes them to the first one on the page.
+  // Returns true when there are none.
+  function check(found: Errors): boolean {
+    // Flushed so the messages are on the page before we look for the first.
+    flushSync(() => setErrors(found));
+    const message = formRef.current?.querySelector<HTMLElement>('[data-field-error]');
+    if (!message) return true;
+
+    const owner = formRef.current?.querySelector<HTMLElement>(`[aria-describedby="${message.id}"]`);
+    // For a group, focus an empty date if that's the problem, else its first choice.
+    const control = owner?.matches('fieldset')
+      ? [...owner.querySelectorAll<HTMLInputElement>('input[type="date"]')].find(i => !i.value) ??
+        owner.querySelector<HTMLElement>('input')
+      : owner;
+    control?.focus({ preventScroll: true });
+    // Scroll to the message, not the control: the date list can be taller than
+    // the screen. Centered, so the label and field above it show too.
+    message.scrollIntoView({
+      block: 'center',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
+    return false;
+  }
+
+  // Props for a text input or textarea.
+  const fieldProps = (field: string) => ({
+    'aria-invalid': errors[field] ? true : undefined,
+    'aria-describedby': errors[field] ? errorId(field) : undefined,
+    className: errors[field] ? FORM.fieldInvalid : FIELD,
+  });
+  // Props for a fieldset.
+  const groupProps = (field: string) => ({
+    'aria-describedby': errors[field] ? errorId(field) : undefined,
+  });
+  const errorFor = (field: string) =>
+    errors[field] ? (
+      <p id={errorId(field)} data-field-error className={FORM.fieldError} role="alert">
+        {errors[field]}
+      </p>
+    ) : null;
+
+  return { formRef, setError, check, fieldProps, groupProps, errorFor };
+}
 
 type Tab = 'show' | 'general';
 
@@ -229,9 +290,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
   const [website, setWebsite] = useState('');
   const [availability, setAvailability] = useState<AvailabilityEntry[]>([]);
   const [status, setStatus] = useState<Status>('idle');
-  const [emailError, setEmailError] = useState<string | null>(null);
-  const [formatsError, setFormatsError] = useState<string | null>(null);
-  const [datesError, setDatesError] = useState<string | null>(null);
+  const { formRef, setError, check, fieldProps, groupProps, errorFor } = useFieldErrors('sr');
 
   const allPicked = openDates.length > 0 && openDates.every(d => picked.has(d));
 
@@ -242,35 +301,31 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
       else next.add(date);
       return next;
     });
-    if (datesError) setDatesError(null);
+    setError('dates', null);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
-    if (formats.size === 0) {
-      setFormatsError('Pick solo, full band, or both.');
-      return;
-    }
-    setFormatsError(null);
-
     // Only the sections they've opened count; closing one keeps its picks in
     // case they reopen it, but doesn't send them.
     const listDates = fromList ? [...picked].sort() : [];
     const parsed = ownDates ? parseAvailability(availability) : [];
-    if (!parsed || !entriesComplete(parsed)) {
-      setDatesError('Please fill in every date field, or remove incomplete ones.');
-      return;
-    }
-    if ((fromList || ownDates) && listDates.length === 0 && parsed.length === 0) {
-      setDatesError('Pick at least one date, or choose “No specific dates in mind.”');
-      return;
-    }
-    setDatesError(null);
 
-    const error = validateEmail(sr.email);
-    if (error) { setEmailError(error); return; }
-    setEmailError(null);
+    const found: Errors = {};
+    if (!sr.bandName.trim()) found.band = 'Enter your band or artist name.';
+    if (formats.size === 0) found.formats = 'Pick solo, full band, or both.';
+    if (!bill) found.bill = 'Pick one of these.';
+    if (!parsed || !entriesComplete(parsed)) {
+      found.dates = 'Fill in every date field, or remove incomplete ones.';
+    } else if ((fromList || ownDates) && listDates.length === 0 && parsed.length === 0) {
+      found.dates = 'Pick at least one date, or choose “No specific dates in mind.”';
+    }
+    if (!sr.contactName.trim()) found.name = 'Enter your name.';
+    found.email = validateEmail(sr.email) ?? undefined;
+
+    // `!parsed` is already a dates error; it's here for the type.
+    if (!check(found) || !parsed) return;
     setStatus('sending');
 
     const pickedEntries: AvailabilityEntry[] = listDates.map(value => ({ type: 'date', value }));
@@ -296,7 +351,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form ref={formRef} onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
       <div>
         <h2 className="text-header-4 font-bold">
           {SEASON_HEADING}
@@ -330,9 +385,13 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
           type="text"
           required
           value={sr.bandName}
-          onChange={e => setSr(p => ({ ...p, bandName: e.target.value }))}
-          className={FIELD}
+          onChange={e => {
+            setSr(p => ({ ...p, bandName: e.target.value }));
+            setError('band', null);
+          }}
+          {...fieldProps('band')}
         />
+        {errorFor('band')}
       </div>
       <div>
         <label htmlFor="sr-social" className={LABEL}>
@@ -360,7 +419,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
           className={FIELD}
         />
       </div>
-      <fieldset aria-describedby={formatsError ? 'sr-formats-error' : undefined}>
+      <fieldset {...groupProps('formats')}>
         <legend className={LABEL}>Solo or full band</legend>
         <p className={FORM.hint}>Pick both if you can do either.</p>
         <div className="flex flex-wrap gap-2">
@@ -375,21 +434,17 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
                   else next.add(f);
                   return next;
                 });
-                if (formatsError) setFormatsError(null);
+                setError('formats', null);
               }}
             >
               {FORMAT_LABELS[f]}
             </Chip>
           ))}
         </div>
-        {formatsError && (
-          <p id="sr-formats-error" className={FORM.fieldError} role="alert">
-            {formatsError}
-          </p>
-        )}
+        {errorFor('formats')}
       </fieldset>
 
-      <fieldset>
+      <fieldset {...groupProps('bill')}>
         <legend className={LABEL}>The bill</legend>
         <div className="flex flex-col gap-2">
           {BILL_CHOICES.map(([value, label]) => (
@@ -400,13 +455,17 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
                 required
                 value={value}
                 checked={bill === value}
-                onChange={() => setBill(value)}
+                onChange={() => {
+                  setBill(value);
+                  setError('bill', null);
+                }}
                 className={CHECK}
               />
               {label}
             </label>
           ))}
         </div>
+        {errorFor('bill')}
         {(bill === 'building' || bill === 'either') && (
           <div className="mt-4">
             <label htmlFor="sr-lineup" className={LABEL}>
@@ -424,7 +483,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
         )}
       </fieldset>
 
-      <fieldset aria-describedby={datesError ? 'sr-dates-error' : undefined}>
+      <fieldset {...groupProps('dates')}>
         <legend className={LABEL}>Dates</legend>
         <p className={FORM.hint}>
           Not set in stone: if a different day suits your bill better, we can work with that.
@@ -437,7 +496,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
               onChange={() => {
                 setFromList(false);
                 setOwnDates(false);
-                if (datesError) setDatesError(null);
+                setError('dates', null);
               }}
               className={CHECK}
             />
@@ -452,7 +511,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
                   checked={fromList}
                   onChange={() => {
                     setFromList(v => !v);
-                    if (datesError) setDatesError(null);
+                    setError('dates', null);
                   }}
                   aria-controls="sr-open-dates"
                   className={CHECK}
@@ -467,7 +526,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
                       checked={allPicked}
                       onChange={() => {
                         setPicked(allPicked ? new Set() : new Set(openDates));
-                        if (datesError) setDatesError(null);
+                        setError('dates', null);
                       }}
                       className={CHECK}
                     />
@@ -489,7 +548,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
                   setOwnDates(next);
                   // Opening it with nothing yet starts a date row to fill in.
                   if (next && availability.length === 0) setAvailability([{ type: 'date', value: '' }]);
-                  if (datesError) setDatesError(null);
+                  setError('dates', null);
                 }}
                 aria-controls="sr-own-dates"
                 className={CHECK}
@@ -502,7 +561,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
                   entries={availability}
                   onChange={next => {
                     setAvailability(next);
-                    if (datesError) setDatesError(null);
+                    setError('dates', null);
                   }}
                   inputClassName={`${FIELD} w-44`}
                   size="md"
@@ -511,11 +570,7 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
             )}
           </div>
         </div>
-        {datesError && (
-          <p id="sr-dates-error" className={`${FORM.fieldError} mt-2`} role="alert">
-            {datesError}
-          </p>
-        )}
+        {errorFor('dates')}
       </fieldset>
 
       <div>
@@ -528,9 +583,13 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
           required
           autoComplete="name"
           value={sr.contactName}
-          onChange={e => setSr(p => ({ ...p, contactName: e.target.value }))}
-          className={FIELD}
+          onChange={e => {
+            setSr(p => ({ ...p, contactName: e.target.value }));
+            setError('name', null);
+          }}
+          {...fieldProps('name')}
         />
+        {errorFor('name')}
       </div>
       <div>
         <label htmlFor="sr-email" className={LABEL}>
@@ -544,20 +603,17 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
           value={sr.email}
           onChange={e => {
             setSr(p => ({ ...p, email: e.target.value }));
-            if (emailError) setEmailError(null);
+            setError('email', null);
           }}
           onBlur={e => {
-            if (e.target.value.trim()) setEmailError(validateEmail(e.target.value));
+            // Not on the way to a button: the message would push Submit out from
+            // under the click. Submitting checks it anyway.
+            if (e.relatedTarget instanceof HTMLButtonElement) return;
+            if (e.target.value.trim()) setError('email', validateEmail(e.target.value));
           }}
-          aria-invalid={emailError ? true : undefined}
-          aria-describedby={emailError ? 'sr-email-error' : undefined}
-          className={emailError ? FORM.fieldInvalid : FIELD}
+          {...fieldProps('email')}
         />
-        {emailError && (
-          <p id="sr-email-error" className={FORM.fieldError} role="alert">
-            {emailError}
-          </p>
-        )}
+        {errorFor('email')}
       </div>
       <div>
         <label htmlFor="sr-comments" className={LABEL}>
@@ -587,13 +643,17 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
 function GeneralForm({ logOnly, onSent }: { logOnly: boolean; onSent: () => void }) {
   const [ct, setCt] = useState({ name: '', email: '', message: '' });
   const [status, setStatus] = useState<Status>('idle');
-  const [emailError, setEmailError] = useState<string | null>(null);
+  const { formRef, setError, check, fieldProps, errorFor } = useFieldErrors('contact');
+  const messageProps = fieldProps('message');
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const error = validateEmail(ct.email);
-    if (error) { setEmailError(error); return; }
-    setEmailError(null);
+    const ok = check({
+      name: ct.name.trim() ? undefined : 'Enter your name.',
+      email: validateEmail(ct.email) ?? undefined,
+      message: ct.message.trim() ? undefined : 'Write a message.',
+    });
+    if (!ok) return;
     setStatus('sending');
     try {
       await fetch(logOnly ? LOG_ONLY_URL : CONTACT_URL, {
@@ -608,7 +668,7 @@ function GeneralForm({ logOnly, onSent }: { logOnly: boolean; onSent: () => void
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-5">
+    <form ref={formRef} onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
       <div>
         <label htmlFor="contact-name" className={LABEL}>
           Name
@@ -619,9 +679,13 @@ function GeneralForm({ logOnly, onSent }: { logOnly: boolean; onSent: () => void
           required
           autoComplete="name"
           value={ct.name}
-          onChange={e => setCt(p => ({ ...p, name: e.target.value }))}
-          className={FIELD}
+          onChange={e => {
+            setCt(p => ({ ...p, name: e.target.value }));
+            setError('name', null);
+          }}
+          {...fieldProps('name')}
         />
+        {errorFor('name')}
       </div>
       <div>
         <label htmlFor="contact-email" className={LABEL}>
@@ -635,20 +699,17 @@ function GeneralForm({ logOnly, onSent }: { logOnly: boolean; onSent: () => void
           value={ct.email}
           onChange={e => {
             setCt(p => ({ ...p, email: e.target.value }));
-            if (emailError) setEmailError(null);
+            setError('email', null);
           }}
           onBlur={e => {
-            if (e.target.value.trim()) setEmailError(validateEmail(e.target.value));
+            // Not on the way to a button: the message would push Submit out from
+            // under the click. Submitting checks it anyway.
+            if (e.relatedTarget instanceof HTMLButtonElement) return;
+            if (e.target.value.trim()) setError('email', validateEmail(e.target.value));
           }}
-          aria-invalid={emailError ? true : undefined}
-          aria-describedby={emailError ? 'contact-email-error' : undefined}
-          className={emailError ? FORM.fieldInvalid : FIELD}
+          {...fieldProps('email')}
         />
-        {emailError && (
-          <p id="contact-email-error" className={FORM.fieldError} role="alert">
-            {emailError}
-          </p>
-        )}
+        {errorFor('email')}
       </div>
       <div>
         <label htmlFor="contact-message" className={LABEL}>
@@ -659,9 +720,14 @@ function GeneralForm({ logOnly, onSent }: { logOnly: boolean; onSent: () => void
           required
           rows={5}
           value={ct.message}
-          onChange={e => setCt(p => ({ ...p, message: e.target.value }))}
-          className={`${FIELD} resize-none`}
+          onChange={e => {
+            setCt(p => ({ ...p, message: e.target.value }));
+            setError('message', null);
+          }}
+          {...messageProps}
+          className={`${messageProps.className} resize-none`}
         />
+        {errorFor('message')}
       </div>
       {status === 'error' && (
         <p className={FORM.error} role="alert">
