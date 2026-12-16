@@ -406,20 +406,21 @@ function ShowStatus({ show, today }: { show: ShowListItem; today: string }) {
   );
 }
 
+// Headcount, not RSVP rows: each RSVP's party size (`guests`) includes the
+// person who filled it in, so the sum is how many people are expected.
 function rsvpText(show: ShowListItem): string {
-  const rsvps = show.rsvp_count ?? 0;
-  return rsvps ? `${rsvps} RSVP${rsvps === 1 ? '' : 's'}` : 'No RSVPs';
+  const guests = show.guest_count ?? 0;
+  return guests ? `${guests} guest${guests === 1 ? '' : 's'}` : 'No RSVPs';
 }
 
 function RsvpCell({ show }: { show: ShowListItem }) {
   const rsvps = show.rsvp_count ?? 0;
-  const guests = show.guest_count ?? 0;
   return (
     <span
-      className={`hidden w-20 shrink-0 text-right text-body-3 tabular-nums sm:block ${
+      className={`hidden w-24 shrink-0 text-right text-body-3 tabular-nums sm:block ${
         rsvps ? 'text-surface-ink' : 'text-surface-ink/40'
       }`}
-      title={rsvps ? `${rsvpText(show)} · ${guests} guest${guests === 1 ? '' : 's'}` : undefined}
+      title={rsvps ? `${rsvpText(show)} from ${rsvps} RSVP${rsvps === 1 ? '' : 's'}` : undefined}
     >
       {rsvps ? rsvpText(show) : '—'}
     </span>
