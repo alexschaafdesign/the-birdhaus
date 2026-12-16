@@ -9,6 +9,7 @@
 
 import { sql } from './db';
 import { getResendClient } from './email';
+import { emailFrom } from './email-sender';
 import { emailButton, emailDetails, emailDocument, emailP, emailTextFooter, escapeEmail } from './email-layout';
 import { claimAlertSlot } from './alerts';
 import { getTodayCentral } from './shows';
@@ -78,7 +79,7 @@ export async function notifySoundEngineerNeeded(showId: number, actorUserId: num
 
     if (!(await claimAlertSlot(`sound-queue:${showId}`, RESEND_WINDOW_MS))) return skip('sent-recently');
 
-    const from = process.env.RESEND_FROM_EMAIL;
+    const from = emailFrom();
     if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
     const date = formatDate(show.date);

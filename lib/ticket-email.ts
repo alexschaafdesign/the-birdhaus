@@ -4,6 +4,7 @@
 // house inbox, which doubles as a passive per-sale heads-up.
 
 import { getResendClient } from './email';
+import { emailFrom } from './email-sender';
 import { SITE_URL } from './site';
 import { emailDocument } from './email-layout';
 import { standardBody, STANDARD_SUBJECT, type ConfirmationCopy } from './confirmation-starter';
@@ -31,7 +32,7 @@ export type DonationEmailInput = {
   copy?: ConfirmationCopy;
 };
 
-// The donation confirmation (2027 email shell, lib/email-layout): the standard
+// The donation confirmation (plain email shell, lib/email-layout): the standard
 // text (lib/confirmation-starter) or the show's own.
 export function renderDonationConfirmationEmail(input: DonationEmailInput): { subject: string; html: string; text: string } {
   const { showTitle, showDate, doorsTime, showTime, slug, quantity, amountCents, copy = {} } = input;
@@ -60,7 +61,7 @@ export function renderDonationConfirmationEmail(input: DonationEmailInput): { su
 }
 
 export async function sendTicketConfirmationEmail(opts: DonationEmailInput & { to: string }): Promise<void> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
   const { subject, html, text } = renderDonationConfirmationEmail(opts);

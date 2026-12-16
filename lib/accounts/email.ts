@@ -3,6 +3,7 @@
 // /invite/<token> page.
 
 import { getResendClient } from '../email';
+import { emailFrom } from '../email-sender';
 import { SITE_URL } from '../site';
 import { splitName } from '../name';
 import { emailButton, emailDocument, emailP, emailSmall, emailTextFooter } from '../email-layout';
@@ -10,7 +11,7 @@ import { emailButton, emailDocument, emailP, emailSmall, emailTextFooter } from 
 const NOTIFY_EMAIL = 'alex@thebirdhaus.org';
 
 function requireFrom(): string {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
   return from;
 }
@@ -23,7 +24,7 @@ function esc(s: string): string {
 // itself must never be copied anywhere (its link sets the password).
 // Best-effort: a failure here never blocks the real send.
 async function notifyAdminCopy(subject: string, line: string): Promise<void> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) return;
   try {
     const { error } = await getResendClient('account-admin-copy').emails.send({
@@ -53,7 +54,7 @@ export function accountSetupLinkFor(token: string): string {
 // Invites someone to the Birdhaus crew: a login with full admin access, worded
 // for a collaborator (not a Song Club member). After they pick a password the
 // accept route drops them into /admin.
-// The crew invite (2027 email shell). Copy unchanged; the layout is new.
+// The crew invite (plain email shell). Copy unchanged; the layout is new.
 export function renderCrewInviteEmail({
   name,
   token,
@@ -129,7 +130,7 @@ export async function sendCrewInviteEmail({
   );
 }
 
-// The password reset (2027 email shell). Copy unchanged; the layout is new.
+// The password reset (plain email shell). Copy unchanged; the layout is new.
 export function renderPasswordResetEmail({ name, token }: { name: string; token: string }): {
   subject: string;
   html: string;

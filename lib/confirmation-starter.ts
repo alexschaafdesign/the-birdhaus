@@ -58,7 +58,7 @@ export function standardBody(kind: ConfirmationKind, { note, hasTimes, hasTicket
     ...shared,
     ...(hasTickets
       ? [
-          `${rsvpNote} If you want to lock in your place, donate online to guarantee your spot:\n{donate button}`,
+          `${rsvpNote} If you want to guarantee your spot, you can donate online:\n{donate button}`,
           "(It's rare that we actually sell out, but you never know geez)",
         ]
       : [rsvpNote]),

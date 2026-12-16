@@ -4,6 +4,7 @@
 // breaks `next build`.
 
 import { getResendClient } from './email';
+import { emailFrom } from './email-sender';
 import { EMAIL_COLORS, EMAIL_FONT, emailDetails, emailDocument, emailLink, emailP, emailTextFooter } from './email-layout';
 import { SITE_URL } from './site';
 import type { TimesheetEntry } from './timesheet-shared';
@@ -43,7 +44,7 @@ const TIMESHEET_URL = `${SITE_URL}/admin/timesheet`;
 // (a) A new entry was logged. Best-effort — the caller swallows failures so a
 // mail hiccup never blocks the helper's save.
 export async function sendNewTimesheetEntryEmail(entry: TimesheetEntry): Promise<void> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
   const subject = `Timesheet: ${entry.worker_name} logged ${entry.hours.toFixed(2)} hrs (${formatCurrency(
@@ -85,7 +86,7 @@ export async function sendNewTimesheetEntryEmail(entry: TimesheetEntry): Promise
 // (b) Weekly reminder: entries still unpaid after more than a week.
 export async function sendUnpaidTimesheetReminderEmail(entries: TimesheetEntry[]): Promise<void> {
   if (entries.length === 0) return;
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
   const total = entries.reduce((sum, e) => sum + e.payout, 0);
@@ -107,7 +108,7 @@ export async function sendUnpaidTimesheetReminderEmail(entries: TimesheetEntry[]
   ].join('\n') + emailTextFooter('admin');
 
   // Minimal admin shell (lib/email-layout): one row per entry.
-  const cell = `padding:6px 12px 6px 0;font-family:${EMAIL_FONT};font-size:14px;line-height:1.4;color:${EMAIL_COLORS.ink};border-bottom:1px solid ${EMAIL_COLORS.rule};`;
+  const cell = `padding:6px 12px 6px 0;font-family:${EMAIL_FONT};font-size:14px;line-height:1.4;border-bottom:1px solid ${EMAIL_COLORS.rule};`;
   const rowHtml = entries
     .map(
       (e) =>

@@ -1,5 +1,5 @@
 // Renders a confirmation email template (lib/confirmation-starter, or a show's
-// own text) to the 2027 email shell and its plain-text part.
+// own text) to the plain email shell and its plain-text part.
 //
 // The markup, kept small because it's typed in a textarea:
 //   blank line = new paragraph; **bold**; "- " lines = a list;

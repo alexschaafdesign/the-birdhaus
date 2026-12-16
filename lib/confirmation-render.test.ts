@@ -30,7 +30,7 @@ test('buttons, lists, fine print and missing pieces', () => {
   assert.ok(html.includes('href="https://x.test/t?a=1&amp;b=2"'));
   assert.ok(html.includes('<em>fine print</em>'));
   assert.ok(!html.includes('<img') && !html.includes('{'));
-  assert.ok(text.startsWith('Bring:\n- a book\n- a pillow\n\nGive:\nDonate: https://x.test/t?a=1&b=2\n\nfine print\n\n--'));
+  assert.ok(text.startsWith('Bring:\n- a book\n- a pillow\n\nGive:\nDonate: https://x.test/t?a=1&b=2\n\nfine print\n\n'));
 });
 
 test('subject is one line', () => {

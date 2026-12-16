@@ -1,5 +1,6 @@
 import { sql } from '../db';
 import { getResendClient } from '../email';
+import { emailFrom } from '../email-sender';
 import { SITE_URL } from '../site';
 import {
   emailButton,
@@ -59,7 +60,7 @@ type Mail = {
 };
 
 async function send(m: Mail): Promise<boolean> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) {
     console.error(`[rehearsal-email] ${m.template}: RESEND_FROM_EMAIL is not set`);
     return false;

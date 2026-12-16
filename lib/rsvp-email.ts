@@ -1,4 +1,5 @@
 import { getResendClient } from './email';
+import { emailFrom } from './email-sender';
 import { isOwnTicketsUrl } from './donation-tiers';
 import type { Show } from './shows';
 import { splitName } from './name';
@@ -20,7 +21,7 @@ function formatShowDate(isoDate: string): string {
   });
 }
 
-// The RSVP confirmation (2027 email shell, lib/email-layout): the standard text
+// The RSVP confirmation (plain email shell, lib/email-layout): the standard text
 // (lib/confirmation-starter) or the show's own. In the standard one the donate
 // paragraph and button only appear when the show has a ticket link, and the
 // doors line only when both times are set.
@@ -46,7 +47,7 @@ export function renderRsvpConfirmationEmail(
       doors: show.doorsTime,
       music: show.showTime,
     },
-    buttons: { 'donate button': { href: ticketUrl, label: 'Donate →', textLabel: 'Donate' } },
+    buttons: { 'donate button': { href: ticketUrl, label: 'Donate here to lock in your spot', textLabel: 'Donate here to lock in your spot' } },
     flyer: show.flyer ? { src: show.flyer, alt: `${show.title} flyer` } : null,
   };
   const template =
@@ -74,7 +75,7 @@ function escapeHtml(value: string): string {
 // Renders an admin-authored plain-text blast: `{name}` (any case) becomes the
 // recipient's first name (or "there"); blank lines are paragraphs, single
 // newlines line breaks. Escaping happens after token substitution so a first
-// name with special chars stays safe. Returns the 2027-shell HTML and the
+// name with special chars stays safe. Returns the HTML and the
 // personalised plain text.
 export function renderRsvpBlast(name: string, bodyText: string): { html: string; text: string } {
   const firstName = splitName(name).firstName || 'there';
@@ -100,7 +101,7 @@ export async function sendRsvpBlast({
   subject: string;
   bodyText: string;
 }): Promise<{ sent: number; failed: { email: string; error: string }[] }> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
   const client = getResendClient('rsvp-blast');
@@ -147,7 +148,7 @@ export async function sendRsvpConfirmationEmail({
   guests?: number;
   copy?: ConfirmationCopy;
 }): Promise<void> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
   const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests, copy);

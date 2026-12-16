@@ -3,6 +3,7 @@
 // Apps Script used to send before show requests moved to /api/show-request.
 
 import { getResendClient } from './email';
+import { emailFrom } from './email-sender';
 import { emailButton, emailDetails, emailDocument, emailP, emailTextFooter, escapeEmail } from './email-layout';
 import { SITE_URL } from './site';
 import { BILL_PREFERENCE_LABELS, FORMAT_LABELS, type BillPreference, type SubmissionFormat } from './submissions';
@@ -25,7 +26,7 @@ function notifyTo(): string {
 }
 
 export async function sendSubmissionEmail(d: SubmissionEmailData): Promise<void> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
   const rows: Array<[string, string | null]> = [
