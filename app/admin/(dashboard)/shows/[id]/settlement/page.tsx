@@ -11,6 +11,7 @@ import {
   settlementEmailSummary,
   settlementValuesFromRow,
   DEFAULT_SETTLEMENT_VALUES,
+  defaultSoundEngineerFee,
   FEE_INCOME_FIELDS,
   type SettlementDbRow,
   SETTLEMENT_COLUMNS,
@@ -129,6 +130,7 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
     ? settlementValuesFromRow(settlementRow)
     : {
         ...DEFAULT_SETTLEMENT_VALUES,
+        expSoundEngineer: defaultSoundEngineerFee(show.date),
         soundEngineerName: show.sound_engineer_name,
         doorPersonName: show.door_person_name,
         photographerName: assignedPhotographerName,

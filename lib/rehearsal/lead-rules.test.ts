@@ -11,7 +11,7 @@ const ok = {
   genreLinks: 'garage pop · bandcamp.com/cowbells',
   frequency: 'weekly',
   preferredTimes: 'weeknights after 6',
-  notes: '',
+  notes: 'Weekly, weeknights after 6',
 };
 
 test('a good lead is trimmed and typed', () => {
@@ -25,6 +25,13 @@ test('a good lead is trimmed and typed', () => {
 test('people and phone are optional', () => {
   const r = parseLead({ ...ok, people: '', phone: undefined });
   assert.ok(r.ok && 'value' in r && r.value.people === null && r.value.phone === '');
+});
+
+test('how often is optional now, but must be a known value if sent', () => {
+  const r = parseLead({ ...ok, frequency: undefined });
+  assert.ok(r.ok && 'value' in r && r.value.frequency === null);
+  const blank = parseLead({ ...ok, frequency: '' });
+  assert.ok(blank.ok && 'value' in blank && blank.value.frequency === null);
 });
 
 test('the honeypot marks spam without an error', () => {
@@ -42,4 +49,17 @@ test('required fields and limits', () => {
   assert.equal(field({ ...ok, people: '0' }), 'people');
   assert.equal(field({ ...ok, people: '2.5' }), 'people');
   assert.equal(field({ ...ok, notes: 'x'.repeat(5001) }), 'notes');
+  assert.equal(field({ ...ok, notes: '   ' }), 'notes');
+  assert.equal(field({ ...ok, notes: undefined }), 'notes');
+});
+
+test('wants a tour only when the box is ticked', () => {
+  const wants = (wantsTour: unknown) => {
+    const r = parseLead({ ...ok, wantsTour });
+    return r.ok && 'value' in r ? r.value.wantsTour : null;
+  };
+  assert.equal(wants(true), true);
+  assert.equal(wants(false), false);
+  assert.equal(wants(undefined), false);
+  assert.equal(wants('true'), false); // the form sends a boolean
 });

@@ -3,13 +3,18 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import BandNameInput, { type BandMatch, type TwinSceneBandOption } from './BandNameInput';
+import { type BandMatch, type TwinSceneBandOption } from './BandNameInput';
+import LineupEditor from './LineupEditor';
 import AddBandModal from './AddBandModal';
+import EmailPreviewModal from './EmailPreviewModal';
+import ConfirmationEmailEditor from './ConfirmationEmailEditor';
 import PhotographerNameInput, { type PhotographerMatch } from './PhotographerNameInput';
 import ImageUploadField from './ImageUploadField';
 import { FORM } from '@/components/night/form';
 import { Panel as Section, TodoMark, PageHeader, ADMIN_TYPE, FIELD_INLINE, StatusMark, buttonClassName } from './ui';
 import { downscaleImage } from '@/lib/downscale-image';
+import { SITE_URL } from '@/lib/site';
+import { isLineupTitle, lineupTitle } from '@/lib/catalogue';
 
 const inputClass = FORM.field;
 
@@ -94,6 +99,9 @@ interface Band {
   photo: string;
   // The set's free-text note (show_bands.notes); '' = none.
   notes: string;
+  // How it's billed on this show only (show_bands.billed_as), e.g. a solo set
+  // "Alex Schaaf (Yellow Ostrich)"; '' = the band's name.
+  billedAs: string;
   // Contact + payout from the band's profile (Crew tab only). Saved
   // to the profile after the lineup saves; saved* is the loaded baseline so
   // only an actual change is sent.
@@ -109,13 +117,6 @@ interface Video {
   // Positions within `form.bands` that this video features — a set can involve
   // more than one band (e.g. a collaborative performance).
   bandIndexes: number[];
-}
-
-interface Audio {
-  bandcamp: string;
-  title: string;
-  // Set tag (no UI yet) — kept so editing a show doesn't drop it.
-  bandId?: number;
 }
 
 // One gallery photo: its URL plus the registry photographer it's credited to
@@ -154,6 +155,7 @@ export interface ShowFormInitialValues {
         photo?: string;
         bandId?: number;
         notes?: string;
+        billedAs?: string;
         email?: string | null;
         payout?: string | null;
       }>
@@ -164,6 +166,11 @@ export interface ShowFormInitialValues {
   ticketUrl?: string | null;
   externalTicketUrl?: string | null;
   ticketLimit?: number | null;
+  confirmationNote?: string | null;
+  rsvpEmailSubject?: string | null;
+  rsvpEmailBody?: string | null;
+  donationEmailSubject?: string | null;
+  donationEmailBody?: string | null;
   rsvpForm?: boolean;
   videos?: Array<{ youtube: string; title: string; bandIds?: number[] }>;
   audio?: Array<{ bandcamp: string; title: string; bandId?: number }>;
@@ -184,20 +191,29 @@ export interface ShowFormInitialValues {
   targetBandCount?: number;
   advanceSent?: boolean;
   needsSoundEngineer?: boolean;
+  titleInLists?: boolean;
   soundEngineers?: Array<{ soundEngineerId?: number | null; name: string; status: SoundEngineerStatus }>;
   squareItemId?: string | null;
   squareImageId?: string | null;
   squareLinks?: Array<{ tierLabel: string; amountCents: number; url: string | null }>;
+  // Completed advance-ticket sales so far (0 until Square is set up).
+  ticketsSold?: number;
   // The doors / music times read off the show's schedule (see
   // lib/schedule-board timesFromSchedule). Where one is set, the schedule is
   // where that time lives: the field shows it read-only, and a save writes it.
   scheduleTimes?: { doorsTime: string | null; showTime: string | null };
+  // The series this night is part of (show_series), each with its "Night N".
+  series?: Array<{ seriesId: number; nightNumber: number | null }>;
 }
 
 interface FormState {
   slug: string;
   slugTouched: boolean;
   title: string;
+  // false = the title follows the lineup (lineupTitle) until it's edited.
+  titleTouched: boolean;
+  // The home and series lists show the title instead of the band names.
+  titleInLists: boolean;
   date: string;
   doorsTime: string;
   showTime: string;
@@ -206,11 +222,19 @@ interface FormState {
   description: string;
   ticketUrl: string;
   externalTicketUrl: string;
+  // How the show sells advance tickets (see initTicketMode). Saving sends
+  // ticketUrl / externalTicketUrl to match it, so only one is ever live.
+  ticketMode: TicketMode;
   // Online ticket cap as a string ('' = no cap) so the input can be cleared.
   ticketLimit: string;
-  rsvpForm: boolean;
+  // Added to this show's RSVP and donation confirmation emails.
+  confirmationNote: string;
+  // The show's own full emails. A null body = the standard email.
+  rsvpEmailSubject: string;
+  rsvpEmailBody: string | null;
+  donationEmailSubject: string;
+  donationEmailBody: string | null;
   videos: Video[];
-  audio: Audio[];
   // Gallery photos with their per-photo photographer credit (id only; name is
   // cached separately for display). Uploading is the only way to add.
   photos: PhotoEntry[];
@@ -219,42 +243,101 @@ interface FormState {
   activePhotographer: { id: number | null; name: string };
   // id → display name cache for showing credits without a lookup per render.
   photographerNames: Record<number, string>;
-  photoFolder: string;
-  photoCredit: string;
-  content: string;
   announced: boolean;
   targetBandCount: number;
   advanceSent: boolean;
   // Opt-in: puts the show in the sound-coverage queue and emails that crew.
   needsSoundEngineer: boolean;
   status: 'scheduled' | 'cancelled' | 'postponed';
+  // Series memberships. Strings so the select / number input can be cleared;
+  // a row with no series picked is dropped on save.
+  series: Array<{ seriesId: string; nightNumber: string }>;
+}
+
+// How a show sells advance tickets. Not stored on its own: it's read off the
+// columns. 'square' = our /tickets page (shows.ticket_url, set by the Square
+// setup route); 'external' = a promoter's link (external_ticket_url); 'none' =
+// RSVP / door only. 'legacy' is an older hand-pasted ticket_url (a Square
+// Dashboard link, say): kept as is until another mode is picked.
+type TicketMode = 'none' | 'square' | 'external' | 'legacy';
+
+const TICKET_MODES: Array<{ value: Exclude<TicketMode, 'legacy'>; label: string; hint: string }> = [
+  { value: 'none', label: 'None', hint: 'RSVP only. Pay at the door.' },
+  { value: 'square', label: 'Birdhaus (Square)', hint: 'Donation tiers on our own tickets page.' },
+  { value: 'external', label: 'Outside promoter', hint: 'Their ticket link, in place of the RSVP form.' },
+];
+
+function initTicketMode(initial: ShowFormInitialValues | undefined): TicketMode {
+  const ticketUrl = initial?.ticketUrl?.trim() ?? '';
+  if (initial?.externalTicketUrl?.trim()) return 'external';
+  if (ticketUrl && initial?.squareItemId && ticketUrl.endsWith('/tickets')) return 'square';
+  if (ticketUrl) return 'legacy';
+  // Includes Square set up but turned off: picking Square offers "Turn tickets on".
+  return 'none';
+}
+
+function formatDollars(cents: number): string {
+  return cents % 100 === 0 ? `$${cents / 100}` : `$${(cents / 100).toFixed(2)}`;
 }
 
 const EMPTY_CONTACT = { email: '', payout: '', savedEmail: '', savedPayout: '' };
 
+function emptyBand(): Band {
+  return { ...EMPTY_CONTACT, bandId: null, name: '', instagram: '', bio: '', photo: '', notes: '', billedAs: '' };
+}
+
+// The lineup name as billed on this show.
+function billedName(band: Pick<Band, 'name' | 'billedAs'>): string {
+  return band.billedAs.trim() || band.name;
+}
+
+// The lineup always shows at least bill-size rows: unfilled ones are empty
+// slots (name ''), which the save drops like any blank band.
+function padSlots(bands: Band[], target: number): Band[] {
+  if (bands.length >= target) return bands;
+  return [...bands, ...Array.from({ length: target - bands.length }, emptyBand)];
+}
+
+// Moves one lineup position and returns where every old position lands, so
+// position-based tags (videos, photos) can follow their band.
+function reorderMap(length: number, from: number, to: number): number[] {
+  const order = Array.from({ length }, (_, i) => i);
+  const [moved] = order.splice(from, 1);
+  order.splice(to, 0, moved);
+  const newIndexOf: number[] = [];
+  order.forEach((oldIndex, newIndex) => {
+    newIndexOf[oldIndex] = newIndex;
+  });
+  return newIndexOf;
+}
+
 // Which tab of the show workspace this form is rendered in. Each tab shows only
 // its own sections and saves only its own fields (PATCH is partial), so two
 // tabs can never overwrite each other's edits. Absent = the full form (create).
-// The Overview holds the basics AND the lineup (one form, one Save).
-export type ShowFormSection = 'overview' | 'public';
-type FormPart = 'overview' | 'lineup' | 'public';
+// The Overview holds the basics, the lineup and tickets (one form, one Save).
+export type ShowFormSection = 'overview' | 'archive';
+type FormPart = 'overview' | 'lineup' | 'tickets' | 'archive';
 
 // The PATCH fields each section owns.
 const SECTION_FIELDS: Record<ShowFormSection, string[]> = {
   overview: [
-    'title', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'announced', 'status',
-    'advanceSent', 'bands', 'targetBandCount',
+    'title', 'titleInLists', 'slug', 'date', 'doorsTime', 'showTime', 'flyer', 'status',
+    'advanceSent', 'bands', 'targetBandCount', 'description', 'series',
+    // Tickets, at the bottom of the Overview.
+    'ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm', 'confirmationNote',
+    'rsvpEmailSubject', 'rsvpEmailBody', 'donationEmailSubject', 'donationEmailBody',
   ],
-  public: [
-    'description', 'ticketUrl', 'externalTicketUrl', 'ticketLimit', 'rsvpForm',
-    'videos', 'audio', 'photos', 'photoFolder', 'photoCredit', 'content',
-  ],
+  // Not 'announced': an existing show is announced from the workspace header
+  // (AnnounceButton), which saves at once. Sending it here would let a form
+  // loaded before announcing quietly unannounce the show on Save.
+  // The Archive tab: the night's videos and photos.
+  archive: ['videos', 'photos'],
 };
 
 function initFormState(initial: ShowFormInitialValues | undefined, isPast: boolean): FormState {
   const bands = (initial?.bands ?? []).map((b) =>
     typeof b === 'string'
-      ? { ...EMPTY_CONTACT, bandId: null, name: b, instagram: '', bio: '', photo: '', notes: '' }
+      ? { ...EMPTY_CONTACT, bandId: null, name: b, instagram: '', bio: '', photo: '', notes: '', billedAs: '' }
       : {
           bandId: b.bandId ?? null,
           name: b.name,
@@ -262,6 +345,7 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
           bio: b.bio ?? '',
           photo: b.photo ?? '',
           notes: b.notes ?? '',
+          billedAs: b.billedAs ?? '',
           email: b.email ?? '',
           payout: b.payout ?? '',
           savedEmail: b.email ?? '',
@@ -291,25 +375,34 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
       ? bands.map((_, i) => ({ youtube: '', title: '', bandIndexes: [i] }))
       : existingVideos;
 
+  const savedTitle = initial?.title ?? '';
   return {
     slug: initial?.slug ?? '',
     slugTouched: Boolean(initial?.slug),
-    title: initial?.title ?? '',
+    title: savedTitle,
+    // A saved title that isn't the lineup spelled out was written by hand: keep
+    // it. One saved in the older "A, B, and C" form still follows the lineup.
+    titleTouched: Boolean(savedTitle) && !isLineupTitle(savedTitle, bands.map(billedName)),
+    titleInLists: initial?.titleInLists ?? false,
     date: initial?.date ?? '',
     doorsTime: initial?.scheduleTimes?.doorsTime ?? initial?.doorsTime ?? '',
     showTime: initial?.scheduleTimes?.showTime ?? initial?.showTime ?? '',
     flyer: initial?.flyer ?? '',
-    bands,
+    bands: padSlots(bands, initial?.targetBandCount ?? 3),
     description: initial?.description ?? '',
     ticketUrl: initial?.ticketUrl ?? '',
     externalTicketUrl: initial?.externalTicketUrl ?? '',
+    ticketMode: initTicketMode(initial),
     ticketLimit:
       initial?.ticketLimit === null || initial?.ticketLimit === undefined
         ? ''
         : String(initial.ticketLimit),
-    rsvpForm: initial?.rsvpForm ?? true,
+    confirmationNote: initial?.confirmationNote ?? '',
+    rsvpEmailSubject: initial?.rsvpEmailSubject ?? '',
+    rsvpEmailBody: initial?.rsvpEmailBody ?? null,
+    donationEmailSubject: initial?.donationEmailSubject ?? '',
+    donationEmailBody: initial?.donationEmailBody ?? null,
     videos,
-    audio: initial?.audio ?? [],
     photos: (initial?.photos ?? []).map((p) => {
       if (typeof p === 'string') return { url: p, photographerId: null };
       // Same reverse-map as videos: a tag for a band no longer in the lineup
@@ -341,14 +434,15 @@ function initFormState(initial: ShowFormInitialValues | undefined, isPast: boole
         ? { [initial.assignedPhotographerId]: initial.assignedPhotographerName }
         : {}
     ),
-    photoFolder: initial?.photoFolder ?? '',
-    photoCredit: initial?.photoCredit ?? '',
-    content: initial?.content ?? '',
     announced: initial?.announced ?? false,
     targetBandCount: initial?.targetBandCount ?? 3,
     advanceSent: initial?.advanceSent ?? false,
     needsSoundEngineer: initial?.needsSoundEngineer ?? false,
     status: initial?.status ?? 'scheduled',
+    series: (initial?.series ?? []).map((m) => ({
+      seriesId: String(m.seriesId),
+      nightNumber: m.nightNumber != null ? String(m.nightNumber) : '',
+    })),
   };
 }
 
@@ -385,23 +479,16 @@ export default function ShowForm({
   const [submitting, setSubmitting] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The Details form is split into two focused views over one shared form/save:
-  // "Show & lineup" (identity, bands, engineers) and "Public page & tickets"
-  // (tickets, media, page content). Past shows default to the public view since
-  // the gallery is the main post-show task.
-  const [view, setView] = useState<'show' | 'public'>(isPast ? 'public' : 'show');
-  // What to render: a workspace tab shows only its section; the full (create)
-  // form keeps the Show & lineup / Public page switch.
   const scheduleTimes = initialValues?.scheduleTimes;
   // A saved time that the schedule has since changed (schedules saved before
   // times followed them). Saving the form writes the schedule's time.
   const timesOutOfDate =
     (scheduleTimes?.doorsTime && scheduleTimes.doorsTime !== (initialValues?.doorsTime ?? '')) ||
     (scheduleTimes?.showTime && scheduleTimes.showTime !== (initialValues?.showTime ?? ''));
-  const shows = (part: FormPart) =>
-    section
-      ? section === part || (section === 'overview' && part === 'lineup')
-      : part === 'public' ? view === 'public' : view === 'show';
+  // What to render: a workspace tab shows only its own parts (the Overview
+  // holds the basics, the lineup and tickets); the create form shows everything
+  // but the post-show archive.
+  const shows = (part: FormPart) => (section ? section === part || (section === 'overview' && part !== 'archive') : part !== 'archive');
   const [photosUploading, setPhotosUploading] = useState(false);
   const [photosUploadProgress, setPhotosUploadProgress] = useState<{ done: number; total: number } | null>(
     null
@@ -414,7 +501,7 @@ export default function ShowForm({
   const photoPickAnchor = useRef<number | null>(null);
   const [twinSceneBands, setTwinSceneBands] = useState<TwinSceneBandOption[]>([]);
   // Which band row (index) opened the full band modal, and the name to prefill
-  // it with. `editBandId` set → edit that existing band's Twin Scene profile;
+  // it with. `editBandId` set → edit that existing band's Birdhaus profile;
   // absent → create a new band. null when the modal is closed.
   const [addBandModal, setAddBandModal] = useState<{
     index: number;
@@ -431,6 +518,28 @@ export default function ShowForm({
   });
   const [squareBusy, setSquareBusy] = useState(false);
   const [squareMsg, setSquareMsg] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  // The confirmation email preview: what to render, captured when it opens.
+  const [emailPreview, setEmailPreview] = useState<Record<string, string> | null>(null);
+
+  // The series picker's options (with each series' next night number).
+  // Fetched with the Overview, which owns the series fields.
+  const [seriesOptions, setSeriesOptions] = useState<Array<{ id: number; name: string; nextNumber: number }>>([]);
+  useEffect(() => {
+    if (section && section !== 'overview') return;
+    let cancelled = false;
+    fetch('/api/admin/series')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (!cancelled && Array.isArray(data)) setSeriesOptions(data);
+      })
+      .catch(() => {
+        // picker lists nothing new; saved rows show as "Current series"
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [section]);
 
   // One fetch per form load, cached for the session — every band typeahead
   // row below filters this same list client-side rather than each fetching
@@ -452,15 +561,47 @@ export default function ShowForm({
     };
   }, [section]);
 
+  // Keep the title following the lineup until the operator writes their own.
+  const autoTitle = lineupTitle(form.bands.map(billedName));
+  useEffect(() => {
+    if (form.titleTouched) return;
+    setForm((prev) => (prev.title === autoTitle ? prev : { ...prev, title: autoTitle }));
+  }, [autoTitle, form.titleTouched]);
+  const [editingSlug, setEditingSlug] = useState(false);
+
   // Keep the slug derived from date+title until the operator edits it directly.
   useEffect(() => {
     if (form.slugTouched) return;
     setForm((prev) => ({ ...prev, slug: slugify(`${prev.date}-${prev.title}`) }));
   }, [form.date, form.title, form.slugTouched]);
 
+  // A date blocked on the master Calendar (all day, everything or shows only)
+  // gets a warning, and saving onto it asks first. Only when the date is new
+  // to this show: an existing show already on a blocked day isn't nagged.
+  const [blockedNotes, setBlockedNotes] = useState<string[] | null>(null);
+  useEffect(() => {
+    setBlockedNotes(null);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.date) || form.date === initialValues?.date) return;
+    let live = true;
+    fetch(`/api/admin/rehearsal/blackouts?date=${form.date}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((d) => {
+        if (live && d?.blocked) setBlockedNotes(d.notes ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [form.date, initialValues?.date]);
+  const blockedText = blockedNotes
+    ? `This date is blocked on the calendar${blockedNotes.length ? `: ${blockedNotes.join(' · ')}` : ''}.`
+    : null;
+
   // A show is "past" once its night is over (5am Central the morning after).
   // Post-show edits hide the pre-show "bands available this date" helper.
   const isPastShow = /^\d{4}-\d{2}-\d{2}$/.test(form.date) && form.date < nightDate;
+
+  const hasBands = form.bands.some((b) => b.name.trim());
 
   // "Need N more" on the Bands header while the bill is short (live as bands
   // are added; only while that to-do is open, so a dismissed one stays quiet).
@@ -469,40 +610,37 @@ export default function ShowForm({
     todos.bands && bandsShort > 0 ? `Need ${bandsShort} more band${bandsShort === 1 ? '' : 's'}` : null;
 
   // Once saved as announced, or once it's happened, the date is frozen with
-  // the show's /shows/ id: moving it is a Postpone (a new night with its own
-  // id), never an edit. Judged on what's saved, not the unsaved checkbox, so
-  // a draft can still be re-dated and announced in one save.
-  const savedDate = initialValues?.date ?? '';
+  // the show's /shows/ id: a show that moves is cancelled and created again on
+  // the new date. Judged on what's saved, not the unsaved checkbox, so a draft
+  // can still be re-dated and announced in one save.
   const dateFrozen = mode === 'edit' && (Boolean(initialValues?.announced) || isPast);
-  const [postponeDate, setPostponeDate] = useState('');
-  const [postponing, setPostponing] = useState(false);
-  const [showPostpone, setShowPostpone] = useState(false);
-
-  async function handlePostpone() {
-    if (!initialValues?.id || !/^\d{4}-\d{2}-\d{2}$/.test(postponeDate)) return;
-    if (
-      !confirm(
-        `Postpone to ${postponeDate}? This creates the new night as its own show and marks this one postponed. ` +
-          'Square tickets are not moved: set them up on the new show, and handle refunds in Square.'
-      )
-    ) {
-      return;
-    }
-    setPostponing(true);
+  // Cancel (or restore) at once, like Delete: a cancelled show keeps its page
+  // with a notice and stops selling tickets. Sends only the status.
+  const [statusBusy, setStatusBusy] = useState(false);
+  async function handleStatusChange(next: 'scheduled' | 'cancelled') {
+    if (!initialValues?.id) return;
+    const question =
+      next === 'cancelled'
+        ? 'Cancel this show? Its page stays up with a "Cancelled" notice and ticket sales stop. ' +
+          'RSVPs aren\'t emailed and Square tickets aren\'t refunded: do those yourself.'
+        : 'Restore this show? Its page goes back to normal and tickets go back on sale.';
+    if (!confirm(question)) return;
+    setStatusBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/admin/shows/${initialValues.id}/postpone`, {
-        method: 'POST',
+      const res = await fetch(`/api/admin/shows/${initialValues.id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ date: postponeDate }),
+        body: JSON.stringify({ status: next }),
       });
       const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(body?.error || 'Failed to postpone');
-      router.push(`/admin/shows/${body.id}`);
+      if (!res.ok) throw new Error(body?.error || 'Failed to update the show');
+      set('status', next);
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to postpone');
-      setPostponing(false);
+      setError(err instanceof Error ? err.message : 'Failed to update the show');
+    } finally {
+      setStatusBusy(false);
     }
   }
 
@@ -512,7 +650,7 @@ export default function ShowForm({
 
   function updateBand(
     index: number,
-    field: 'name' | 'instagram' | 'bio' | 'photo' | 'notes' | 'email' | 'payout',
+    field: 'name' | 'instagram' | 'bio' | 'photo' | 'notes' | 'billedAs' | 'email' | 'payout',
     value: string
   ) {
     setForm((prev) => {
@@ -539,7 +677,9 @@ export default function ShowForm({
         bio: match.bio ?? '',
         photo: match.photo ?? '',
         // A set note is about this night's set, not the band — keep it.
-        notes: bands[index].notes,
+        notes: bands[index]?.notes ?? '',
+        // A billing ("X (Band)") is about the band it was written for.
+        billedAs: '',
         // The picked band's saved contact loads after the lineup saves; a
         // contact typed before then is saved to its profile.
         ...EMPTY_CONTACT,
@@ -548,15 +688,39 @@ export default function ShowForm({
     });
   }
   function addBand() {
-    setForm((prev) => ({
-      ...prev,
-      bands: [...prev.bands, { ...EMPTY_CONTACT, bandId: null, name: '', instagram: '', bio: '', photo: '', notes: '' }],
-    }));
+    setForm((prev) => ({ ...prev, bands: [...prev.bands, emptyBand()] }));
+  }
+  // Bill size grows the empty slots, and shrinking it drops trailing empty
+  // slots only, never a booked band.
+  function setBillSize(n: number) {
+    setForm((prev) => {
+      let bands = padSlots(prev.bands, n);
+      while (bands.length > n && !bands[bands.length - 1].name.trim()) bands = bands.slice(0, -1);
+      return { ...prev, targetBandCount: n, bands };
+    });
+  }
+  function moveBand(from: number, to: number) {
+    setForm((prev) => {
+      const newIndexOf = reorderMap(prev.bands.length, from, to);
+      const bands = [...prev.bands];
+      const [moved] = bands.splice(from, 1);
+      bands.splice(to, 0, moved);
+      return {
+        ...prev,
+        bands,
+        // Video and photo set tags are lineup positions: move them with their band.
+        videos: prev.videos.map((v) => ({ ...v, bandIndexes: v.bandIndexes.map((i) => newIndexOf[i] ?? i) })),
+        photos: prev.photos.map((p) =>
+          p.bandIndex === undefined ? p : { ...p, bandIndex: newIndexOf[p.bandIndex] ?? p.bandIndex }
+        ),
+      };
+    });
   }
   function removeBand(index: number) {
     setForm((prev) => ({
       ...prev,
-      bands: prev.bands.filter((_, i) => i !== index),
+      // The removed band's slot stays open while the bill is still short.
+      bands: padSlots(prev.bands.filter((_, i) => i !== index), prev.targetBandCount),
       // Video band tags are lineup positions: drop the removed band and shift
       // later ones down with the lineup, so each video stays on its own band.
       videos: prev.videos.map((v) => ({
@@ -599,20 +763,6 @@ export default function ShowForm({
   }
   function removeVideo(index: number) {
     setForm((prev) => ({ ...prev, videos: prev.videos.filter((_, i) => i !== index) }));
-  }
-
-  function updateAudio(index: number, field: keyof Audio, value: string) {
-    setForm((prev) => {
-      const audio = [...prev.audio];
-      audio[index] = { ...audio[index], [field]: value };
-      return { ...prev, audio };
-    });
-  }
-  function addAudio() {
-    setForm((prev) => ({ ...prev, audio: [...prev.audio, { bandcamp: '', title: '' }] }));
-  }
-  function removeAudio(index: number) {
-    setForm((prev) => ({ ...prev, audio: prev.audio.filter((_, i) => i !== index) }));
   }
 
   // Tags the given photos to one set (a position in form.bands), or back to
@@ -730,15 +880,14 @@ export default function ShowForm({
 
     const ownsBasics = !section || section === 'overview';
     if (ownsBasics && !form.title.trim()) {
-      setError('Title is required');
-      setView('show');
+      setError(form.titleTouched ? 'Title is required' : 'Add a band to the lineup or write a title');
       return;
     }
     if (ownsBasics && !/^\d{4}-\d{2}-\d{2}$/.test(form.date)) {
       setError('Date is required');
-      setView('show');
       return;
     }
+    if (ownsBasics && blockedText && !confirm(`${blockedText} Book the show anyway?`)) return;
 
     // Bands with an empty name get dropped from the submitted array, which
     // shifts positions — so a video's bandIndexes (recorded against form.bands'
@@ -750,19 +899,19 @@ export default function ShowForm({
     const filteredIndexByOriginal = new Map(
       nonEmptyBands.map(({ originalIndex }, filteredIndex) => [originalIndex, filteredIndex])
     );
+    // Photo, bio and Instagram aren't sent: they're profile fields, edited in
+    // the band profile modal, so a show save never overwrites them with what
+    // this form loaded.
     const bandsPayload = nonEmptyBands.map(({ b }) => ({
       name: b.name.trim(),
-      ...(b.instagram.trim() ? { instagram: b.instagram.trim() } : {}),
-      ...(b.bio.trim() ? { bio: b.bio.trim() } : {}),
-      ...(b.photo.trim() ? { photo: b.photo.trim() } : {}),
       ...(b.bandId ? { bandId: b.bandId } : {}),
-      // Always sent (blank clears): the form loaded every set's note, so it's
-      // the source of truth here.
-      notes: b.notes,
+      // Always sent, so clearing it persists ('' = billed as its name).
+      billedAs: b.billedAs.trim(),
     }));
 
     const fullPayload: Record<string, unknown> = {
       title: form.title.trim(),
+      titleInLists: form.titleInLists,
       slug: slugify(form.slug) || undefined,
       date: form.date,
       // Send these nullable text fields even when blank (empty string, not
@@ -780,11 +929,21 @@ export default function ShowForm({
       // sent: on create it defaults to null, and on edit an omitted key leaves
       // any existing legacy credit untouched (the public page prefers per-photo
       // credits over it anyway).
-      ticketUrl: form.ticketUrl.trim(),
-      externalTicketUrl: form.externalTicketUrl.trim(),
+      // Only the chosen ticket mode's link is saved; the other is cleared, so
+      // the show page never has two to choose between.
+      ticketUrl: form.ticketMode === 'square' || form.ticketMode === 'legacy' ? form.ticketUrl.trim() : '',
+      externalTicketUrl: form.ticketMode === 'external' ? form.externalTicketUrl.trim() : '',
       // '' clears the cap (null = unlimited); otherwise the parsed integer.
       ticketLimit: form.ticketLimit.trim() === '' ? null : Number(form.ticketLimit.trim()),
-      rsvpForm: form.rsvpForm,
+      // The RSVP form follows the ticket choice: off only for a promoter's
+      // show, whose page shows their ticket link instead.
+      rsvpForm: form.ticketMode !== 'external',
+      confirmationNote: form.confirmationNote.trim(),
+      // '' = back to the standard email.
+      rsvpEmailSubject: form.rsvpEmailSubject.trim(),
+      rsvpEmailBody: (form.rsvpEmailBody ?? '').trim(),
+      donationEmailSubject: form.donationEmailSubject.trim(),
+      donationEmailBody: (form.donationEmailBody ?? '').trim(),
       videos: form.videos
         // Title is optional — keep any row that has a YouTube URL so a
         // blank title no longer silently drops the video on save.
@@ -801,7 +960,6 @@ export default function ShowForm({
             ...(bandIndexes.length > 0 ? { bandIndexes } : {}),
           };
         }),
-      audio: form.audio.filter((a) => a.bandcamp.trim() && a.title.trim()),
       photos: form.photos
         .map((p) => {
           // Remap the set tag the same way as videos' bandIndexes above.
@@ -813,18 +971,21 @@ export default function ShowForm({
           };
         })
         .filter((p) => p.url),
-      photoFolder: form.photoFolder.trim(),
-      photoCredit: form.photoCredit.trim(),
-      content: form.content,
       announced: form.announced,
       targetBandCount: form.targetBandCount,
       advanceSent: form.advanceSent,
       needsSoundEngineer: form.needsSoundEngineer,
+      series: form.series
+        .filter((m) => m.seriesId)
+        .map((m) => ({
+          seriesId: Number(m.seriesId),
+          nightNumber: m.nightNumber.trim() ? Number(m.nightNumber.trim()) : null,
+        })),
       // Cancel / un-cancel on edit. 'postponed' only comes from Postpone.
       ...(mode === 'edit' && form.status !== 'postponed' ? { status: form.status } : {}),
     };
 
-    // A workspace tab sends only the fields it owns. The Public page tab
+    // A workspace tab sends only the fields it owns. The Archive tab
     // doesn't send the lineup, so the server can't resolve set tags by lineup
     // position — tag videos/photos by the bands' saved ids instead (every band
     // on that tab is saved, so each has one).
@@ -833,7 +994,7 @@ export default function ShowForm({
       payload = Object.fromEntries(
         Object.entries(fullPayload).filter(([k]) => SECTION_FIELDS[section].includes(k))
       );
-      if (section === 'public') {
+      if (section === 'archive') {
         const idAt = (i: number) => form.bands[i]?.bandId ?? null;
         payload.videos = form.videos
           .filter((v) => v.youtube.trim())
@@ -888,6 +1049,16 @@ export default function ShowForm({
     }
   }
 
+  async function copyShareLink(url: string) {
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      setLinkCopied(false);
+    }
+  }
+
   async function handleDelete() {
     if (!initialValues?.id) return;
     if (!confirm('Delete this show? This can\'t be undone.')) return;
@@ -914,15 +1085,15 @@ export default function ShowForm({
         imageId: data.imageId ?? square.imageId,
         links: Array.isArray(data.links) ? data.links : square.links,
       });
-      // The sync points Ticket URL at the donation-tier page; mirror it into the
-      // form so the field updates live and a later Save doesn't overwrite it.
+      // The route has already pointed shows.ticket_url at our tickets page;
+      // mirror it into the form so a later Save keeps it.
       if (typeof data.ticketUrl === 'string') set('ticketUrl', data.ticketUrl);
       const byStatus: Record<string, string> = {
-        disabled: 'Square sync is disabled in this environment (SQUARE_SYNC_ENABLED is off).',
-        created: 'Created Square item and donation links.',
-        flyer_attached: 'Attached the flyer to the existing Square item.',
-        no_flyer: 'Links exist, but this show has no flyer yet — add one and save, then click again to attach a photo.',
-        exists: 'Square links already exist for this show.',
+        disabled: 'Square only runs on the live site, so tickets can’t be set up here.',
+        created: 'Tickets are set up and live on the show page.',
+        flyer_attached: 'Flyer added to the Square listing.',
+        no_flyer: 'Tickets are on. Add a flyer on the Overview tab, then attach it here.',
+        exists: 'Tickets are on.',
       };
       setSquareMsg(byStatus[data.status] ?? null);
     } catch (err) {
@@ -974,13 +1145,14 @@ export default function ShowForm({
                   Remove
                 </button>
               </div>
-              {form.bands.length > 0 && (
+              {hasBands && (
                 <div>
                   <p className="text-data-caption-13 text-surface-ink/60 mb-1.5">
                     Which band(s) is this a video of? (optional)
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {form.bands.map((band, bandIdx) => {
+                      if (!band.name.trim()) return null;
                       const selected = video.bandIndexes.includes(bandIdx);
                       return (
                         <button
@@ -1058,7 +1230,7 @@ export default function ShowForm({
               }}
             />
           </div>
-          {form.photos.length > 0 && form.bands.length > 0 && (
+          {form.photos.length > 0 && hasBands && (
             <div className="space-y-2 border border-surface-ink px-3 py-2 text-data-caption-13">
               {photoSelectMode ? (
                 <>
@@ -1091,7 +1263,7 @@ export default function ShowForm({
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-surface-ink/60">Tag selected →</span>
-                    {form.bands.map((band, bandIdx) => (
+                    {form.bands.map((band, bandIdx) => !band.name.trim() ? null : (
                       <button
                         key={bandIdx}
                         type="button"
@@ -1124,9 +1296,10 @@ export default function ShowForm({
                   <span className="text-surface-ink/60">
                     {[
                       `Whole night ${form.photos.filter((p) => p.bandIndex === undefined).length}`,
-                      ...form.bands.map(
-                        (band, bandIdx) =>
-                          `${band.name || `Band ${bandIdx + 1}`} ${form.photos.filter((p) => p.bandIndex === bandIdx).length}`
+                      ...form.bands.flatMap((band, bandIdx) =>
+                        band.name.trim()
+                          ? [`${band.name} ${form.photos.filter((p) => p.bandIndex === bandIdx).length}`]
+                          : []
                       ),
                     ].join(' · ')}
                   </span>
@@ -1215,7 +1388,7 @@ export default function ShowForm({
                         <span className="text-surface-ink/60">Uncredited — click to credit</span>
                       )}
                     </button>
-                    {form.bands.length > 0 && (
+                    {hasBands && (
                       <select
                         aria-label="Set this photo is from"
                         value={photo.bandIndex ?? ''}
@@ -1229,7 +1402,7 @@ export default function ShowForm({
                         <option value="" className="bg-surface-paper">
                           Whole night
                         </option>
-                        {form.bands.map((band, bandIdx) => (
+                        {form.bands.map((band, bandIdx) => !band.name.trim() ? null : (
                           <option key={bandIdx} value={bandIdx} className="bg-surface-paper">
                             {band.name || `Band ${bandIdx + 1}`}
                           </option>
@@ -1257,6 +1430,13 @@ export default function ShowForm({
           setAddBandModal(null);
         }}
         onClose={() => setAddBandModal(null)}
+      />
+    )}
+    {emailPreview && (
+      <EmailPreviewModal
+        request={emailPreview}
+        showDonation={form.ticketMode === 'square'}
+        onClose={() => setEmailPreview(null)}
       />
     )}
     <form onSubmit={handleSubmit} className="space-y-6">
@@ -1295,44 +1475,14 @@ export default function ShowForm({
         </div>
       )}
 
-      {(!section || section === 'overview') && (
+      {mode !== 'edit' && (
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
-        {section ? <span /> : (
-        <div role="group" aria-label="Form section" className="flex flex-wrap gap-2">
-          {([
-            ['show', 'Show & lineup'],
-            ['public', 'Public page & tickets'],
-          ] as const).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setView(value)}
-              aria-pressed={view === value}
-              className={buttonClassName(view === value ? 'primary' : 'secondary', 's')}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        )}
+        <span />
 
-        {/* Announced = listed on the public site. It's a form field like the
-            rest: flipping it here takes effect on Save. */}
+        {/* Announced = listed on the public site. Here only when creating a
+            show (a field that saves with it); an existing show's Announce is
+            the button in the workspace header. */}
         <div className="flex flex-wrap items-center gap-3">
-          {section === 'overview' && (
-            // Advancing happens by email outside the app; tick this once it's
-            // sent (saves with the form). Clears the "Not advanced yet" to-do.
-            <label id="advance-sent" className="flex scroll-mt-6 cursor-pointer items-center gap-2 text-body-3">
-              <input
-                type="checkbox"
-                checked={form.advanceSent}
-                onChange={(e) => set('advanceSent', e.target.checked)}
-                className="h-4 w-4 accent-surface-ink"
-              />
-              Advance sent
-              {todos.advance && !form.advanceSent && <TodoMark>Not yet</TodoMark>}
-            </label>
-          )}
           <StatusMark tone={form.announced ? 'ok' : 'neutral'}>
             {form.announced ? 'Announced · public' : 'Draft · hidden'}
           </StatusMark>
@@ -1348,27 +1498,89 @@ export default function ShowForm({
       </div>
       )}
 
+      {shows('lineup') && (
+      <>
+      <Section
+        title={`Lineup · ${form.bands.filter((b) => b.name.trim()).length} of ${form.targetBandCount}`}
+        id="bands"
+        todo={bandsTodo}
+        action={
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {section === 'overview' && (
+              // Advancing happens by email outside the app; tick this once it's
+              // sent (saves with the form). Clears the "Not advanced yet" to-do.
+              <label id="advance-sent" className="flex scroll-mt-6 cursor-pointer items-center gap-2 text-body-3">
+                <input
+                  type="checkbox"
+                  checked={form.advanceSent}
+                  onChange={(e) => set('advanceSent', e.target.checked)}
+                  className="h-4 w-4 accent-surface-ink"
+                />
+                Advance sent
+                {todos.advance && !form.advanceSent && (
+                  <span aria-label="To do" className="h-1.5 w-1.5 bg-spectrum-amber" />
+                )}
+              </label>
+            )}
+            <label className="flex items-center gap-2 text-data-caption-13 text-surface-ink/60">
+              Bill size
+              <input
+                type="number"
+                min={1}
+                value={form.targetBandCount}
+                onChange={(e) => setBillSize(Math.max(1, Number(e.target.value) || 1))}
+                className={`${FIELD_INLINE} w-14 text-center`}
+              />
+            </label>
+            <button type="button" onClick={addBand} className="text-data-caption-13 border border-surface-ink px-2 py-1 cursor-pointer hover:bg-surface-paper-shade">
+              + slot
+            </button>
+          </div>
+        }
+      >
+        <LineupEditor
+          bands={form.bands}
+          billSize={form.targetBandCount}
+          showContacts={section === 'overview'}
+          twinSceneBands={twinSceneBands}
+          onNameChange={(index, name) => updateBand(index, 'name', name)}
+          onSelect={selectBand}
+          onAddNew={(index, name) => setAddBandModal({ index, name })}
+          onEditProfile={(index) => {
+            const band = form.bands[index];
+            setAddBandModal({ index, name: band.name, editBandId: band.bandId ?? undefined });
+          }}
+          onContactChange={(index, field, value) => updateBand(index, field, value)}
+          onBilledAsChange={(index, value) => updateBand(index, 'billedAs', value)}
+          onRemove={removeBand}
+          onMove={moveBand}
+        />
+        <p className="mt-2 text-data-caption-13 text-surface-ink/60">Headliner first. Drag ⠿ to reorder.</p>
+      </Section>
+      </>
+      )}
+
       {shows('overview') && (
       <>
       <Section title="Show details">
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className={FORM.label}>Title*</label>
-          <input
-            required
-            value={form.title}
-            onChange={(e) => set('title', e.target.value)}
-            className={`${inputClass} w-full`}
-          />
-        </div>
-        <div>
-          <label className={FORM.label}>Slug</label>
-          <input
-            value={form.slug}
-            onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value, slugTouched: true }))}
-            className={`${inputClass} w-full `}
-          />
-        </div>
+      {mode === 'edit' && form.status !== 'scheduled' && (
+        <p className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-body-3">
+          <StatusMark tone="problem">{form.status === 'cancelled' ? 'Cancelled' : 'Postponed'}</StatusMark>
+          {form.status === 'postponed' && initialValues?.rescheduledTo ? (
+            <span>
+              Moved to{' '}
+              <Link href={`/admin/shows/${initialValues.rescheduledTo.id}`} className="underline">
+                {initialValues.rescheduledTo.catalogueId} ({initialValues.rescheduledTo.date})
+              </Link>
+            </span>
+          ) : (
+            <span className="text-surface-ink/60">
+              The show page says so, and ticket sales are closed.
+            </span>
+          )}
+        </p>
+      )}
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <div>
           <label className={FORM.label}>Date*</label>
           <input
@@ -1379,75 +1591,30 @@ export default function ShowForm({
             disabled={dateFrozen || form.status === 'postponed'}
             className={`${inputClass} w-full min-w-0 appearance-none disabled:opacity-60`}
           />
-          {dateFrozen && (
-            <div className="mt-1.5 space-y-2 text-data-caption-13 text-surface-ink/60">
-              <p>
-                {initialValues?.announced ? 'Announced' : 'Past'}: the date is locked to this night&apos;s page.{' '}
-                {!isPastShow && form.status === 'scheduled' && initialValues?.status !== 'cancelled' && (
-                  <button
-                    type="button"
-                    onClick={() => setShowPostpone((v) => !v)}
-                    className="underline hover:text-accent-red"
-                  >
-                    Postpone…
-                  </button>
-                )}
-              </p>
-              {showPostpone && !isPastShow && form.status === 'scheduled' && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="date"
-                    value={postponeDate}
-                    onChange={(e) => setPostponeDate(e.target.value)}
-                    className={`${inputClass} min-w-0 appearance-none`}
-                    aria-label="New date"
-                  />
-                  <button
-                    type="button"
-                    onClick={handlePostpone}
-                    disabled={postponing || !postponeDate || postponeDate === savedDate}
-                    className=" bg-surface-ink px-3 py-1.5 text-data-caption-13 font-bold text-surface-paper disabled:opacity-40"
-                  >
-                    {postponing ? 'Postponing…' : 'Postpone to this date'}
-                  </button>
-                </div>
-              )}
-            </div>
+          {blockedText && (
+            <p role="alert" className="mt-1.5 text-data-caption-13 font-bold text-accent-red">
+              {blockedText}{' '}
+              <Link href={`/admin/calendar?month=${form.date.slice(0, 7)}&day=${form.date}`} className="underline">
+                See calendar
+              </Link>
+            </p>
           )}
-        </div>
-        {mode === 'edit' && initialValues?.catalogueId && (
-          <div>
-            <label className={FORM.label}>Status</label>
-            {form.status === 'postponed' ? (
-              <p className="py-1.5 text-body-3">
-                Postponed
-                {initialValues.rescheduledTo && (
-                  <>
-                    {' → '}
-                    <Link href={`/admin/shows/${initialValues.rescheduledTo.id}`} className="underline">
-                      {initialValues.rescheduledTo.catalogueId} ({initialValues.rescheduledTo.date})
-                    </Link>
-                  </>
-                )}
-              </p>
-            ) : (
-              <select
-                value={form.status}
-                onChange={(e) => set('status', e.target.value as 'scheduled' | 'cancelled')}
-                className={`${inputClass} w-full`}
-              >
-                <option value="scheduled">Scheduled</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
-            )}
+          {mode === 'edit' && initialValues?.catalogueId && (
             <p className="mt-1.5 text-data-caption-13 text-surface-ink/60">
               Page:{' '}
-              <a href={`/shows/${initialValues.catalogueId}`} target="_blank" rel="noopener noreferrer" className=" underline">
+              <a href={`/shows/${initialValues.catalogueId}`} target="_blank" rel="noopener noreferrer" className="underline">
                 /shows/{initialValues.catalogueId}
               </a>
             </p>
-          </div>
-        )}
+          )}
+          {dateFrozen && (
+            <p className="mt-1 text-data-caption-13 text-surface-ink/60">
+              {initialValues?.announced ? 'Announced' : 'Past'}: the date is locked to this night&apos;s page.
+              {!isPastShow && form.status === 'scheduled' &&
+                ' If the show moves, cancel it (at the bottom) and create the new date.'}
+            </p>
+          )}
+        </div>
         <div className="flex gap-3">
           <div className="flex-1">
             <label className={FORM.label}>Doors time</label>
@@ -1473,7 +1640,7 @@ export default function ShowForm({
           </div>
         </div>
         {(scheduleTimes?.doorsTime || scheduleTimes?.showTime) && initialValues?.id && (
-          <p className="sm:col-span-2 -mt-1 text-data-caption-13 text-surface-ink/60">
+          <p className="col-span-full -mt-1 text-data-caption-13 text-surface-ink/60">
             {scheduleTimes.doorsTime && scheduleTimes.showTime ? 'These come' : 'The locked time comes'} from the{' '}
             <a
               href="#schedule"
@@ -1485,7 +1652,79 @@ export default function ShowForm({
             {timesOutOfDate && ' The public page still shows the old times: Save changes to update it.'}
           </p>
         )}
-        <div id="flyer" className="sm:col-span-2 scroll-mt-6">
+        <div className="col-span-full space-y-2 border-t border-surface-ink/20 pt-3">
+          {form.titleTouched || !autoTitle ? (
+            <div>
+              <div className="flex items-baseline justify-between gap-3">
+                <label htmlFor="show-title" className={FORM.label}>Title*</label>
+                {autoTitle && form.title !== autoTitle && (
+                  <button
+                    type="button"
+                    onClick={() => setForm((prev) => ({ ...prev, titleTouched: false }))}
+                    className="text-data-caption-13 text-surface-ink/70 underline underline-offset-2 hover:text-accent-red"
+                  >
+                    Use the lineup: {autoTitle}
+                  </button>
+                )}
+              </div>
+              <input
+                id="show-title"
+                required
+                placeholder={autoTitle ? undefined : 'Fills in from the lineup, or write one'}
+                value={form.title}
+                onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value, titleTouched: true }))}
+                className={`${inputClass} w-full`}
+              />
+              {/* Without a lineup the lists show the title anyway. */}
+              {autoTitle && form.title.trim() !== autoTitle && (
+                <label className="mt-2 flex items-center gap-2 text-body-3">
+                  <input
+                    type="checkbox"
+                    checked={form.titleInLists}
+                    onChange={(e) => set('titleInLists', e.target.checked)}
+                  />
+                  Show this title in the show list instead of the band names
+                </label>
+              )}
+            </div>
+          ) : (
+            <p className="text-body-3">
+              <span className="text-surface-ink/60">Title </span>
+              <span className="font-bold">{form.title}</span>
+              <span className="text-surface-ink/60"> (from the lineup) </span>
+              <button
+                type="button"
+                onClick={() => setForm((prev) => ({ ...prev, titleTouched: true }))}
+                className="text-data-caption-13 underline underline-offset-2 hover:text-accent-red"
+              >
+                edit
+              </button>
+            </p>
+          )}
+          {editingSlug ? (
+            <div>
+              <label htmlFor="show-slug" className={FORM.label}>Slug</label>
+              <input
+                id="show-slug"
+                value={form.slug}
+                onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value, slugTouched: true }))}
+                className={`${inputClass} w-full`}
+              />
+            </div>
+          ) : (
+            <p className="text-data-caption-13 text-surface-ink/60">
+              Slug {form.slug || '(from the date and title)'}{' '}
+              <button
+                type="button"
+                onClick={() => setEditingSlug(true)}
+                className="underline underline-offset-2 hover:text-accent-red"
+              >
+                edit
+              </button>
+            </p>
+          )}
+        </div>
+        <div id="flyer" className="col-span-full scroll-mt-6">
           <ImageUploadField
             label={
               <span className="flex items-center gap-3">
@@ -1499,127 +1738,93 @@ export default function ShowForm({
             previewClassName="mt-2 max-w-xs "
           />
         </div>
+        <div className="col-span-full">
+          <label htmlFor="show-description" className={FORM.label}>Description</label>
+          <textarea
+            id="show-description"
+            rows={3}
+            value={form.description}
+            onChange={(e) => set('description', e.target.value)}
+            className={`${inputClass} w-full resize-none`}
+          />
+        </div>
+        <div className="col-span-full">
+          <span className={FORM.label}>Series</span>
+          {form.series.length > 0 && (
+            <div className="flex flex-col gap-2">
+              {form.series.map((m, index) => {
+                const taken = new Set(form.series.filter((_, j) => j !== index).map((o) => o.seriesId));
+                const updateRow = (patch: Partial<{ seriesId: string; nightNumber: string }>) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    series: prev.series.map((row, j) => (j === index ? { ...row, ...patch } : row)),
+                  }));
+                return (
+                  <div key={index} className="flex items-center gap-3">
+                    <select
+                      aria-label="Series"
+                      value={m.seriesId}
+                      onChange={(e) => {
+                        const id = e.target.value;
+                        const option = seriesOptions.find((o) => String(o.id) === id);
+                        // Picking a series suggests its next night number.
+                        updateRow({ seriesId: id, nightNumber: id ? String(option?.nextNumber ?? '') : '' });
+                      }}
+                      className={`${inputClass} min-w-0 flex-1`}
+                    >
+                      <option value="">Pick a series…</option>
+                      {m.seriesId && !seriesOptions.some((o) => String(o.id) === m.seriesId) && (
+                        <option value={m.seriesId}>Current series</option>
+                      )}
+                      {seriesOptions
+                        .filter((o) => !taken.has(String(o.id)))
+                        .map((o) => (
+                          <option key={o.id} value={String(o.id)}>{o.name}</option>
+                        ))}
+                    </select>
+                    <label className="flex items-center gap-2 text-data-caption-13">
+                      Night #
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        aria-label="Night number"
+                        value={m.nightNumber}
+                        onChange={(e) => updateRow({ nightNumber: e.target.value })}
+                        className={`${inputClass} w-20`}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setForm((prev) => ({ ...prev, series: prev.series.filter((_, j) => j !== index) }))}
+                      className="text-data-caption-13 text-accent-red underline underline-offset-2"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <p className="mt-1 text-data-caption-13 text-surface-ink/60">
+            <button
+              type="button"
+              onClick={() => setForm((prev) => ({ ...prev, series: [...prev.series, { seriesId: '', nightNumber: '' }] }))}
+              className="underline underline-offset-2 hover:text-accent-red"
+            >
+              + Add to a series
+            </button>{' '}
+            Groups this show with the other nights of a series (Winter Shindig, Fresh Cuts). A night can be in more
+            than one. Lineup and tickets stay this show&apos;s own.{' '}
+            <Link href="/admin/series" className="underline underline-offset-2 hover:text-accent-red">Manage series</Link>
+          </p>
+        </div>
       </div>
       </Section>
       </>
       )}
 
-      {shows('lineup') && (
-      <>
-      <Section
-        title="Bands"
-        id="bands"
-        todo={bandsTodo}
-        // Its own tab in the workspace: always open there.
-        collapsible={!section}
-        action={
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2 text-data-caption-13 text-surface-ink/60">
-              Bill size
-              <input
-                type="number"
-                min={1}
-                value={form.targetBandCount}
-                onChange={(e) => set('targetBandCount', Math.max(1, Number(e.target.value) || 1))}
-                className={`${FIELD_INLINE} w-14 text-center`}
-              />
-            </label>
-            <button type="button" onClick={addBand} className="text-data-caption-13 border border-surface-ink px-2 py-1 cursor-pointer hover:bg-surface-paper-shade">
-              + add band
-            </button>
-          </div>
-        }
-      >
-        <div className="space-y-3">
-          {form.bands.map((band, index) => (
-            <div key={index} className="border border-surface-ink p-3 space-y-2">
-              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-start">
-                <div>
-                  <BandNameInput
-                    placeholder="Band name"
-                    value={band.name}
-                    onChange={(value) => updateBand(index, 'name', value)}
-                    onSelect={(match) => selectBand(index, match)}
-                    onAddNew={(name) => setAddBandModal({ index, name })}
-                    twinSceneBands={twinSceneBands}
-                    className={`${inputClass} w-full`}
-                  />
-                  {band.bandId && (
-                    <p className="text-data-caption-13 mt-1 flex items-center gap-2">
-                      <span className="text-surface-ink">🔗 Linked to existing band profile</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAddBandModal({ index, name: band.name, editBandId: band.bandId ?? undefined })
-                        }
-                        className="text-surface-ink/60 underline underline-offset-2 hover:text-accent-red"
-                      >
-                        Edit full profile
-                      </button>
-                    </p>
-                  )}
-                </div>
-                <input
-                  placeholder="Instagram URL"
-                  value={band.instagram}
-                  onChange={(e) => updateBand(index, 'instagram', e.target.value)}
-                  className={`${inputClass} w-full`}
-                />
-                <button
-                  type="button"
-                  onClick={() => removeBand(index)}
-                  className="text-accent-red cursor-pointer hover:underline text-body-3 px-2"
-                >
-                  Remove
-                </button>
-              </div>
-              {section === 'overview' && (
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <input
-                    type="email"
-                    placeholder="Contact email — gets the Portal invite"
-                    value={band.email}
-                    onChange={(e) => updateBand(index, 'email', e.target.value)}
-                    className={`${inputClass} w-full`}
-                    aria-label={`${band.name || 'Band'} contact email`}
-                  />
-                  <input
-                    placeholder="Payout handle (Venmo) — private"
-                    value={band.payout}
-                    onChange={(e) => updateBand(index, 'payout', e.target.value)}
-                    className={`${inputClass} w-full`}
-                    aria-label={`${band.name || 'Band'} payout handle`}
-                  />
-                </div>
-              )}
-              <ImageUploadField
-                value={band.photo}
-                onChange={(url) => updateBand(index, 'photo', url)}
-                folder="bands"
-                placeholder="Photo URL"
-                previewClassName="mt-2 w-9 h-9  object-cover"
-              />
-              <textarea
-                placeholder="Bio (optional) — a sentence or a few paragraphs"
-                rows={3}
-                value={band.bio}
-                onChange={(e) => updateBand(index, 'bio', e.target.value)}
-                className={`${inputClass} w-full resize-y`}
-              />
-              <textarea
-                placeholder="Set notes (optional) — e.g. played with a string section, or a setlist"
-                rows={2}
-                value={band.notes}
-                onChange={(e) => updateBand(index, 'notes', e.target.value)}
-                className={`${inputClass} w-full resize-y`}
-              />
-            </div>
-          ))}
-          {form.bands.length === 0 && <p className="text-data-caption-13 text-surface-ink/60">No bands added yet.</p>}
-        </div>
-      </Section>
-
-{!section && (
+      {shows('lineup') && !section && (
       <Section title="Sound">
         <div>
           <label className="flex items-center gap-2 text-body-3">
@@ -1637,217 +1842,325 @@ export default function ShowForm({
         </div>
       </Section>
       )}
-      </>
-      )}
 
-      {shows('public') && (
+      {shows('tickets') && (
       <>
-      <Section title="Public page">
-        <label className={FORM.label}>Description</label>
-        <textarea
-          rows={3}
-          value={form.description}
-          onChange={(e) => set('description', e.target.value)}
-          className={`${inputClass} w-full resize-none`}
-        />
-      </Section>
-
-      <Section title="Tickets & visibility" collapsible defaultOpen={Boolean(section) && !isPastShow}>
-        <div className="grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className={FORM.label}>Ticket URL</label>
-          <input
-            value={form.ticketUrl}
-            onChange={(e) => set('ticketUrl', e.target.value)}
-            className={`${inputClass} w-full`}
-          />
-        </div>
-        <div>
-          <label className={FORM.label}>External ticket URL</label>
-          <input
-            value={form.externalTicketUrl}
-            onChange={(e) => set('externalTicketUrl', e.target.value)}
-            className={`${inputClass} w-full`}
-          />
-        </div>
-      </div>
-
-      <div className="mt-4">
-        <label className={FORM.label}>
-          Online ticket limit
-        </label>
-        <input
-          type="number"
-          min={0}
-          inputMode="numeric"
-          placeholder="No limit"
-          value={form.ticketLimit}
-          onChange={(e) => set('ticketLimit', e.target.value.replace(/[^0-9]/g, ''))}
-          className={`${FIELD_INLINE} w-40`}
-        />
-        <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
-          Max tickets sellable online (total, across all donation tiers). Leave blank for no cap.
-          Counts completed online sales only — door/cash sales aren&apos;t included. Once reached, the
-          tickets page shows “sold out” and points buyers to the door.
-        </p>
-      </div>
-
-      <div className="mt-4 pt-4 border-t border-surface-ink flex flex-wrap gap-6">
-        <label className="flex items-center gap-2 text-body-3">
-          <input
-            type="checkbox"
-            checked={form.rsvpForm}
-            onChange={(e) => set('rsvpForm', e.target.checked)}
-          />
-          Show RSVP form
-        </label>
-      </div>
-      </Section>
-
-      {mode === 'edit' && (
-        <Section
-          title="Square donation links"
-          collapsible
-          action={
-            !square.itemId ? (
-              <button
-                type="button"
-                onClick={handleSquareSync}
-                disabled={squareBusy}
-                className="text-data-caption-13 border border-surface-ink px-3 py-1.5 cursor-pointer hover:bg-surface-paper-shade disabled:opacity-50"
-              >
-                {squareBusy ? 'Creating…' : 'Create Square links'}
-              </button>
-            ) : !square.imageId ? (
-              <button
-                type="button"
-                onClick={handleSquareSync}
-                disabled={squareBusy}
-                className="text-data-caption-13 border border-surface-ink px-3 py-1.5 cursor-pointer hover:bg-surface-paper-shade disabled:opacity-50"
-              >
-                {squareBusy ? 'Attaching…' : 'Attach flyer'}
-              </button>
-            ) : null
-          }
-        >
-          {!square.itemId ? (
-            <p className="text-body-3 text-surface-ink/60">
-              Creates a Square event item with $10 / $20 / $30 donation links. Do this once the show is
-              ready to sell — drafts don&apos;t need it.
-            </p>
-          ) : (
-            <div className="space-y-2">
-              {square.links.map((link) => (
-                <div key={link.tierLabel} className="flex items-center gap-3 text-body-3">
-                  <span className="text-surface-ink/60 w-40 shrink-0">{link.tierLabel}</span>
-                  {link.url ? (
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="break-all underline underline-offset-4 hover:text-accent-red"
-                    >
-                      {link.url}
-                    </a>
-                  ) : (
-                    <span className="text-surface-ink/60">no link</span>
-                  )}
-                </div>
-              ))}
-              {!square.imageId && (
-                <p className="text-data-caption-13 text-surface-ink/60 pt-1">No flyer photo attached yet.</p>
-              )}
-            </div>
-          )}
-          {squareMsg && <p className="text-data-caption-13 text-surface-ink/60 mt-3">{squareMsg}</p>}
-        </Section>
-      )}
-
-      {videosPhotosSection(isPastShow)}
-
       <Section
-        title="Audio"
+        id="tickets"
+        title="Tickets"
+        todo={todos.tickets && form.ticketMode === 'none' ? 'No advance tickets' : null}
         collapsible
-        action={
-          <button type="button" onClick={addAudio} className="text-data-caption-13 border border-surface-ink px-2 py-1 cursor-pointer hover:bg-surface-paper-shade">
-            + add audio
-          </button>
-        }
+        defaultOpen={Boolean(section) && !isPastShow}
       >
-        <div className="space-y-2">
-          {form.audio.map((audio, index) => (
-            <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-start">
-              <input
-                placeholder="Bandcamp embed URL"
-                value={audio.bandcamp}
-                onChange={(e) => updateAudio(index, 'bandcamp', e.target.value)}
-                className={`${inputClass} w-full`}
-              />
-              <input
-                placeholder="Title"
-                value={audio.title}
-                onChange={(e) => updateAudio(index, 'title', e.target.value)}
-                className={`${inputClass} w-full`}
-              />
-              <button
-                type="button"
-                onClick={() => removeAudio(index)}
-                className="text-accent-red cursor-pointer hover:underline text-body-3 px-2"
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          {form.audio.length === 0 && <p className="text-data-caption-13 text-surface-ink/60">No audio added yet.</p>}
-        </div>
-      </Section>
-
-      <details className="border border-surface-ink bg-surface-paper p-4 sm:p-5">
-        <summary className="text-data-overline-11 font-bold leading-[1.3] tracking-[--spacing(0.625)] uppercase cursor-pointer select-none hover:text-accent-red">
-          Advanced (Cloudinary gallery · page content)
-        </summary>
-        <div className="mt-3 space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <label className={FORM.label}>
-                Cloudinary photo folder
-              </label>
-              <input
-                value={form.photoFolder}
-                onChange={(e) => set('photoFolder', e.target.value)}
-                className={`${inputClass} w-full`}
-              />
-            </div>
-            <div>
-              <label className={FORM.label}>Photo credit</label>
-              <input
-                value={form.photoCredit}
-                onChange={(e) => set('photoCredit', e.target.value)}
-                className={`${inputClass} w-full`}
-              />
-            </div>
+        <fieldset>
+          <legend className={FORM.label}>Advance tickets</legend>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {TICKET_MODES.map((m) => {
+              const selected = form.ticketMode === m.value;
+              return (
+                <label
+                  key={m.value}
+                  className={`flex cursor-pointer items-start gap-2 border p-3 ${
+                    selected ? 'border-surface-ink bg-surface-paper-shade' : 'border-surface-ink/30 hover:border-surface-ink'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="ticket-mode"
+                    value={m.value}
+                    checked={selected}
+                    onChange={() => set('ticketMode', m.value)}
+                    className="mt-1"
+                  />
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-body-3 font-bold">{m.label}</span>
+                    <span className="text-data-caption-13 text-surface-ink/60">{m.hint}</span>
+                  </span>
+                </label>
+              );
+            })}
           </div>
-          <div>
-            <label className={FORM.label}>
-              Content (markdown)
-            </label>
-            <textarea
-              rows={8}
-              value={form.content}
-              onChange={(e) => set('content', e.target.value)}
-              className={`${inputClass} w-full resize-y `}
+        </fieldset>
+
+        {form.ticketMode === 'legacy' && (
+          <div className="mt-4">
+            <label className={FORM.label}>Older ticket link</label>
+            <input
+              value={form.ticketUrl}
+              onChange={(e) => set('ticketUrl', e.target.value)}
+              className={`${inputClass} w-full`}
+            />
+            <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+              This show uses a ticket link pasted in by hand (from before the Square setup button). Picking an
+              option above replaces it when you save.
+            </p>
+          </div>
+        )}
+
+        {form.ticketMode === 'external' && (
+          <div className="mt-4">
+            <label className={FORM.label}>Promoter&apos;s ticket link</label>
+            <input
+              value={form.externalTicketUrl}
+              onChange={(e) => set('externalTicketUrl', e.target.value)}
+              placeholder="https://"
+              className={`${inputClass} w-full`}
             />
           </div>
-        </div>
-      </details>
+        )}
+
+        {form.ticketMode === 'square' && (
+          <div className="mt-4 space-y-4">
+            {mode !== 'edit' || !initialValues?.id ? (
+              <p className="text-body-3 text-surface-ink/60">Save the show first, then set up tickets here.</p>
+            ) : !square.itemId ? (
+              <div className="space-y-3">
+                <p className="text-body-3 max-w-prose">
+                  Creates the show in Square with $10 / $20 / $30 donation tiers. Tickets go live on the show page as
+                  soon as it&apos;s done, with no Save needed.
+                </p>
+                <ul className="space-y-1">
+                  <li>
+                    {(initialValues.scheduleTimes?.doorsTime || initialValues.scheduleTimes?.showTime || initialValues.doorsTime?.trim() || initialValues.showTime?.trim()) ? (
+                      <StatusMark tone="ok">Doors time</StatusMark>
+                    ) : (
+                      <span className="flex flex-wrap items-center gap-2">
+                        <StatusMark tone="problem">Doors time</StatusMark>
+                        <span className="text-data-caption-13 text-surface-ink/60">
+                          Needed. Add Doors to the schedule on the Overview tab.
+                        </span>
+                      </span>
+                    )}
+                  </li>
+                  <li>
+                    {initialValues.flyer?.trim() ? (
+                      <StatusMark tone="ok">Flyer</StatusMark>
+                    ) : (
+                      <span className="flex flex-wrap items-center gap-2">
+                        <StatusMark tone="neutral">Flyer</StatusMark>
+                        <span className="text-data-caption-13 text-surface-ink/60">
+                          Optional. You can add it to Square later.
+                        </span>
+                      </span>
+                    )}
+                  </li>
+                </ul>
+                <button
+                  type="button"
+                  onClick={handleSquareSync}
+                  disabled={squareBusy || !((initialValues.scheduleTimes?.doorsTime || initialValues.scheduleTimes?.showTime || initialValues.doorsTime?.trim() || initialValues.showTime?.trim()))}
+                  className={buttonClassName('primary', 's')}
+                >
+                  {squareBusy ? 'Setting up…' : 'Set up tickets'}
+                </button>
+              </div>
+            ) : !form.ticketUrl.trim() ? (
+              <div className="space-y-3">
+                <p className="text-body-3 max-w-prose">
+                  Square is already set up for this show, but tickets are turned off.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSquareSync}
+                  disabled={squareBusy}
+                  className={buttonClassName('primary', 's')}
+                >
+                  {squareBusy ? 'Turning on…' : 'Turn tickets on'}
+                </button>
+              </div>
+            ) : (
+              (() => {
+                const shareUrl = initialValues.catalogueId
+                  ? `${SITE_URL}/shows/${initialValues.catalogueId}/tickets`
+                  : form.ticketUrl;
+                const prices = square.links.map((l) => formatDollars(l.amountCents)).join(' / ');
+                const sold = initialValues.ticketsSold ?? 0;
+                const limit = form.ticketLimit.trim();
+                return (
+                  <div className="space-y-4">
+                    <div>
+                      <span className={FORM.label}>Link to share</span>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <a
+                          href={shareUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-body-3 break-all underline underline-offset-4 hover:text-accent-red"
+                        >
+                          {shareUrl}
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => copyShareLink(shareUrl)}
+                          className={buttonClassName('secondary', 's')}
+                        >
+                          {linkCopied ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                      <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+                        Post this link or the show page. Every buyer gets a fresh Square checkout from here.
+                      </p>
+                    </div>
+
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-body-3">
+                      <dt className="text-surface-ink/60">Prices</dt>
+                      <dd>{prices || '—'}</dd>
+                      <dt className="text-surface-ink/60">Sold online</dt>
+                      <dd>{limit ? `${sold} of ${limit}` : sold}</dd>
+                    </dl>
+
+                    <div>
+                      <label className={FORM.label}>Online ticket limit</label>
+                      <input
+                        type="number"
+                        min={0}
+                        inputMode="numeric"
+                        placeholder="No limit"
+                        value={form.ticketLimit}
+                        onChange={(e) => set('ticketLimit', e.target.value.replace(/[^0-9]/g, ''))}
+                        className={`${FIELD_INLINE} w-40`}
+                      />
+                      <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+                        New shows start at 50. Leave blank for no cap. Counts online sales only, not the door. Once it&apos;s reached, the
+                        tickets page says sold out and points people to the door.
+                      </p>
+                    </div>
+
+                    {!square.imageId && (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <TodoMark>No flyer on the Square listing</TodoMark>
+                        {initialValues.flyer?.trim() ? (
+                          <button
+                            type="button"
+                            onClick={handleSquareSync}
+                            disabled={squareBusy}
+                            className={buttonClassName('secondary', 's')}
+                          >
+                            {squareBusy ? 'Attaching…' : 'Attach flyer'}
+                          </button>
+                        ) : (
+                          <span className="text-data-caption-13 text-surface-ink/60">
+                            Add one on the Overview tab first.
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="text-data-caption-13 text-surface-ink/60 max-w-prose">
+                      Square keeps the title, date and time from setup. Changing them here later doesn&apos;t
+                      update Square.
+                    </p>
+                  </div>
+                );
+              })()
+            )}
+            {squareMsg && <p className="text-data-caption-13 text-surface-ink/60">{squareMsg}</p>}
+          </div>
+        )}
+
+        {/* A promoter's show has no RSVP form or donations here, so no emails. */}
+        {form.ticketMode !== 'external' && (
+          <div className="mt-4">
+            <p className={FORM.label}>Confirmation emails</p>
+            {/* The note only goes in a standard email, so it's gone once every
+                email this show sends has its own text. */}
+            {(form.rsvpEmailBody === null || (form.ticketMode === 'square' && form.donationEmailBody === null)) && (
+              <div className="mb-4">
+                <label htmlFor="show-confirmation-note" className="text-body-3 block mb-1">Add a note</label>
+                <textarea
+                  id="show-confirmation-note"
+                  rows={5}
+                  value={form.confirmationNote}
+                  onChange={(e) => set('confirmationNote', e.target.value)}
+                  className={`${inputClass} w-full`}
+                />
+                <p className="text-data-caption-13 text-surface-ink/60 mt-1 max-w-prose">
+                  Optional. Goes near the top of the standard email, above the address and house info.
+                </p>
+              </div>
+            )}
+            {(form.ticketMode === 'square' ? (['rsvp', 'donation'] as const) : (['rsvp'] as const)).map((kind) => {
+              const subjectField = kind === 'rsvp' ? 'rsvpEmailSubject' : 'donationEmailSubject';
+              const bodyField = kind === 'rsvp' ? 'rsvpEmailBody' : 'donationEmailBody';
+              return (
+                <ConfirmationEmailEditor
+                  key={kind}
+                  kind={kind}
+                  subject={form[subjectField]}
+                  body={form[bodyField]}
+                  starter={{
+                    note: form.confirmationNote,
+                    hasTimes: Boolean(form.doorsTime.trim() && form.showTime.trim()),
+                    hasTickets: form.ticketMode !== 'none' && Boolean(form.ticketUrl.trim()),
+                  }}
+                  onChange={(next) => setForm((prev) => ({ ...prev, [subjectField]: next.subject, [bodyField]: next.body }))}
+                />
+              );
+            })}
+            <p className="text-data-caption-13 text-surface-ink/60 max-w-prose">
+              Changes only apply to emails sent after you save.
+            </p>
+            <button
+              type="button"
+              onClick={() =>
+                setEmailPreview({
+                  title: form.title,
+                  date: form.date,
+                  doorsTime: form.doorsTime,
+                  showTime: form.showTime,
+                  flyer: form.flyer,
+                  // As saved (see the payload): no link when tickets are off.
+                  ticketUrl: form.ticketMode === 'none' ? '' : form.ticketUrl,
+                  showParam: initialValues?.catalogueId ?? form.slug,
+                  note: form.confirmationNote,
+                  rsvpEmailSubject: form.rsvpEmailSubject,
+                  rsvpEmailBody: form.rsvpEmailBody ?? '',
+                  donationEmailSubject: form.donationEmailSubject,
+                  donationEmailBody: form.donationEmailBody ?? '',
+                })
+              }
+              className={`${buttonClassName('secondary', 's')} mt-3`}
+            >
+              Preview email
+            </button>
+          </div>
+        )}
+      </Section>
+
       </>
       )}
 
-      <div className="flex items-center justify-between pt-4 border-t border-surface-ink">
+      {shows('archive') && videosPhotosSection(true)}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-surface-ink">
         {mode === 'edit' && (!section || section === 'overview') ? (
-          <button type="button" onClick={handleDelete} className="text-accent-red cursor-pointer hover:underline text-body-3">
-            Delete show
-          </button>
+          // The show's fate, kept apart from its details. Each acts at once,
+          // with a confirm.
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-body-3">
+            {form.status === 'scheduled' && !isPastShow && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange('cancelled')}
+                disabled={statusBusy}
+                className="cursor-pointer hover:text-accent-red hover:underline disabled:opacity-50"
+              >
+                Cancel show
+              </button>
+            )}
+            {form.status === 'cancelled' && (
+              <button
+                type="button"
+                onClick={() => handleStatusChange('scheduled')}
+                disabled={statusBusy}
+                className="cursor-pointer hover:text-accent-red hover:underline disabled:opacity-50"
+              >
+                Restore show
+              </button>
+            )}
+            <button type="button" onClick={handleDelete} className="text-accent-red cursor-pointer hover:underline">
+              Delete show
+            </button>
+          </div>
         ) : (
           <span />
         )}

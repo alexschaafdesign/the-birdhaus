@@ -47,12 +47,13 @@ export async function isLiveRehearsalFeedToken(token: string): Promise<boolean> 
 }
 
 function describe(b: AdminBooking, paymentsEnabled: boolean): string {
+  const tour = b.kind === 'tour';
   const gear = [b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ');
   return [
     `${b.catalogueId} · ${b.bandName}`,
-    ...(b.rateNotes ? [`Rate: ${b.rateNotes}`] : []),
-    `Gear: ${gear || 'none'}`,
-    ...(paymentsEnabled ? [`Payment: ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`] : []),
+    ...(b.rateNotes && !tour ? [`Rate: ${b.rateNotes}`] : []),
+    ...(tour ? ['Tour: coming to see the space'] : [`Gear: ${gear || 'none'}`]),
+    ...(paymentsEnabled && !tour ? [`Payment: ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`] : []),
     ...(repeatLabel(b) ? [`Repeats: ${repeatLabel(b)}`] : []),
     ...(b.conflict ? ['CONFLICT: something now overlaps this — check admin'] : []),
     ...(b.note ? [`Note: ${b.note}`] : []),
@@ -72,7 +73,7 @@ export async function buildRehearsalFeed(now = new Date()): Promise<string> {
       uid: `${b.catalogueId.toLowerCase()}-admin@thebirdhaus.org`,
       start: b.startsAt,
       end: b.endsAt,
-      summary: `${b.conflict ? '⚠ ' : ''}Rehearsal: ${b.bandName}`,
+      summary: `${b.conflict ? '⚠ ' : ''}${b.kind === 'tour' ? 'Tour' : 'Rehearsal'}: ${b.bandName}`,
       description: describe(b, paymentsEnabled),
       url: `${SITE_URL}/admin/rehearsal/bands/${b.bandId}`,
     })),

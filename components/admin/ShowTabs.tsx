@@ -14,19 +14,20 @@ const CLS = {
 // Tab nav for the per-show workspace, grouped by job:
 //   Overview    — the essentials: checklist, basics, bands, schedule, notes
 //   Crew        — sound, door, photographer
-//   Advance     — the Portal as bands see it, and their input lists
-//   Public page — what the public sees: description, tickets, media
-//   RSVPs       — the RSVP / door list
-//   Settlement  — after
+//   RSVPs       — tickets, then the RSVP / door list
+//   Day of      — the night's reference: schedule and each band's inputs
+//   Settlement  — after (pinned right, with Archive)
+//   Archive     — videos and photos
 // Each tab gets an amber dot while it has an open to-do (lib/show-health — the
 // same issues as the shows list and the Overview checklist).
 const TABS: Array<{ key: ShowTabKey; label: string }> = [
   { key: 'overview', label: 'Overview' },
   { key: 'lineup', label: 'Crew' },
-  { key: 'advance', label: 'Advance' },
-  { key: 'public', label: 'Public page' },
   { key: 'door', label: 'RSVPs' },
+  { key: 'day-of', label: 'Day of' },
+  // After the night, pinned to the right end of the bar.
   { key: 'settlement', label: 'Settlement' },
+  { key: 'archive', label: 'Archive' },
 ];
 
 export default function ShowTabs({
@@ -50,7 +51,9 @@ export default function ShowTabs({
             key={key}
             href={href}
             aria-current={active ? 'page' : undefined}
-            className={active ? CLS.active : CLS.idle}
+            // Settlement and Archive are pinned to the far right, apart from
+            // the jobs before the night.
+            className={`${active ? CLS.active : CLS.idle} ${key === 'settlement' ? 'ml-auto' : ''}`}
           >
             {label}
             {count > 0 && (

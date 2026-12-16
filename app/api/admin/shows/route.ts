@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { sql } from '@/lib/db';
+import { parseSeriesMemberships, setShowSeries } from '@/lib/series';
 import { TV_FEED_TAG } from '@/lib/tv-feed';
 import {
   ISO_DATE_RE,
@@ -16,7 +17,6 @@ import {
   SHOW_COLUMNS,
 } from '@/lib/shows';
 import {
-  attachTwinSceneLinks,
   resolveShowBandEntries,
   resolvePhotoBandIds,
   resolveVideoBandIds,
@@ -102,15 +102,15 @@ export async function POST(request: Request) {
   const advanceSent = Boolean(body?.advanceSent);
   // Opt-in: only flagged shows go in the sound-coverage queue (and email it).
   const needsSoundEngineer = Boolean(body?.needsSoundEngineer);
-
-  // Push any brand-new band up to Twin Scene's canonical directory before the
-  // transaction (external HTTP must not run inside sql.begin), so the local
-  // overlay row gets created already linked. Best-effort — see attachTwinSceneLinks.
-  const linkedBands = await attachTwinSceneLinks(bands);
+  const titleInLists = Boolean(body?.titleInLists);
+  const seriesMemberships = parseSeriesMemberships(body?.series);
+  if (seriesMemberships === 'invalid') {
+    return NextResponse.json({ error: 'Invalid series' }, { status: 400 });
+  }
 
   try {
     const row = await sql.begin(async (tx) => {
-      const resolvedBands = await resolveShowBandEntries(linkedBands, tx);
+      const resolvedBands = await resolveShowBandEntries(bands, tx);
       const resolvedVideos = resolveVideoBandIds(videos, resolvedBands);
       const resolvedVideoRows = await resolveShowVideos(resolvedVideos, tx);
       const photos = resolvePhotoBandIds(body?.photos, resolvedBands);
@@ -127,7 +127,9 @@ export async function POST(request: Request) {
           slug, title, date, doors_time, show_time, flyer, bands, description,
           photographer, photographer_id, rsvp_url, ticket_url, external_ticket_url, rsvp_form,
           videos, audio, photos, photo_folder, photo_credit, content_markdown, announced,
-          sound_engineer_name, door_person_name, target_band_count, advance_sent, needs_sound_engineer
+          sound_engineer_name, door_person_name, target_band_count, advance_sent, needs_sound_engineer,
+          confirmation_note, title_in_lists,
+          rsvp_email_subject, rsvp_email_body, donation_email_subject, donation_email_body
         )
         values (
           ${slug}, ${title}, ${date}, ${nullableTrim(body.doorsTime)}, ${nullableTrim(body.showTime)},
@@ -137,7 +139,10 @@ export async function POST(request: Request) {
           ${videosJson}, ${tx.json(audio)}, ${tx.json(photos)},
           ${nullableTrim(body.photoFolder)}, ${nullableTrim(body.photoCredit)},
           ${typeof body.content === 'string' ? body.content : ''}, ${announced},
-          ${nullableTrim(body.soundEngineerName)}, ${nullableTrim(body.doorPersonName)}, ${targetBandCount}, ${advanceSent}, ${needsSoundEngineer}
+          ${nullableTrim(body.soundEngineerName)}, ${nullableTrim(body.doorPersonName)}, ${targetBandCount}, ${advanceSent}, ${needsSoundEngineer},
+          ${nullableTrim(body.confirmationNote)}, ${titleInLists},
+          ${nullableTrim(body.rsvpEmailSubject)}, ${nullableTrim(body.rsvpEmailBody)},
+          ${nullableTrim(body.donationEmailSubject)}, ${nullableTrim(body.donationEmailBody)}
         )
         returning ${tx(SHOW_COLUMNS)}, bands, videos, date::text as date
       `;
@@ -147,6 +152,7 @@ export async function POST(request: Request) {
         await setVideoBands(v.videoId, v.bandIds, tx);
       }
       await setShowSoundEngineers(Number(row.id), soundEngineers as ShowSoundEngineer[], tx);
+      if (seriesMemberships) await setShowSeries(Number(row.id), seriesMemberships, tx);
       return row;
     });
     revalidatePath('/shows/[id]', 'page');
@@ -165,6 +171,9 @@ export async function POST(request: Request) {
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === '23505') {
       return NextResponse.json({ error: 'A show with this slug already exists' }, { status: 409 });
+    }
+    if (error instanceof Error && 'constraint_name' in error && error.constraint_name === 'show_series_series_id_fkey') {
+      return NextResponse.json({ error: 'That series no longer exists' }, { status: 400 });
     }
     throw error;
   }

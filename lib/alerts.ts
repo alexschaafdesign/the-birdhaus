@@ -4,6 +4,7 @@
 // `next build`.
 
 import { getResendClient } from './email';
+import { emailFrom } from './email-sender';
 import { emailDocument, emailP, emailTextFooter } from './email-layout';
 import { sql } from './db';
 
@@ -33,7 +34,7 @@ export async function claimAlertSlot(key: string, minIntervalMs = 3_600_000): Pr
 // Plain "something is broken" email to the admin. `lines` become paragraphs;
 // callers pass preformatted strings (no markup).
 export async function sendAdminAlertEmail(subject: string, lines: string[]): Promise<void> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
   const text = lines.join('\n') + emailTextFooter('admin');

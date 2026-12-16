@@ -1,5 +1,7 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import type { ComponentProps } from 'react';
+import { imageSource } from '@/lib/image-source';
 import { ButtonArrow } from './Button';
 import { SeriesTick, type Series } from './SeriesTick';
 
@@ -14,6 +16,10 @@ import { SeriesTick, type Series } from './SeriesTick';
 // Optional `meta` is a quiet trailing note (the archive's "3 sets · video ·
 // photos"), its own column from md. A meta row wraps below md: ID · date ·
 // arrow on the first line, then the full lineup and the note under it.
+// Optional `thumb` (not in the Figma component; the home page's Upcoming uses
+// it): a 3:4 flyer thumbnail leading the row. Pass null for a show without a
+// flyer to keep the column, as an empty outlined tile; leave it out (the
+// archive) and there's no column. Decorative: the lineup names the show.
 
 export type ShowRowProps = Omit<ComponentProps<typeof Link>, 'children'> & {
   catalogueId: string;
@@ -21,7 +27,18 @@ export type ShowRowProps = Omit<ComponentProps<typeof Link>, 'children'> & {
   lineup: string;
   series?: Series;
   meta?: string;
+  thumb?: string | null;
 };
+
+function Thumb({ src }: { src: string | null }) {
+  const box = 'relative aspect-[3/4] w-10 shrink-0 overflow-hidden';
+  if (!src) return <span aria-hidden className={`${box} border-surface-ink/20 border`} />;
+  return (
+    <span aria-hidden className={`${box} border-surface-ink border`}>
+      <Image {...imageSource(src, 96)} alt="" fill sizes="40px" className="object-cover" />
+    </span>
+  );
+}
 
 export function ShowRow({
   catalogueId,
@@ -29,6 +46,7 @@ export function ShowRow({
   lineup,
   series,
   meta,
+  thumb,
   className = '',
   ...props
 }: ShowRowProps) {
@@ -42,6 +60,7 @@ export function ShowRow({
         className
       }
     >
+      {thumb !== undefined && <Thumb src={thumb} />}
       <span className="flex w-28 shrink-0 items-center gap-2.5">
         {series && <SeriesTick series={series} />}
         <span className="text-data-caption-13-bold text-accent-red truncate font-bold leading-[1.4] tracking-[--spacing(0.375)]">

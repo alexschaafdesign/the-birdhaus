@@ -9,8 +9,9 @@ import ShowTabTodos from '@/components/admin/ShowTabTodos';
 
 export const dynamic = 'force-dynamic';
 
-// The RSVPs tab: RSVPs and the door list, plus a pointer to
-// this night's TV (which runs itself from the Overview's schedule).
+// The RSVPs tab: the RSVPs and door list, plus a pointer to this night's TV
+// (which runs itself from the Overview's schedule). Ticket setup lives at the
+// bottom of the Overview.
 export default async function ShowDoorPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const showId = Number(id);
@@ -51,7 +52,7 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
       unmatchedBuyers={unmatchedBuyers}
     />
     <p className="border-t border-surface-ink pt-4 text-data-caption-13 text-surface-ink/60 max-w-2xl">
-      TV: on the night, the screen shows this show&apos;s schedule from the Advance tab automatically.{' '}
+      TV: on the night, the screen shows this show&apos;s schedule from the Overview tab automatically.{' '}
       <Link href={`/admin/shows/${showId}/tv`} className="underline underline-offset-2 hover:text-accent-red">
         Customize this night&apos;s TV →
       </Link>

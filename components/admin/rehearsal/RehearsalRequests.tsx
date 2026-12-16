@@ -5,13 +5,18 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ADMIN_TYPE, StatusMark, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
+import type { PrepayView } from '@/lib/rehearsal/prepay-view';
+import PrepayControls from './PrepayControls';
+import TourBadge from './TourBadge';
 
 export interface RowView {
   id: number;
+  tour: boolean; // coming to see the space: no rate, gear or payment
   catalogueId: string;
   bandId: number;
   bandName: string;
   rateNotes: string;
+  prepay: PrepayView | null; // its saved price
   usualRate: string | null; // soft estimate (payments off, estimates on)
   when: string;
   shortWhen: string;
@@ -19,7 +24,7 @@ export interface RowView {
   priceCents: number;
   status: 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'expired';
   live: boolean;
-  paymentStatus: 'unpaid' | 'paid' | 'comped' | 'refunded';
+  paymentStatus: 'unpaid' | 'paid' | 'comped' | 'refunded' | 'free';
   paymentMethod: 'venmo' | 'square' | 'cash';
   paymentProvider: 'venmo' | 'square' | 'cash' | null; // how it was actually paid
   gear: string;
@@ -55,11 +60,13 @@ export default function RehearsalRequests({
   requests,
   outstanding,
   upcoming,
+  refunds,
   paymentsEnabled,
 }: {
   requests: RowView[][];
   outstanding: RowView[];
   upcoming: RowView[];
+  refunds: RowView[]; // cancelled, and the band's money is still here
   paymentsEnabled: boolean;
 }) {
   const router = useRouter();
@@ -131,6 +138,7 @@ export default function RehearsalRequests({
                 <Link href={`/admin/rehearsal/bands/${first.bandId}`} className="font-bold hover:text-accent-red underline-offset-4 hover:underline">
                   {first.bandName}
                 </Link>
+                {first.tour && <TourBadge />}
                 {first.rateNotes && <span className="text-body-3 font-bold">{first.rateNotes}</span>}
                 {[...new Set(group.map((r) => r.usualRate).filter(Boolean))].map((u) => (
                   <span key={u} className="text-body-3 text-surface-ink/60">
@@ -139,7 +147,7 @@ export default function RehearsalRequests({
                 ))}
                 <span className="text-body-3 text-surface-ink/60">
                   requested {first.requested} · expires {first.expires}
-                  {paymentsEnabled && ` · ${sum(group)} · pays by ${first.paymentMethod}`}
+                  {paymentsEnabled && !first.tour && ` · ${sum(group)} · pays by ${first.paymentMethod}`}
                 </span>
                 {[...new Set(group.map((r) => r.repeat).filter(Boolean))].map((label) => (
                   <span key={label} className={tag}>
@@ -160,7 +168,7 @@ export default function RehearsalRequests({
                   <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
                     <span className="w-24 text-surface-ink/60">{r.catalogueId}</span>
                     <span className="min-w-56 font-bold">{r.when}</span>
-                    {paymentsEnabled && <span>{r.price}</span>}
+                    {r.prepay ? <PrepayControls view={r.prepay} /> : paymentsEnabled && !r.tour && <span>{r.price}</span>}
                     {r.repeat && group.some((x) => x.repeat !== r.repeat) && (
                       <span className="text-data-caption-13 text-surface-ink/70">↻ {r.repeat}</span>
                     )}
@@ -218,6 +226,30 @@ export default function RehearsalRequests({
         })}
       </section>
 
+      {/* Only there when there's one to deal with. */}
+      {refunds.length > 0 && (
+        <section className="space-y-3">
+          <h2 className={ADMIN_TYPE.heading}>
+            To refund <span className="text-surface-ink/60">({refunds.length})</span>
+          </h2>
+          <p className="text-body-3 text-surface-ink/60">
+            Cancelled after paying. Refund sends a card payment back through Square.
+          </p>
+          <ul className="divide-y divide-surface-ink/20 border border-surface-ink text-body-3">
+            {refunds.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2">
+                <span className="w-24 text-surface-ink/60">{r.catalogueId}</span>
+                <span className="min-w-56 font-bold">{r.when}</span>
+                <Link href={`/admin/rehearsal/bands/${r.bandId}`} className="min-w-32 hover:text-accent-red underline-offset-4 hover:underline">
+                  {r.bandName}
+                </Link>
+                {r.prepay && <PrepayControls view={r.prepay} />}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Waiting on payment: played, confirmed, not marked paid. Tracked even
           with payments off (informal rates) — admin only, bands see nothing. */}
       <section className="space-y-3">
@@ -272,9 +304,10 @@ function PaymentTable({
           <Link href={`/admin/rehearsal/bands/${r.bandId}`} className="min-w-32 hover:text-accent-red underline-offset-4 hover:underline">
             {r.bandName}
           </Link>
+          {r.tour && <TourBadge />}
           {r.rateNotes && <span className="font-bold">{r.rateNotes}</span>}
           {r.usualRate && <span className="text-surface-ink/60">{r.usualRate}</span>}
-          {paymentsEnabled && <span>{r.price}</span>}
+          {r.prepay ? <PrepayControls view={r.prepay} /> : paymentsEnabled && !r.tour && <span>{r.price}</span>}
           {r.gear && <span className="text-surface-ink/60">{r.gear}</span>}
           {r.clash.length > 0 && <StatusMark tone="problem">{r.clash.join(', ')}</StatusMark>}
           {!r.bandEmailed && (
@@ -282,7 +315,7 @@ function PaymentTable({
               Resend confirmation
             </button>
           )}
-          <span className="ml-auto flex flex-wrap items-center gap-2">
+          {!r.tour && <span className="ml-auto flex flex-wrap items-center gap-2">
             {r.paymentStatus === 'unpaid' ? (
               <>
                 <span className={`${ADMIN_TYPE.overline} text-surface-ink/60`}>Paid:</span>
@@ -311,12 +344,12 @@ function PaymentTable({
                     ? ` · ${PROVIDERS.find(([p]) => p === r.paymentProvider)?.[1] ?? r.paymentProvider}`
                     : ''}
                 </StatusMark>
-                <button type="button" disabled={busy !== null} onClick={() => pay(r.id, 'unpaid')} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>
+                <button type="button" disabled={busy !== null} hidden={r.paymentStatus === 'free'} onClick={() => pay(r.id, 'unpaid')} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>
                   undo
                 </button>
               </>
             )}
-          </span>
+          </span>}
         </li>
       ))}
     </ul>

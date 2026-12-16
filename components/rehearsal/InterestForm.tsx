@@ -8,25 +8,18 @@ import { FORM } from '@/components/night/form';
 const SHOW_GENRE = false;
 
 // "I'm interested" form on /rehearsal. Posts to /api/rehearsal/interest.
-// `website` is a honeypot: off-screen, out of the tab order, hidden from
-// screen readers; people never fill it.
-
-const FREQUENCIES: Array<[string, string]> = [
-  ['one_time', 'One time'],
-  ['weekly', 'Weekly'],
-  ['biweekly', 'Every other week'],
-  ['now_and_then', 'Now and then'],
-];
+// Kept short: "How many people", "Days / times that work" and "How often"
+// are gone (optional server-side, so older leads keep them); the schedule
+// question rides in `notes` and is required. `website` is a honeypot:
+// off-screen, out of the tab order, hidden from screen readers; people
+// never fill it.
 
 type Fields = {
   name: string;
   project: string;
   email: string;
   phone: string;
-  people: string;
   genreLinks: string;
-  frequency: string;
-  preferredTimes: string;
   notes: string;
   website: string;
 };
@@ -36,16 +29,14 @@ const EMPTY: Fields = {
   project: '',
   email: '',
   phone: '',
-  people: '',
   genreLinks: '',
-  frequency: '',
-  preferredTimes: '',
   notes: '',
   website: '',
 };
 
 export default function InterestForm() {
   const [f, setF] = useState<Fields>(EMPTY);
+  const [wantsTour, setWantsTour] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<{ field?: string; text: string } | null>(null);
   const [done, setDone] = useState(false);
@@ -63,7 +54,7 @@ export default function InterestForm() {
       const res = await fetch('/api/rehearsal/interest', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(f),
+        body: JSON.stringify({ ...f, wantsTour }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -81,7 +72,8 @@ export default function InterestForm() {
   if (done) {
     return (
       <p role="status" className={FORM.notice}>
-        Thanks! Got it — there’s a copy in your inbox. If it’s a fit, I’ll send you a link to book.
+        Thanks! Got it — there’s a copy in your inbox.{' '}
+        {wantsTour ? 'I’ll reach out to set up a time to show you around.' : 'If it’s a fit, I’ll send you a link to book.'}
       </p>
     );
   }
@@ -136,58 +128,7 @@ export default function InterestForm() {
           <input id="ri-phone" type="tel" autoComplete="tel" value={f.phone} onChange={set('phone')} className={field('phone')} {...aria('phone')} />
           {fieldError('phone')}
         </div>
-        <div>
-          <label htmlFor="ri-people" className={FORM.label}>
-            How many people
-          </label>
-          <input
-            id="ri-people"
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={50}
-            value={f.people}
-            onChange={set('people')}
-            className={field('people')}
-            {...aria('people')}
-          />
-          {fieldError('people')}
-        </div>
-        <div>
-          <label htmlFor="ri-times" className={FORM.label}>
-            Days / times that work
-          </label>
-          <input
-            id="ri-times"
-            value={f.preferredTimes}
-            onChange={set('preferredTimes')}
-            placeholder="Weeknights after 6, Sunday afternoons"
-            className={field('preferredTimes')}
-            {...aria('preferredTimes')}
-          />
-          {fieldError('preferredTimes')}
-        </div>
       </div>
-
-      <fieldset {...(error?.field === 'frequency' ? { 'aria-describedby': 'frequency-error' } : {})}>
-        <legend className={FORM.label}>How often</legend>
-        <div className="text-body-3 flex flex-wrap gap-x-6 gap-y-2">
-          {FREQUENCIES.map(([value, text]) => (
-            <label key={value} className="flex cursor-pointer items-center gap-2">
-              <input
-                type="radio"
-                name="frequency"
-                value={value}
-                checked={f.frequency === value}
-                onChange={set('frequency')}
-                className="accent-accent-red size-4"
-              />
-              {text}
-            </label>
-          ))}
-        </div>
-        {fieldError('frequency')}
-      </fieldset>
 
       {SHOW_GENRE && (
         <div>
@@ -208,11 +149,16 @@ export default function InterestForm() {
       )}
       <div>
         <label htmlFor="ri-notes" className={FORM.label}>
-          Anything else <span className="font-normal normal-case opacity-70">(optional)</span>
+          What kind of schedule are you looking for?
         </label>
-        <textarea id="ri-notes" rows={3} value={f.notes} onChange={set('notes')} className={field('notes')} {...aria('notes')} />
+        <textarea id="ri-notes" required rows={3} value={f.notes} onChange={set('notes')} className={field('notes')} {...aria('notes')} />
         {fieldError('notes')}
       </div>
+
+      <label className="text-body-3 flex cursor-pointer items-center gap-2">
+        <input type="checkbox" checked={wantsTour} onChange={(e) => setWantsTour(e.target.checked)} className="accent-accent-red size-4" />
+        I’d like to come see the space first.
+      </label>
 
       {/* Honeypot: people never see or fill this. */}
       <div aria-hidden="true" className="absolute -left-[10000px] h-px w-px overflow-hidden">

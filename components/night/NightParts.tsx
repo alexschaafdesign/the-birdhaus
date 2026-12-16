@@ -1,7 +1,9 @@
+import Image from 'next/image';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { broadcastDate, to24h } from '@/lib/catalogue';
+import { broadcastDate, to12h } from '@/lib/catalogue';
 import type { Night } from '@/lib/archive';
+import { imageSource } from '@/lib/image-source';
 import { NavLink } from '@/components/ui/NavLink';
 import { ButtonArrow, buttonClassName } from '@/components/ui/Button';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -20,6 +22,7 @@ export function NightHeader({
   lineup,
   back,
   flag,
+  belowDate,
 }: {
   id: string;
   tick: 'bh' | 'fc';
@@ -30,6 +33,8 @@ export function NightHeader({
   back: { href: string; label: string };
   /** Admin-only marker, e.g. "UNANNOUNCED". */
   flag?: string | null;
+  /** Shown right under the date, e.g. an upcoming night's door / music times. */
+  belowDate?: ReactNode;
 }) {
   return (
     <header className="flex flex-col gap-4">
@@ -50,6 +55,7 @@ export function NightHeader({
         <p className="text-timecode leading-[1.2] tracking-[--spacing(0.125)]">
           <time dateTime={date}>{broadcastDate(date)}</time>
         </p>
+        {belowDate}
       </div>
       {lineup && <p className="text-header-3 max-w-4xl leading-[1.15] uppercase">{lineup}</p>}
     </header>
@@ -59,18 +65,24 @@ export function NightHeader({
 export type LineupAct = {
   name: string;
   slug?: string;
-  /** Raw stored set start ("8:30pm"); shown 24h. */
+  /** Raw stored set start ("8:30pm"); shown as "8:30PM". */
   setStart?: string;
   bio?: string;
+  /** Band photo URL (bands.photo). */
+  photo?: string;
 };
 
-// The bill with set times. `big` is the Tonight treatment: times lead, large.
+// The bill: band photos, set times, names. `big` is the Tonight treatment.
+// The photo and time columns only take up room when some act has one; beside
+// photos, a phone stacks the time over the name.
 export function Lineup({ acts, big = false }: { acts: LineupAct[]; big?: boolean }) {
   if (acts.length === 0) return null;
+  const hasPhotos = acts.some((a) => a.photo);
+  const hasTimes = acts.some((a) => to12h(a.setStart));
   return (
     <ol className="flex flex-col">
       {acts.map((act, i) => {
-        const time = to24h(act.setStart);
+        const time = to12h(act.setStart);
         const name = act.slug ? (
           <Link
             href={`/bands/${act.slug}`}
@@ -84,24 +96,46 @@ export function Lineup({ acts, big = false }: { acts: LineupAct[]; big?: boolean
         return (
           <li
             key={`${act.name}-${i}`}
-            className="border-surface-ink/30 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t py-4 first:border-t-0 sm:flex-nowrap"
+            className="border-surface-ink/30 flex items-start gap-4 border-t py-4 first:border-t-0"
           >
-            <span
-              className={`${big ? 'text-data-set-time-20 w-16' : 'text-timecode w-14'} text-accent-red shrink-0 tabular-nums`}
-            >
-              {time}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <span
-                className={`${big ? 'text-display-2 leading-[0.9]' : 'text-header-4 leading-[1.2]'} break-words uppercase`}
+            {hasPhotos && (
+              <div
+                className={`relative w-20 shrink-0 overflow-hidden sm:w-28 ${act.photo ? 'border-surface-ink aspect-square border' : ''}`}
               >
-                {name}
-              </span>
-              {act.bio && !big && (
-                <p className="text-body-3 line-clamp-3 max-w-3xl leading-normal whitespace-pre-line opacity-80">
-                  {act.bio}
-                </p>
+                {act.photo && (
+                  // Decorative: the name is right beside it.
+                  <Image
+                    {...imageSource(act.photo, 320)}
+                    alt=""
+                    fill
+                    sizes="(max-width: 640px) 80px, 112px"
+                    className="object-cover"
+                  />
+                )}
+              </div>
+            )}
+            <div
+              className={`flex min-w-0 flex-1 gap-x-4 gap-y-1 ${hasPhotos ? 'flex-col sm:flex-row sm:items-baseline' : 'items-baseline'}`}
+            >
+              {hasTimes && (
+                <span
+                  className={`${big ? 'text-data-set-time-20 w-16' : 'text-timecode w-14'} text-accent-red shrink-0 tabular-nums`}
+                >
+                  {time}
+                </span>
               )}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                <span
+                  className={`${big ? 'text-display-2 leading-[0.9]' : 'text-header-4 leading-[1.2]'} break-words uppercase`}
+                >
+                  {name}
+                </span>
+                {act.bio && !big && (
+                  <p className="text-body-3 line-clamp-3 max-w-3xl leading-normal whitespace-pre-line opacity-80">
+                    {act.bio}
+                  </p>
+                )}
+              </div>
             </div>
           </li>
         );
@@ -113,8 +147,8 @@ export function Lineup({ acts, big = false }: { acts: LineupAct[]; big?: boolean
 // "DOORS 19:00 · MUSIC 20:00" — only the parts that are known.
 export function DoorDetails({ doorsTime, showTime }: { doorsTime?: string; showTime?: string }) {
   const parts = [
-    doorsTime && `DOORS ${to24h(doorsTime)}`,
-    showTime && `MUSIC ${to24h(showTime)}`,
+    doorsTime && `DOORS ${to12h(doorsTime)}`,
+    showTime && `MUSIC ${to12h(showTime)}`,
   ].filter(Boolean);
   if (parts.length === 0) return null;
   return (
@@ -313,5 +347,64 @@ export function NightNotes({ description, html }: { description?: string; html?:
         />
       )}
     </section>
+  );
+}
+
+type SeriesStripItem = {
+  name: string;
+  slug: string;
+  number: number;
+  total: number;
+  prev: { catalogueId: string; number: number } | null;
+  next: { catalogueId: string; number: number } | null;
+};
+
+// "PART OF WINTER SHINDIG · NIGHT 2 OF 4", linking to the series page, with
+// the series' previous / next nights: one line per series the night is in
+// (Winter Shindig and Fresh Cuts, say). Any state, under the header.
+export function SeriesStrip({ series }: { series: SeriesStripItem[] }) {
+  if (series.length === 0) return null;
+  return (
+    <div className="border-surface-ink divide-surface-ink -mt-4 flex flex-col divide-y border-y-2">
+      {series.map((s) => (
+        <nav
+          key={s.slug}
+          aria-label={`${s.name} series`}
+          className="text-ui-nav-item-14 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 leading-[1.3] tracking-[--spacing(0.25)] uppercase"
+        >
+          <p>
+            Part of{' '}
+            <Link href={`/series/${s.slug}`} className="ui-hover:text-accent-red font-bold underline underline-offset-4">
+              {s.name}
+            </Link>
+            {s.number > 0 && (
+              <span>
+                {' '}
+                · Night {s.number}
+                {s.total > 1 ? ` of ${s.total}` : ''}
+              </span>
+            )}
+          </p>
+          {(s.prev || s.next) && (
+            <span className="flex gap-6">
+              {s.prev && (
+                <NavLink href={`/shows/${s.prev.catalogueId}`} className="flex items-center gap-2">
+                  <span className="inline-flex rotate-180">
+                    <ButtonArrow size="s" />
+                  </span>
+                  Night {s.prev.number}
+                </NavLink>
+              )}
+              {s.next && (
+                <NavLink href={`/shows/${s.next.catalogueId}`} className="flex items-center gap-2">
+                  Night {s.next.number}
+                  <ButtonArrow size="s" />
+                </NavLink>
+              )}
+            </span>
+          )}
+        </nav>
+      ))}
+    </div>
   );
 }

@@ -6,6 +6,11 @@ import { MAX_OCCURRENCES, occurrenceStarts } from './series.ts';
 
 export type PaymentMethod = 'venmo' | 'square' | 'cash';
 
+// A tour: someone comes to see the basement before booking. Free, one-off,
+// always this long from the booking page, no gear or payment.
+export type BookingKind = 'rehearsal' | 'tour';
+export const TOUR_MINUTES = 30;
+
 // A request is a list of items: a start time + length, once or repeating.
 export const MAX_ITEMS_PER_REQUEST = 12;
 export const MAX_SESSIONS_PER_REQUEST = 60;
@@ -26,6 +31,7 @@ export interface RequestItem {
 }
 
 export interface ParsedRequest {
+  kind: BookingKind;
   items: RequestItem[];
   note: string;
   gearNeeded: string[];
@@ -69,12 +75,38 @@ function parseRepeat(raw: unknown, start: Date): Result<SeriesRule | null> {
   return { ok: true, value: { freq: r.freq, count } };
 }
 
+// A tour request: { kind: 'tour', items: [{ start, minutes: 30 }], note }.
+// Exactly one session, never repeating. Gear and payment are dropped.
+function parseTour(b: Record<string, unknown>): Result<ParsedRequest> {
+  if (!Array.isArray(b.items) || b.items.length !== 1) return { ok: false, error: 'Pick one time for your tour.' };
+  const it = (b.items[0] ?? {}) as Record<string, unknown>;
+  const start = typeof it.start === 'string' ? new Date(it.start) : null;
+  if (!start || Number.isNaN(start.getTime())) return { ok: false, error: "That time isn't valid — reload and try again." };
+  if (it.minutes !== TOUR_MINUTES) return { ok: false, error: `Tours are ${TOUR_MINUTES} minutes.` };
+  if (it.repeat !== undefined && it.repeat !== null) return { ok: false, error: 'A tour is a one-off — it can’t repeat.' };
+  const note = typeof b.note === 'string' ? b.note.trim() : '';
+  if (note.length > MAX_NOTE) return { ok: false, error: `Your note is too long (max ${MAX_NOTE} characters).` };
+  return {
+    ok: true,
+    value: {
+      kind: 'tour',
+      items: [{ start, minutes: TOUR_MINUTES, repeat: null }],
+      note,
+      gearNeeded: [],
+      gearNotes: '',
+      paymentMethod: 'venmo', // the column's default; a tour is never charged
+    },
+  };
+}
+
 // Shape-checks a request body: { items: [{ start, minutes, repeat? }], note, gearNeeded,
-// gearNotes, paymentMethod }. Whether blocks are open is checked separately
+// gearNotes, paymentMethod }, or a tour (parseTour). Whether blocks are open is checked separately
 // (planRequest against a fresh availability computation).
 export function parseRequestBody(body: unknown, s: RequestRulesSettings): Result<ParsedRequest> {
   if (!body || typeof body !== 'object') return { ok: false, error: 'Something went wrong — reload and try again.' };
   const b = body as Record<string, unknown>;
+  if (b.kind === 'tour') return parseTour(b);
+  if (b.kind !== undefined && b.kind !== 'rehearsal') return { ok: false, error: 'Something went wrong — reload and try again.' };
 
   if (!Array.isArray(b.items) || b.items.length === 0) return { ok: false, error: 'Pick at least one open time.' };
   if (b.items.length > MAX_ITEMS_PER_REQUEST) {
@@ -119,7 +151,7 @@ export function parseRequestBody(body: unknown, s: RequestRulesSettings): Result
     return { ok: false, error: 'Pick a payment method.' };
   }
 
-  return { ok: true, value: { items, note, gearNeeded, gearNotes, paymentMethod: method as PaymentMethod } };
+  return { ok: true, value: { kind: 'rehearsal', items, note, gearNeeded, gearNotes, paymentMethod: method as PaymentMethod } };
 }
 
 // --- planning: items -> sessions --------------------------------------------
@@ -189,11 +221,13 @@ export function planRequest(
 
 // A band can cancel its own pending or confirmed booking until
 // cancel_cutoff_hours before it starts. After that the page says to contact Alex.
+// A tour costs nothing, so it can be cancelled right up to its start.
 export function canBandCancel(
-  b: { status: string; startsAt: Date },
+  b: { status: string; startsAt: Date; kind?: BookingKind },
   now: Date,
   cancelCutoffHours: number,
 ): boolean {
   if (b.status !== 'pending' && b.status !== 'confirmed') return false;
+  if (b.kind === 'tour') return b.startsAt > now;
   return b.startsAt.getTime() - now.getTime() >= cancelCutoffHours * 3_600_000;
 }

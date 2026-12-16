@@ -3,6 +3,12 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { FORM } from '@/components/night/form';
+import type { LinkAction } from '@/lib/rehearsal/signed-links';
+
+const DONE: Record<LinkAction, string> = {
+  approve: 'Approved',
+  decline: 'Declined',
+};
 
 // The one button on the email-link confirm page (plus an optional reason when
 // declining). The POST is what acts; opening the page never does.
@@ -12,7 +18,7 @@ export default function ReviewActions({
   count,
 }: {
   token: string;
-  action: 'approve' | 'decline';
+  action: LinkAction;
   count: number;
 }) {
   const router = useRouter();
@@ -39,7 +45,7 @@ export default function ReviewActions({
       const n = data.changed.length;
       const what = `${n} block${n === 1 ? '' : 's'}`;
       setDone(
-        `${action === 'approve' ? 'Approved' : 'Declined'} ${what}. ` +
+        `${DONE[action]} ${what}. ` +
           (data.emailed ? 'The band has been emailed.' : 'The email to the band didn’t go out — resend it from Requests in admin.'),
       );
       router.refresh();

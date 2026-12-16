@@ -123,6 +123,9 @@ export default function RehearsalBands({ initial }: { initial: BandRow[] }) {
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3">
+                <Link href={`/admin/rehearsal/bands/${b.id}`} className={small}>
+                  Edit details
+                </Link>
                 {b.url ? (
                   <>
                     <a href={b.url} target="_blank" rel="noreferrer" className={small}>

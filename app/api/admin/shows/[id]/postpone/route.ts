@@ -13,7 +13,7 @@ import { notifySoundEngineerNeeded } from '@/lib/sound-queue';
 // it. The old page then says "moved to …" and links the new date.
 //
 // Copied to the new show: what describes the night (title, times, flyer,
-// description, write-up, announced, RSVP form, promoter link, ticket cap,
+// description, write-up, confirmation email note, announced, RSVP form, promoter link, ticket cap,
 // assigned photographer, door person) and the lineup with set times. Not
 // copied: anything tied to the old date's money or people — Square item and
 // payment links (set them up again on the new show; refunds for the old one
@@ -59,18 +59,20 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       insert into shows (
         slug, title, date, doors_time, show_time, flyer, bands, description, rsvp_form,
         external_ticket_url, content_markdown, announced, target_band_count, door_person_name,
-        ticket_limit, photographer_id, needs_sound_engineer
+        ticket_limit, photographer_id, needs_sound_engineer, confirmation_note, title_in_lists,
+        rsvp_email_subject, rsvp_email_body, donation_email_subject, donation_email_body
       )
       select
         ${slug}, title, ${date}, doors_time, show_time, flyer, bands, description, rsvp_form,
         external_ticket_url, content_markdown, announced, target_band_count, door_person_name,
-        ticket_limit, photographer_id, needs_sound_engineer
+        ticket_limit, photographer_id, needs_sound_engineer, confirmation_note, title_in_lists,
+        rsvp_email_subject, rsvp_email_body, donation_email_subject, donation_email_body
       from shows where id = ${showId}
       returning id, catalogue_id, needs_sound_engineer
     `;
     await tx`
-      insert into show_bands (show_id, band_id, sort_order, set_start, set_end)
-      select ${row.id}, band_id, sort_order, set_start, set_end
+      insert into show_bands (show_id, band_id, sort_order, set_start, set_end, billed_as)
+      select ${row.id}, band_id, sort_order, set_start, set_end, billed_as
       from show_bands where show_id = ${showId}
     `;
     await tx`

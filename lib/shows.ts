@@ -1,3 +1,4 @@
+import type { ConfirmationCopy } from './confirmation-starter';
 import { remark } from 'remark';
 import html from 'remark-html';
 import { sql } from './db';
@@ -35,8 +36,10 @@ export interface Show {
   showTime?: string;
   flyer?: string;
   // notes: the set's free-text note (show_bands.notes), sent by the admin form;
-  // never stored in the bands JSONB.
-  bands: Array<{ name: string; instagram?: string; bio?: string; photo?: string; bandId?: number; setStart?: string; setEnd?: string; notes?: string }> | string[];
+  // never stored in the bands JSONB. billedAs: how the band is billed on this
+  // show only (show_bands.billed_as), e.g. a solo set; absent = its name.
+  // Display it with billedName().
+  bands: Array<{ name: string; instagram?: string; bio?: string; photo?: string; bandId?: number; setStart?: string; setEnd?: string; notes?: string; billedAs?: string }> | string[];
   description?: string;
   photographer?: string | { name: string; instagram?: string };
   rsvpUrl?: string;
@@ -56,9 +59,21 @@ export interface Show {
   targetBandCount: number;
   ignoredHealthChecks: string[];
   advanceSent?: boolean;
+  // The home and series lists show the title instead of the band names (150).
+  titleInLists: boolean;
   // Cap on online ticket sales. undefined = no cap. See migration 073 and
   // getTicketAvailability().
   ticketLimit?: number;
+  // The series this night is part of (show_series, 133), each with its own
+  // "Night N". Fresh Cuts is one of them (slug 'fresh-cuts').
+  series: ShowSeries[];
+}
+
+export interface ShowSeries {
+  seriesId: number;
+  slug: string;
+  name: string;
+  nightNumber?: number;
 }
 
 interface ShowRow {
@@ -91,10 +106,12 @@ interface ShowRow {
   target_band_count: number;
   ignored_health_checks: unknown;
   advance_sent: boolean;
+  title_in_lists: boolean;
   ticket_limit: number | null;
+  series?: unknown;
 }
 
-async function renderMarkdown(markdown: string): Promise<string> {
+export async function renderMarkdown(markdown: string): Promise<string> {
   const processed = await remark().use(html).process(markdown);
   return processed.toString();
 }
@@ -137,7 +154,11 @@ async function rowToShow(row: ShowRow, renderContent = false): Promise<Show> {
     targetBandCount: row.target_band_count,
     ignoredHealthChecks: (row.ignored_health_checks as string[]) ?? [],
     advanceSent: row.advance_sent,
+    titleInLists: row.title_in_lists,
     ticketLimit: row.ticket_limit ?? undefined,
+    series: ((row.series as Array<{ seriesId: number | string; slug: string; name: string; nightNumber?: number }>) ?? []).map(
+      (m) => ({ ...m, seriesId: Number(m.seriesId) })
+    ),
   };
 }
 
@@ -217,8 +238,23 @@ export const SHOW_COLUMNS = [
   'photo_credit', 'content_markdown', 'announced', 'created_at', 'updated_at', 'sound_engineer_name',
   'target_band_count', 'ignored_health_checks', 'advance_sent', 'square_item_id', 'square_image_id',
   'share_token', 'walkin_count', 'door_token', 'door_person_name', 'ticket_limit', 'photographer_id',
-  'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer',
+  'catalogue_id', 'status', 'rescheduled_to', 'needs_sound_engineer', 'confirmation_note',
+  'title_in_lists', 'rsvp_email_subject', 'rsvp_email_body', 'donation_email_subject', 'donation_email_body',
 ];
+
+// The show's series memberships as JSON (Show.series), first-joined first.
+export function seriesJoinFragment() {
+  return sql`
+    coalesce((
+      select json_strip_nulls(json_agg(json_build_object(
+        'seriesId', se.id, 'slug', se.slug, 'name', se.name, 'nightNumber', ss.night_number
+      ) order by ss.created_at, se.id))
+      from show_series ss
+      join series se on se.id = ss.series_id
+      where ss.show_id = shows.id
+    ), '[]'::json) as series
+  `;
+}
 
 // A fresh fragment per call site, per postgres.js's dynamic composition pattern.
 // Exported so other raw-SQL reads of shows (admin routes/pages) can reuse it.
@@ -227,7 +263,7 @@ export function bandsJoinFragment() {
     coalesce((
       select json_strip_nulls(json_agg(json_build_object(
         'bandId', b.id, 'name', b.name, 'instagram', b.instagram, 'bio', b.bio, 'photo', b.photo,
-        'setStart', sb.set_start, 'setEnd', sb.set_end
+        'setStart', sb.set_start, 'setEnd', sb.set_end, 'billedAs', sb.billed_as
       ) order by sb.sort_order))
       from show_bands sb
       join bands b on b.id = sb.band_id
@@ -260,9 +296,20 @@ export function videosJoinFragment() {
   `;
 }
 
+// The show's own text for its RSVP confirmation email. Read on its own, not
+// part of Show: it's for people who signed up, and Show objects feed public
+// pages. (The Square webhook reads the donation email's.)
+export async function getRsvpEmailCopy(showId: number): Promise<ConfirmationCopy> {
+  const [row] = await sql<ConfirmationCopy[]>`
+    select confirmation_note as note, rsvp_email_subject as subject, rsvp_email_body as body
+    from shows where id = ${showId}
+  `;
+  return row ?? {};
+}
+
 export async function getAllShows(): Promise<Show[]> {
   const rows = await sql<ShowRow[]>`
-    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}
+    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}, ${seriesJoinFragment()}
     from shows
     order by shows.date asc
   `;
@@ -283,7 +330,7 @@ export async function findShowSlugIgnoringCase(slug: string): Promise<string | n
 
 export async function getShowBySlug(slug: string): Promise<Show | null> {
   const [row] = await sql<ShowRow[]>`
-    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}
+    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}, ${seriesJoinFragment()}
     from shows
     where slug = ${slug}
     limit 1
@@ -295,7 +342,7 @@ export async function getShowBySlug(slug: string): Promise<Show | null> {
 // The show page's own read (/shows/BH-…): the stored catalogue id, exactly.
 export async function getShowByCatalogueId(catalogueId: string): Promise<Show | null> {
   const [row] = await sql<ShowRow[]>`
-    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}
+    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}, ${seriesJoinFragment()}
     from shows
     where catalogue_id = ${catalogueId}
     limit 1
@@ -343,7 +390,7 @@ export async function slugForShowParam(param: string): Promise<string> {
 
 export async function getShowById(id: number): Promise<Show | null> {
   const [row] = await sql<ShowRow[]>`
-    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}
+    select ${sql(SHOW_COLUMNS)}, date::text as date, ${bandsJoinFragment()}, ${videosJoinFragment()}, ${seriesJoinFragment()}
     from shows
     where id = ${id}
     limit 1
@@ -429,6 +476,7 @@ export function isValidBandsInput(input: unknown): input is Show['bands'] {
         (b.bio === undefined || typeof b.bio === 'string') &&
         (b.photo === undefined || typeof b.photo === 'string') &&
         (b.notes === undefined || typeof b.notes === 'string') &&
+        (b.billedAs === undefined || typeof b.billedAs === 'string') &&
         (b.bandId === undefined || (typeof b.bandId === 'number' && Number.isInteger(b.bandId)))
       );
     })

@@ -8,8 +8,12 @@ import {
   getTicketAvailability,
   type Show,
 } from '@/lib/shows';
-import { bandNames, freshCutsTag, isFreshCuts, to24h } from '@/lib/catalogue';
+import { bandNames, billedName, freshCutsTag, isFreshCuts, to24h } from '@/lib/catalogue';
 import { getAllBands } from '@/lib/bands';
+import { getSavedScheduleRows } from '@/lib/advance';
+import { setStartsFromSchedule } from '@/lib/schedule-board';
+import { getDonationTiers, isOwnTicketsUrl, maxCheckoutQty, type DonationTier } from '@/lib/donation-tiers';
+import type { RsvpDonation } from '@/components/RSVPForm';
 import { getPhotosFromFolder } from '@/lib/cloudinary';
 import {
   archiveTotals,
@@ -50,10 +54,12 @@ import {
   NightNotes,
   Panel,
   PrevNext,
+  SeriesStrip,
   StatusNotice,
   type LineupAct,
 } from '@/components/night/NightParts';
 import type { CloudinaryPhoto } from '@/lib/cloudinary-url';
+import { getSeriesContext } from '@/lib/series';
 
 // One page per night, /shows/BH-YYMMDD, from announcement through archive — a
 // link shared before the show (or a flyer QR code) ends up at the recordings. The header (ID, date,
@@ -179,23 +185,44 @@ async function ShowNight({
   ticketsClosed: boolean;
 }) {
   const ahead = state === 'upcoming' || state === 'tonight';
-  const [bands, availability, replacement] = await Promise.all([
+  // Birdhaus Square tickets with the RSVP form on: the form offers the tiers.
+  const sellsInForm = ahead && show.rsvpForm && isOwnTicketsUrl(show.ticketUrl);
+  const [bands, availability, replacement, tiers, series, schedule] = await Promise.all([
     getAllBands(),
     ahead ? getTicketAvailability(show.id, show.ticketLimit ?? null) : null,
     state === 'postponed' && show.rescheduledTo ? getShowById(show.rescheduledTo) : null,
+    sellsInForm ? getDonationTiers(show.id) : ([] as DonationTier[]),
+    Promise.all(show.series.map((m) => getSeriesContext(show.id, m, getNightDateCentral()))),
+    ahead ? getSavedScheduleRows(show.id) : [],
   ]);
+  const donation: RsvpDonation | undefined =
+    tiers.length > 0
+      ? {
+          checkoutUrl: `/shows/${show.slug}/checkout`,
+          ticketsUrl: `/shows/${show.catalogueId}/tickets`,
+          tiers,
+          maxQty: maxCheckoutQty(availability?.remaining ?? null),
+        }
+      : undefined;
 
   // Per-show band entries can override name/bio, but rarely do; the band's own
   // profile is where bios actually live. Fall back to it.
   const bandsById = new Map(bands.map((b) => [Number(b.id), b]));
-  const acts: LineupAct[] = show.bands.map((entry) => {
-    if (typeof entry === 'string') return { name: entry };
+  // Set times are entered on the Day of tab's schedule.
+  const setStarts = setStartsFromSchedule(
+    schedule,
+    show.bands.map((entry) => (typeof entry === 'string' ? [entry] : [billedName(entry), entry.name]))
+  );
+  const acts: LineupAct[] = show.bands.map((entry, i) => {
+    const setStart = setStarts[i] ?? undefined;
+    if (typeof entry === 'string') return { name: entry, setStart };
     const central = entry.bandId != null ? bandsById.get(Number(entry.bandId)) : undefined;
     return {
-      name: entry.name,
+      name: billedName(entry),
       slug: central?.slug,
-      setStart: entry.setStart,
+      setStart: setStart ?? entry.setStart,
       bio: entry.bio || central?.bio || undefined,
+      photo: central?.photo || undefined,
     };
   });
   // Tonight leads with the running order by set time, when times are known.
@@ -209,7 +236,7 @@ async function ShowNight({
       ? { id: replacement.catalogueId, date: replacement.date, tickets: Boolean(replacement.ticketUrl) }
       : null;
 
-  const fc = freshCutsTag(show.slug);
+  const fc = freshCutsTag(show);
   const notice = state === 'cancelled' || state === 'postponed';
 
   return (
@@ -217,13 +244,17 @@ async function ShowNight({
       {isAdmin && <AdminEditFAB href={`/admin/shows/${show.id}`} label="Edit Show" />}
       <NightHeader
         id={show.catalogueId}
-        tick={isFreshCuts(show.slug) ? 'fc' : 'bh'}
+        tick={isFreshCuts(show) ? 'fc' : 'bh'}
         tag={fc}
         date={show.date}
         lineup={bandNames(show).join(' · ') || show.title}
         back={{ href: '/', label: 'ALL SHOWS' }}
         flag={flag}
+        belowDate={
+          state === 'upcoming' ? <DoorDetails doorsTime={show.doorsTime} showTime={show.showTime} /> : undefined
+        }
       />
+      <SeriesStrip series={series} />
 
       {state === 'tonight' && acts.length > 0 && (
         <section className="flex flex-col gap-3">
@@ -237,17 +268,20 @@ async function ShowNight({
 
       <div className="grid items-start gap-8 lg:grid-cols-2">
         {show.flyer && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={show.flyer}
-            alt={`${show.title} flyer`}
-            className={`border-surface-ink h-auto w-full max-w-xl border-2 ${notice ? 'opacity-60 grayscale' : ''}`}
-          />
+          // Padding right and bottom leaves room for the print shadow, so it
+          // isn't clipped or pushed against the RSVP column.
+          <div className="max-w-xl pr-2 pb-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={show.flyer}
+              alt={`${show.title} flyer`}
+              className={`border-surface-ink shadow-print block h-auto w-full border-2 ${notice ? 'opacity-60 grayscale' : ''}`}
+            />
+          </div>
         )}
         {ahead && (
           <div className="flex flex-col gap-6">
-            {state === 'upcoming' && <DoorDetails doorsTime={show.doorsTime} showTime={show.showTime} />}
-            <TicketPanel show={show} soldOut={availability?.soldOut ?? false} />
+            <TicketPanel show={show} soldOut={availability?.soldOut ?? false} donation={donation} />
           </div>
         )}
       </div>
@@ -266,7 +300,7 @@ async function ShowNight({
 
 // RSVP / tickets, as on the old show page: sold out replaces the form at the
 // ticket cap; a promoter's ticket link stands in when there's no RSVP form.
-function TicketPanel({ show, soldOut }: { show: Show; soldOut: boolean }) {
+function TicketPanel({ show, soldOut, donation }: { show: Show; soldOut: boolean; donation?: RsvpDonation }) {
   if (soldOut) {
     return (
       <Panel label="Online spots full">
@@ -276,7 +310,7 @@ function TicketPanel({ show, soldOut }: { show: Show; soldOut: boolean }) {
       </Panel>
     );
   }
-  if (show.rsvpForm) return <RSVPForm showId={show.id} ticketUrl={show.ticketUrl} />;
+  if (show.rsvpForm) return <RSVPForm showId={show.id} ticketUrl={show.ticketUrl} donation={donation} />;
   if (show.externalTicketUrl) {
     return (
       <Panel label="Tickets">
@@ -287,6 +321,19 @@ function TicketPanel({ show, soldOut }: { show: Show; soldOut: boolean }) {
           rel="noopener noreferrer"
           className={`${buttonClassName()} w-fit`}
         >
+          Get tickets
+          <ButtonArrow />
+        </a>
+      </Panel>
+    );
+  }
+  // Our own Square tickets with the RSVP form off: the tickets page still
+  // sells, so link to it rather than showing nothing.
+  if (show.ticketUrl) {
+    return (
+      <Panel label="Tickets">
+        <p className="text-body-3 leading-normal">Lock in your spot with an advance donation.</p>
+        <a href={show.ticketUrl} className={`${buttonClassName()} w-fit`}>
           Get tickets
           <ButtonArrow />
         </a>
@@ -322,9 +369,10 @@ async function ArchivedNight({
 }) {
   // Photos: the show's uploads with per-photo credits (lightbox), plus a
   // Cloudinary folder gallery — both from the old show page.
-  const [gallery, folderPhotos] = await Promise.all([
+  const [gallery, folderPhotos, series] = await Promise.all([
     show ? showPhotoGallery(show) : Promise.resolve({ photos: [] as GalleryPhoto[], credit: null as PhotoCredit | null }),
     night.media.photoFolder ? getPhotosFromFolder(night.media.photoFolder) : Promise.resolve([] as CloudinaryPhoto[]),
+    show ? Promise.all(show.series.map((m) => getSeriesContext(show.id, m, getNightDateCentral()))) : Promise.resolve([]),
   ]);
   const hasGallery = gallery.photos.length > 0 || folderPhotos.length > 0;
 
@@ -355,6 +403,7 @@ async function ArchivedNight({
           {counts}
         </p>
       )}
+      <SeriesStrip series={series} />
 
       {(night.sets.length > 0 || hasNightMedia) && (
         <NightBand label="The night">

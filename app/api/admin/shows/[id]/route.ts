@@ -1,6 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { sql } from '@/lib/db';
+import { parseSeriesMemberships, setShowSeries } from '@/lib/series';
 import { TV_FEED_TAG } from '@/lib/tv-feed';
 import {
   ISO_DATE_RE,
@@ -17,10 +18,11 @@ import {
   type Show,
 } from '@/lib/shows';
 import {
-  attachTwinSceneLinks,
   resolveShowBandEntries,
   resolvePhotoBandIds,
   resolveVideoBandIds,
+  parseSetNotesInput,
+  setShowBandNotes,
   setShowBands,
   stripSetNotes,
   toShowBandPairs,
@@ -34,6 +36,8 @@ import {
 import { SITE_URL } from '@/lib/site';
 import { getAdminSession, requireAdmin } from '@/lib/admin-session';
 import { notifySoundEngineerNeeded } from '@/lib/sound-queue';
+import { getSavedScheduleRows } from '@/lib/advance';
+import { timesFromSchedule } from '@/lib/schedule-board';
 
 // Maps the camelCase keys the client sends (matching the `Show` interface) to
 // their snake_case columns for the plain text/URL fields. Fields with their own
@@ -52,6 +56,11 @@ const TEXT_FIELD_MAP: Record<string, string> = {
   photoCredit: 'photo_credit',
   content: 'content_markdown',
   doorPersonName: 'door_person_name',
+  confirmationNote: 'confirmation_note',
+  rsvpEmailSubject: 'rsvp_email_subject',
+  rsvpEmailBody: 'rsvp_email_body',
+  donationEmailSubject: 'donation_email_subject',
+  donationEmailBody: 'donation_email_body',
 };
 
 function parseId(id: string): number | null {
@@ -92,6 +101,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: 'Title cannot be empty' }, { status: 400 });
     }
     updates.push({ column, value: trimmed });
+  }
+
+  // A time the schedule sets wins over what the form sent: the form locks that
+  // field, and a form opened before the schedule existed would otherwise save
+  // its stale (often empty) time over it.
+  if ('doorsTime' in body || 'showTime' in body) {
+    const scheduleTimes = timesFromSchedule(await getSavedScheduleRows(showId));
+    for (const u of updates) {
+      if (u.column === 'doors_time' && scheduleTimes.doorsTime) u.value = scheduleTimes.doorsTime;
+      if (u.column === 'show_time' && scheduleTimes.showTime) u.value = scheduleTimes.showTime;
+    }
   }
 
   if ('date' in body) {
@@ -165,6 +185,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     bandsInput = normalizedBands;
   }
 
+  let setNotesInput: Array<{ bandId: number; notes: string | null }> | undefined;
+  if ('setNotes' in body) {
+    const parsed = parseSetNotesInput(body.setNotes);
+    if (!parsed) {
+      return NextResponse.json({ error: 'Invalid setNotes' }, { status: 400 });
+    }
+    setNotesInput = parsed;
+  }
+
   let videosInput: unknown[] | undefined;
   if ('videos' in body) {
     const normalizedVideos = normalizeBandIds(body.videos);
@@ -217,6 +246,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     updates.push({ column: 'advance_sent', value: Boolean(body.advanceSent) });
   }
 
+  if ('titleInLists' in body) {
+    updates.push({ column: 'title_in_lists', value: Boolean(body.titleInLists) });
+  }
+
   // Opt-in sound-coverage flag. Turning it on (off -> on) emails the
   // sound-coverage crew once the save commits; see lib/sound-queue.ts.
   let needsSoundEngineerTurnedOn = false;
@@ -232,6 +265,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
     updates.push({ column: 'needs_sound_engineer', value: next });
+  }
+
+  // Series memberships (show_series): the full list, replaced on save.
+  const seriesInput = parseSeriesMemberships(body.series);
+  if (seriesInput === 'invalid') {
+    return NextResponse.json({ error: 'Invalid series' }, { status: 400 });
   }
 
   if ('targetBandCount' in body) {
@@ -264,21 +303,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     bandsInput === undefined &&
     videosInput === undefined &&
     photosInput === undefined &&
-    soundEngineersInput === undefined
+    soundEngineersInput === undefined &&
+    setNotesInput === undefined &&
+    seriesInput === undefined
   ) {
     return NextResponse.json({ error: 'No valid fields to update' }, { status: 400 });
   }
 
-  // Push any brand-new band up to Twin Scene's canonical directory before the
-  // transaction (external HTTP must not run inside sql.begin), so the local
-  // overlay row gets created already linked. Best-effort — see attachTwinSceneLinks.
-  const linkedBands = bandsInput !== undefined ? await attachTwinSceneLinks(bandsInput) : undefined;
-
+  // const copy: a `let` loses its narrowing inside the transaction callback.
+  const bandsToResolve = bandsInput;
   try {
     const row = await sql.begin(async (tx) => {
       let resolvedBands: Show['bands'] | undefined;
-      if (linkedBands !== undefined) {
-        resolvedBands = await resolveShowBandEntries(linkedBands, tx);
+      if (bandsToResolve !== undefined) {
+        resolvedBands = await resolveShowBandEntries(bandsToResolve, tx);
         // TEMPORARY: dual-write for migration safety. Remove once Part C in TODO.md is executed.
         // This JSONB write is superseded by show_bands — see resolveShowBandEntries/setShowBands.
         updates.push({ column: 'bands', value: stripSetNotes(resolvedBands), json: true });
@@ -303,6 +341,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
       if (soundEngineersInput !== undefined) {
         await setShowSoundEngineers(showId, soundEngineersInput, tx);
+      }
+
+      if (seriesInput !== undefined) {
+        await setShowSeries(showId, seriesInput, tx);
+      }
+
+      // After any lineup write above, so notes land on the saved show_bands rows.
+      if (setNotesInput !== undefined) {
+        await setShowBandNotes(showId, setNotesInput, tx);
       }
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -361,6 +408,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === '23505') {
       return NextResponse.json({ error: 'A show with this slug already exists' }, { status: 409 });
+    }
+    if (error instanceof Error && 'constraint_name' in error && error.constraint_name === 'show_series_series_id_fkey') {
+      return NextResponse.json({ error: 'That series no longer exists' }, { status: 400 });
     }
     // The 097 trigger's backstop, if the check above raced an announce.
     if (error instanceof Error && 'constraint_name' in error && error.constraint_name === 'shows_date_frozen') {

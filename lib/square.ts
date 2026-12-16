@@ -329,6 +329,111 @@ export async function deletePaymentLink(paymentLinkId: string): Promise<void> {
   );
 }
 
+// A one-off payment link with our own lines and prices (rehearsal sessions: no
+// catalog items, so a show never matches one). `redirectUrl` is where Square
+// sends the buyer after paying. Undefined when Square is off; throws on error.
+export async function createCustomPaymentLink(v: {
+  lines: { name: string; amountCents: number }[];
+  redirectUrl: string;
+  buyerEmail?: string;
+  note: string;
+}): Promise<{ url: string; paymentLinkId: string; orderId: string } | undefined> {
+  if (!isSquareSyncEnabled()) return;
+  const token = requireEnv('SQUARE_ACCESS_TOKEN');
+  const locationId = requireEnv('SQUARE_LOCATION_ID');
+  const create = (cashApp: boolean) =>
+    squareFetch<PaymentLinkResponse>(
+      '/v2/online-checkout/payment-links',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          idempotency_key: crypto.randomUUID(),
+          order: {
+            location_id: locationId,
+            line_items: v.lines.map((l) => ({
+              name: l.name.slice(0, 500),
+              quantity: '1',
+              base_price_money: { amount: l.amountCents, currency: 'USD' },
+            })),
+          },
+          checkout_options: {
+            redirect_url: v.redirectUrl,
+            allow_tipping: false,
+            ask_for_shipping_address: false,
+            // Square leaves Cash App Pay off unless it's asked for.
+            ...(cashApp
+              ? { accepted_payment_methods: { apple_pay: true, google_pay: true, cash_app_pay: true, afterpay_clearpay: false } }
+              : {}),
+          },
+          ...(v.buyerEmail ? { pre_populated_data: { buyer_email: v.buyerEmail } } : {}),
+          payment_note: v.note.slice(0, 500),
+        }),
+      },
+      token,
+    );
+  let res: PaymentLinkResponse;
+  try {
+    res = await create(true);
+  } catch (e) {
+    // If Cash App Pay is what Square objects to, they can still pay by card.
+    console.warn('[square] payment link with Cash App Pay failed, trying without', e);
+    res = await create(false);
+  }
+  const link = res.payment_link;
+  if (!link?.url || !link.order_id) throw new Error('[square] payment-link create returned no url or order id');
+  return { url: link.url, paymentLinkId: link.id, orderId: link.order_id };
+}
+
+// Sends money back the way a payment came in (card or Cash App). `key` must be the same when
+// retrying the same refund, so Square never makes it twice. Throws on error.
+// Square usually answers PENDING; the webhook says how it ended.
+export async function refundPayment(v: {
+  paymentId: string;
+  amountCents: number;
+  key: string;
+  reason: string;
+}): Promise<{ refundId: string; status: string }> {
+  if (!isSquareSyncEnabled()) throw new Error('[square] refunds are off here');
+  const { refund } = await squareFetch<{ refund?: { id?: string; status?: string } }>(
+    '/v2/refunds',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        idempotency_key: v.key,
+        payment_id: v.paymentId,
+        amount_money: { amount: v.amountCents, currency: 'USD' },
+        reason: v.reason.slice(0, 192),
+      }),
+    },
+    requireEnv('SQUARE_ACCESS_TOKEN'),
+  );
+  if (!refund?.id) throw new Error('[square] refund returned no id');
+  return { refundId: refund.id, status: refund.status ?? 'PENDING' };
+}
+
+export type CompletedPayment = { paymentId: string; amountCents: number; paidAt: string | null };
+
+// The completed payment on an order, or null while it's unpaid. Read-only.
+export async function findOrderPayment(orderId: string): Promise<CompletedPayment | null> {
+  const token = requireEnv('SQUARE_ACCESS_TOKEN');
+  const { order } = await squareFetch<{ order?: { tenders?: { id?: string; payment_id?: string }[] } }>(
+    `/v2/orders/${encodeURIComponent(orderId)}`,
+    { method: 'GET' },
+    token,
+  );
+  for (const t of order?.tenders ?? []) {
+    const id = t.payment_id ?? t.id;
+    if (!id) continue;
+    const { payment } = await squareFetch<{
+      payment?: { id?: string; status?: string; amount_money?: { amount?: number }; created_at?: string };
+    }>(`/v2/payments/${encodeURIComponent(id)}`, { method: 'GET' }, token);
+    if (payment?.id && payment.status === 'COMPLETED') {
+      return { paymentId: payment.id, amountCents: payment.amount_money?.amount ?? 0, paidAt: payment.created_at ?? null };
+    }
+  }
+  return null;
+}
+
 export type RetrievedOrderLine = {
   catalogObjectId: string | null;
   quantity: number;

@@ -7,8 +7,8 @@ import { estimateLine } from '@/lib/rehearsal/estimate';
 import { ADMIN_TYPE, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
 
-// The informal rate card. Display-only: shown on /rehearsal and in the invite,
-// and as soft "usual rate" lines on the review sheet and to Alex. Never a bill.
+// The rate card: shown on /rehearsal and in the invite, as soft "usual rate"
+// lines, and as the price saved on each session.
 
 const label = FORM.label;
 const input = FORM.field;
@@ -152,9 +152,8 @@ export default function RatesEditor({ initial }: { initial: RateCard }) {
 
       {typeof preview !== 'string' && (
         <p className="text-data-caption-13 text-surface-ink/60">
-          Estimates: {[60, 120, 180, 240, 360].map((m) => estimateLine(m, null, preview).replace('Usual rate for ', '')).join(' · ')} ·{' '}
-          weekly 3 h → {estimateLine(180, 'weekly', preview).replace('Regular rate: ', '')}. Cheapest mix of packages and
-          hourly; a weekly slot pays for 3 of every 4.
+          Estimates: {[60, 120, 180, 240, 360].map((m) => estimateLine(m, preview).replace('Usual rate for ', '')).join(' · ')}.
+          Cheapest mix of packages and hourly, per session; repeating bookings pay the same.
         </p>
       )}
 

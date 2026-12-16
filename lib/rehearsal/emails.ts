@@ -1,5 +1,6 @@
 import { sql } from '../db';
 import { getResendClient } from '../email';
+import { emailFrom } from '../email-sender';
 import { SITE_URL } from '../site';
 import {
   emailButton,
@@ -18,13 +19,15 @@ import { bookingUrl } from './bands';
 import { clashesFor } from './availability-data';
 import { bookingsByIds, bookingsByRequest, markEmailed, repeatLabel, type AdminBooking } from './decisions';
 import { linkSecret, signLink } from './signed-links.ts';
-import { venmoAmount, venmoMemo, venmoPayUrl } from './venmo.ts';
+import { venmoMemo, venmoPayUrl } from './venmo.ts';
 import { describeRule, type Freq } from './series.ts';
 import { getLead, leadSummary } from './leads';
 import { FREQUENCY_LABEL } from './lead-rules.ts';
 import { chicagoDate } from './availability.ts';
 import { buildIcs } from './ics-out.ts';
-import { lengthLabel, rateCardLines, usualRateFor, type RateCardInput } from './estimate.ts';
+import { bandFree } from './free-sessions-data';
+import { owedCents } from './prepay.ts';
+import { dollars, estimateCents, lengthLabel, rateCardLines, usualRateFor, type RateCardInput } from './estimate.ts';
 import { longDay, money, sessionLabel, shortDay, timeRange } from './format.ts';
 import type { Reason } from './availability.ts';
 
@@ -57,7 +60,7 @@ type Mail = {
 };
 
 async function send(m: Mail): Promise<boolean> {
-  const from = process.env.RESEND_FROM_EMAIL;
+  const from = emailFrom();
   if (!from) {
     console.error(`[rehearsal-email] ${m.template}: RESEND_FROM_EMAIL is not set`);
     return false;
@@ -91,8 +94,8 @@ async function liveLink(bandId: number): Promise<string | null> {
 }
 
 async function bandContact(bandId: number) {
-  const [row] = await sql<{ name: string; contactName: string; email: string; phone: string }[]>`
-    select name, contact_name as "contactName", email, phone from rehearsal_bands where id = ${bandId}
+  const [row] = await sql<{ name: string; contactName: string; email: string; phone: string; doorCode: string }[]>`
+    select name, contact_name as "contactName", email, phone, door_code as "doorCode" from rehearsal_bands where id = ${bandId}
   `;
   return row;
 }
@@ -159,18 +162,175 @@ function bandEmail(preheader: string, blocks: string[]): string {
 }
 
 
+// --- tours ----------------------------------------------------------------------
+// Someone coming to see the basement before booking: free, so none of these
+// mention money or gear, and the intros from Settings (written for rehearsals)
+// aren't used. The copy is hardcoded on purpose.
+
+const allTours = (list: AdminBooking[]) => list.length > 0 && list.every((b) => b.kind === 'tour');
+
+// "Sat 12 Dec, 2–2:30pm"
+const shortLabel = (start: Date, end: Date) => `${shortDay(start)}, ${timeRange(start, end)}`;
+
+// New tour request -> Alex. Always one session.
+async function sendTourRequestEmail(b: AdminBooking): Promise<boolean> {
+  const band = await bandContact(b.bandId);
+  const { reasons, calendarChecked } = await clashesFor([b]);
+  const clash = reasons.get(b.id);
+  const when = shortLabel(b.startsAt, b.endsAt);
+  const secret = linkSecret();
+  const approve = reviewUrl(signLink({ a: 'approve', b: b.id }, secret));
+  const decline = reviewUrl(signLink({ a: 'decline', b: b.id }, secret));
+  const headsUp = clash ? `Heads up: ${clash.map((r) => REASON_TEXT[r]).join('; ')}.` : '';
+  const unchecked =
+    b.calendarUnchecked || !calendarChecked ? "Couldn't check your calendar — a feed didn't load. Check it before approving." : '';
+  const details: Array<[string, string]> = [
+    ...(band.contactName ? [['Contact', band.contactName] as [string, string]] : []),
+    ['Email', band.email],
+    ...(band.phone ? [['Phone', band.phone] as [string, string]] : []),
+    ['Booking', b.catalogueId],
+    ['Expires', longDay(b.expiresAt)],
+  ];
+  const line = `${band.name} wants to come check out the space: ${when}`;
+  const red = (t: string) => emailP(`<span style="color:${EMAIL_COLORS.red};">${esc(t)}</span>`);
+  const html = emailDocument({
+    variant: 'admin',
+    preheader: line,
+    body:
+      emailP(`<strong>${esc(band.name)}</strong> wants to come check out the space: <strong>${esc(when)}</strong>`) +
+      (headsUp ? red(headsUp) : '') +
+      (unchecked ? red(unchecked) : '') +
+      (b.note ? emailOverline('Their note') + paragraphs(b.note) : '') +
+      emailDetails(details.map(([k, v]): [string, string] => [k, esc(v)])) +
+      emailButton(approve, 'Approve') +
+      emailP(emailLink(decline, 'Decline')) +
+      emailSmall(
+        `Both links open a confirm page first and work for 7 days. Or use ${emailLink(`${SITE_URL}/admin/rehearsal/requests`, 'Requests in admin')}.`,
+      ),
+  });
+  const text =
+    [
+      line,
+      ...(headsUp ? [headsUp] : []),
+      ...(unchecked ? [unchecked] : []),
+      ...(b.note ? ['', 'Their note:', b.note] : []),
+      '',
+      ...details.map(([k, v]) => `${k}: ${v}`),
+      '',
+      `Approve: ${approve}`,
+      `Decline: ${decline}`,
+      '',
+      `Links open a confirm page and work for 7 days. Admin: ${SITE_URL}/admin/rehearsal/requests`,
+    ].join('\n') + emailTextFooter('admin');
+  const ok = await send({
+    template: 'rehearsal-tour-request',
+    to: ADMIN_TO(),
+    subject: `Tour request: ${band.name} · ${when}`,
+    html,
+    text,
+    replyTo: band.email,
+  });
+  if (ok) await markEmailed([b.id], 'admin');
+  return ok;
+}
+
+const TOUR_INTRO =
+  "Come by and check out the basement — I'll show you around, you can see the gear and the room, and we can figure out times that'd work if you want to rehearse.";
+
+// How a band gets in, in the confirmation and the day-before reminder, with
+// its own door code under it when it has one. Alex's wording.
+const ENTRY =
+  "The entrance is the BACK DOOR - if you can go around the left side of the house into the backyard, and then use the back door that'd be great -- just give it a knock, or use your door code and come right in.";
+
+// Tours come to the front door; bands go round the back, straight down to the
+// basement.
+const TOUR_ARRIVAL =
+  'House has a red roof, a little free library out front, and a pride flag in the front window. Just come to the front door.';
+
+// Tour approved (or moved by Alex) -> band.
+async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: Date }): Promise<boolean> {
+  const s = await getRehearsalSettings();
+  const band = await bandContact(b.bandId);
+  const link = await liveLink(b.bandId);
+  const hi = hey(band.contactName);
+  const when = sessionLabel(b.startsAt, b.endsAt);
+  const moved = was ? `Moved from ${sessionLabel(was.start, was.end)}.` : '';
+  const cant = "Can't make it? No worries, just let me know.";
+  const html = bandEmail(`Tour: ${shortLabel(b.startsAt, b.endsAt)}`, [
+    emailP(esc(hi)),
+    emailP(esc(TOUR_INTRO)),
+    emailP(`<strong>${esc(when)}</strong>${moved ? `<br>${esc(moved)}` : ''}`),
+    s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
+    emailP(esc(TOUR_ARRIVAL)),
+    emailP(esc(cant)),
+    link ? emailP(`${emailLink(link, 'Your booking page')} · calendar file attached.`) : emailP('Calendar file attached.'),
+  ]);
+  const text =
+    [
+      hi,
+      '',
+      TOUR_INTRO,
+      '',
+      when,
+      ...(moved ? [moved] : []),
+      '',
+      ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
+      TOUR_ARRIVAL,
+      '',
+      cant,
+      ...(link ? ['', `Your booking page: ${link}`] : []),
+      '',
+      SIGN,
+    ].join('\n') + emailTextFooter();
+  const ics = buildIcs(
+    [
+      {
+        uid: `${b.catalogueId.toLowerCase()}@thebirdhaus.org`,
+        start: b.startsAt,
+        end: b.endsAt,
+        summary: 'Tour of the BIRDHAUS',
+        location: s.address.replace(/\s*\n\s*/g, ', ') || undefined,
+        description: TOUR_ARRIVAL,
+      },
+    ],
+    { name: 'the BIRDHAUS tour' },
+  );
+  const ok = await send({
+    template: 'rehearsal-tour-approved',
+    to: band.email,
+    subject: `${was ? 'Tour moved' : 'Tour'}: ${shortLabel(b.startsAt, b.endsAt)}`,
+    html,
+    text,
+    replyTo: REPLY_TO,
+    attachments: [{ filename: 'birdhaus-tour.ics', content: Buffer.from(ics).toString('base64'), contentType: 'text/calendar' }],
+  });
+  if (ok) await markEmailed([b.id], 'band');
+  return ok;
+}
+
 // --- 1. New request -> Alex ---------------------------------------------------
 
 export async function sendRequestEmail(requestKey: string): Promise<boolean> {
   const list = (await bookingsByRequest(requestKey)).filter((b) => b.status === 'pending');
   if (list.length === 0) return false;
+  if (allTours(list)) return sendTourRequestEmail(list[0]);
   const band = await bandContact(list[0].bandId);
   const { reasons, calendarChecked } = await clashesFor(list);
   const settings = await getRehearsalSettings();
   const { paymentsEnabled } = settings;
   const rate = list[0].rateNotes;
-  // Soft usual-rate lines (one per distinct length/repeat), beside the rate notes.
-  const usual = [...new Set(list.map((b) => usualRateFor(b.startsAt, b.endsAt, b.seriesFreq, settings)).filter((x): x is string => Boolean(x)))];
+  const online = list.filter((b) => b.prepay); // real prices, saved on the sessions
+  // Soft usual-rate lines (one per distinct length), beside the rate notes; plus
+  // the total when there's more than one session.
+  const usual = [...new Set(list.map((b) => usualRateFor(b.startsAt, b.endsAt, settings)).filter((x): x is string => Boolean(x)))];
+  // Sessions that come off their free-session count (every 4th paid-for one).
+  const willBeFree = new Set(usual.length ? (await bandFree(list[0].bandId, list.map((b) => b.id))).willBeFree : []);
+  const free = list.filter((b) => willBeFree.has(b.id));
+  if (free.length) usual.push(`${free.map((b) => shortDay(b.startsAt)).join(', ')} free (every 4th session)`);
+  if (usual.length && list.length > 1) {
+    const sum = list.reduce((t, b) => t + (willBeFree.has(b.id) ? 0 : estimateCents(Math.round((b.endsAt.getTime() - b.startsAt.getTime()) / 60_000), settings)), 0);
+    usual.push(`${list.length} sessions: ${dollars(sum)}`);
+  }
   // The band name, with Alex's private rate notes beside it.
   const bandHtml = `<strong>${esc(band.name)}</strong>${rate ? ` <span style="color:${EMAIL_COLORS.meta};">(${esc(rate)})</span>` : ''}`;
   const bandText = `${band.name}${rate ? ` (${rate})` : ''}`;
@@ -201,7 +361,7 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
     const decline =
       n > 1 ? ` · ${emailLink(reviewUrl(signLink({ a: 'decline', b: b.id }, secret)), 'decline just this one')}` : '';
     const rep = !allOneSeries && repeatLabel(b) ? ` · ↻ ${esc(repeatLabel(b)!)}` : '';
-    return `<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong> (${lengthLabel(b.startsAt, b.endsAt)}) · ${esc(b.catalogueId)}${paymentsEnabled ? ` · ${money(b.priceCents)}` : ''}${rep}${decline}${
+    return `<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong> (${lengthLabel(b.startsAt, b.endsAt)}) · ${esc(b.catalogueId)}${paymentsEnabled || b.prepay ? ` · ${money(b.priceCents)}` : ''}${rep}${decline}${
       clash ? `<br><span style="color:${EMAIL_COLORS.red};">Heads up: ${esc(clash.map((r) => REASON_TEXT[r]).join('; '))}.</span>` : ''
     }`;
   });
@@ -210,7 +370,8 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
   const details: Array<[string, string]> = [
     ['Band', esc(band.name)],
     ...(rate ? [['Rate notes', esc(rate)] as [string, string]] : []),
-    ...(usual.length ? [['Estimate', esc(usual.join('; '))] as [string, string]] : []),
+    ...(online.length && free.length ? [['Free', esc(`${free.map((b) => shortDay(b.startsAt)).join(', ')} (every 4th session)`)] as [string, string]] : []),
+    ...(usual.length && !online.length ? [['Estimate', esc(usual.join('; '))] as [string, string]] : []),
     ...(band.contactName ? [['Contact', esc(band.contactName)] as [string, string]] : []),
     ['Email', esc(band.email)],
     ...(band.phone ? [['Phone', esc(band.phone)] as [string, string]] : []),
@@ -262,7 +423,7 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
       '',
       ...list.map((b) => {
         const clash = reasons.get(b.id);
-        return `- ${sessionLabel(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)}) · ${b.catalogueId}${paymentsEnabled ? ` · ${money(b.priceCents)}` : ''}${
+        return `- ${sessionLabel(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)}) · ${b.catalogueId}${paymentsEnabled || b.prepay ? ` · ${money(b.priceCents)}` : ''}${
           clash ? `\n  Heads up: ${clash.map((r) => REASON_TEXT[r]).join('; ')}.` : ''
         }${n > 1 ? `\n  Decline just this one: ${reviewUrl(signLink({ a: 'decline', b: b.id }, secret))}` : ''}`;
       }),
@@ -291,91 +452,109 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
 
 // --- 2. Approved -> band --------------------------------------------------------
 
-export async function sendApprovedEmail(ids: number[]): Promise<boolean> {
+// The one email a band gets when Alex confirms: when, where, what it costs and
+// how to pay. The wording is Alex's, so it's hardcoded (lower-case "hey" too).
+// `was`: Alex moved this one booking in place (admin Edit), so there's no
+// replaced booking to read the old time from.
+export async function sendApprovedEmail(
+  ids: number[],
+  opts: { was?: { start: Date; end: Date } } = {},
+): Promise<boolean> {
   const list = (await bookingsByIds(ids)).filter((b) => b.status === 'confirmed');
   if (list.length === 0) return false;
+  if (allTours(list)) {
+    const sent: boolean[] = [];
+    for (const b of list) sent.push(await sendTourApprovedEmail(b, opts.was));
+    return sent.every(Boolean);
+  }
+  const movedFrom = (b: AdminBooking) =>
+    opts.was && list.length === 1 ? sessionLabel(opts.was.start, opts.was.end) : wasLabel(b);
   const s = await getRehearsalSettings();
   const band = await bandContact(list[0].bandId);
   const link = await liveLink(list[0].bandId);
-  const hi = hey(band.contactName);
-  const intro = s.emailApprovedIntro || `You're booked in the basement:`;
-  const cancel =
-    s.cancellationPolicy ||
-    `Can't make it? Cancel on your booking page up to ${s.cancelCutoffHours} hours before, or just let me know.`;
+  const one = list.length === 1;
+  const hi = hey(band.contactName).replace(/^H/, 'h');
+  const intro = one ? "That time works, it's all yours!" : "Those times work, they're all yours!";
 
-  // One repeating series (payments off): summarise instead of listing every
-  // date. "Every Wednesday, 6–9pm, starting Wed 18 Nov" + the next few dates;
-  // gear once when it's the same for every session. Single and mixed bookings
-  // (and payments on, which needs a pay button per session) list each date.
-  const series = !s.paymentsEnabled ? seriesSummary(list) : null;
+  // One repeating series: "Every Wednesday, 6–9pm, starting Wed 18 Nov" + the
+  // next few dates, instead of every date. Otherwise each session on its own.
+  const series = seriesSummary(list);
+  const sessions: string[][] = series
+    ? [
+        [
+          series.headline,
+          ...(series.next.length ? [`Next up: ${series.next.join(', ')}`] : []),
+          ...(series.gear ? [`Gear: ${series.gear}`] : []),
+          ...series.gearByDate,
+        ],
+      ]
+    : list.map((b) => {
+        const g = gearLine(b);
+        const was = movedFrom(b);
+        return [
+          sessionLabel(b.startsAt, b.endsAt),
+          ...(was ? [`Moved from ${was}.`] : []),
+          ...(g ? [`Gear: ${g}`] : []),
+        ];
+      });
+  const where = s.address.replace(/\s*\n\s*/g, ', ');
+  const code = band.doorCode.trim();
 
-  const sessionHtml = series
-    ? emailP(
-        `<strong>${esc(series.headline)}</strong>` +
-          (series.next.length ? `<br>Next up: ${esc(series.next.join(', '))}` : '') +
-          (series.gear ? `<br>Gear: ${esc(series.gear)}` : ''),
-      ) + (series.gearByDate.length ? emailP(series.gearByDate.map((x) => esc(x)).join('<br>')) : '')
-    : list
-    .map((b) => {
-      const g = gearLine(b);
-      const memo = venmoMemo(b.catalogueId, band.name);
-      const was = wasLabel(b);
-      return (
+  // Nothing about money when there's nothing to pay (paid already, or comped).
+  const free = list.filter((b) => b.paymentStatus === 'free');
+  const freeLine = free.length
+    ? `${one ? "This one's" : `${free.map((b) => shortDay(b.startsAt)).join(', ')}:`} free. You've paid for three, so it's on the house.`
+    : '';
+  const prices = list.map(owedCents).filter((c) => c > 0);
+  const each = prices.length > 1 && prices.every((c) => c === prices[0]);
+  const total = prices.length
+    ? `Your total is ${each ? `${money(prices[0])} a session` : money(prices.reduce((t, c) => t + c, 0))}. Pay whichever way's easiest:`
+    : '';
+  const venmo = `@${s.venmoHandle}`;
+  const cash = 'leave it on top of the snare drum before you leave, thanks!';
+  const cancel = `If you need to cancel or move ${one ? 'this' : 'one of these'} to a different date, just let me know.`;
+
+  const when = one
+    ? shortLabel(list[0].startsAt, list[0].endsAt)
+    : `${list.length} sessions`;
+  const subject = `Rehearsal ${one && movedFrom(list[0]) ? 'moved' : 'confirmed'}: ${when}`;
+
+  const html = bandEmail(`${intro} ${when}`, [
+    emailP(esc(hi)),
+    emailP(esc(intro)),
+    ...sessions.map(([first, ...rest]) => emailP([`<strong>${esc(first)}</strong>`, ...rest.map(esc)].join('<br>'))),
+    where ? emailP(`<strong>Where:</strong> ${esc(where)}`) : '',
+    emailP(esc(ENTRY)),
+    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) : '',
+    freeLine ? emailP(esc(freeLine)) : '',
+    total
+      ? emailP(esc(total)) +
         emailP(
-          `<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong>${was ? `<br>Moved from ${esc(was)} — that time's released.` : ''}${g ? `<br>Gear: ${esc(g)}` : ''}`,
-        ) +
-        (s.paymentsEnabled
-          ? emailButton(venmoPayUrl(s.venmoHandle, b.priceCents, memo), `Pay ${money(b.priceCents)} on Venmo`) +
-            emailSmall(`Venmo @${esc(s.venmoHandle)} · $${venmoAmount(b.priceCents)} · memo "${esc(memo)}"`)
-          : '')
-      );
-    })
-    .join('');
-
-  const html = bandEmail(
-    `You're on: ${list.map((b) => `${shortDay(b.startsAt)} ${timeRange(b.startsAt, b.endsAt)}`).join(', ')}`,
-    [
-      emailP(esc(hi)),
-      paragraphs(intro),
-      sessionHtml,
-      s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
-      s.arrivalNotes ? paragraphs(s.arrivalNotes) : '',
-      paragraphs(cancel),
-      link ? emailP(`${emailLink(link, 'Your booking page')} · calendar file attached.`) : emailP('Calendar file attached.'),
-    ],
-  );
+          [
+            ...(link ? [`<strong>Card or Cash App:</strong> ${emailLink(`${link}#pay`, 'pay here')}`] : []),
+            `<strong>Venmo:</strong> ${esc(venmo)}`,
+            `<strong>Cash:</strong> ${esc(cash)}`,
+          ].join('<br>'),
+        )
+      : '',
+    emailP(esc(cancel)),
+  ]);
   const text =
     [
       hi,
       '',
       intro,
       '',
-      ...(series
-        ? [
-            series.headline,
-            ...(series.next.length ? [`Next up: ${series.next.join(', ')}`] : []),
-            ...(series.gear ? [`Gear: ${series.gear}`] : []),
-            ...series.gearByDate,
-            '',
-          ]
-        : []),
-      ...(series ? [] : list).flatMap((b) => {
-        const g = gearLine(b);
-        const memo = venmoMemo(b.catalogueId, band.name);
-        const was = wasLabel(b);
-        return [
-          sessionLabel(b.startsAt, b.endsAt),
-          ...(was ? [`Moved from ${was} — that time's released.`] : []),
-          ...(g ? [`Gear: ${g}`] : []),
-          ...(s.paymentsEnabled ? [`Venmo @${s.venmoHandle} · $${venmoAmount(b.priceCents)} · memo "${memo}": ${venmoPayUrl(s.venmoHandle, b.priceCents, memo)}`] : []),
-          '',
-        ];
-      }),
-      ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
-      ...(s.arrivalNotes ? [s.arrivalNotes] : []),
+      ...sessions.flatMap((x) => [...x, '']),
+      ...(where ? [`Where: ${where}`, ''] : []),
+      ENTRY,
       '',
+      ...(code ? [`Your door code: ${code}`, ''] : []),
+      ...(freeLine ? [freeLine, ''] : []),
+      ...(total
+        ? [total, ...(link ? [`Card or Cash App: ${link}#pay`] : []), `Venmo: ${venmo}`, `Cash: ${cash}`, '']
+        : []),
       cancel,
-      ...(link ? ['', `Your booking page: ${link}`] : []),
       '',
       SIGN,
     ].join('\n') + emailTextFooter();
@@ -386,10 +565,10 @@ export async function sendApprovedEmail(ids: number[]): Promise<boolean> {
       start: b.startsAt,
       end: b.endsAt,
       summary: 'Rehearsal at the BIRDHAUS',
-      location: s.address.replace(/\s*\n\s*/g, ', ') || undefined,
-      // Arrival notes only: calendar events get shared more casually than email,
-      // so the private booking link stays in the email body.
-      description: s.arrivalNotes || undefined,
+      location: where || undefined,
+      // Never the door code or the private booking link: calendar events get
+      // shared more casually than email.
+      description: ENTRY,
     })),
     { name: 'the BIRDHAUS rehearsal' },
   );
@@ -397,10 +576,7 @@ export async function sendApprovedEmail(ids: number[]): Promise<boolean> {
   const ok = await send({
     template: 'rehearsal-approved',
     to: band.email,
-    subject:
-      list.length === 1
-        ? `${wasLabel(list[0]) ? 'Moved' : "You're on"}: ${shortDay(list[0].startsAt)}, ${timeRange(list[0].startsAt, list[0].endsAt)}`
-        : `You're on: ${list.length} rehearsals at the BIRDHAUS`,
+    subject,
     html,
     text,
     replyTo: REPLY_TO,
@@ -424,11 +600,15 @@ export async function sendDeclinedEmail(ids: number[], reason: string): Promise<
   const when = list.map((b) => sessionLabel(b.startsAt, b.endsAt));
   // Declined changes: the original booking still stands.
   const kept = list.filter((b) => b.replacesStatus === 'confirmed').map((b) => wasLabel(b)!);
-  const sorry = s.emailDeclinedIntro || `Sorry, I can't do ${list.length === 1 ? 'this one' : 'these'}:`;
+  const tour = allTours(list);
+  const sorry = tour
+    ? "Sorry, I can't do a tour then:"
+    : s.emailDeclinedIntro || `Sorry, I can't do ${list.length === 1 ? 'this one' : 'these'}:`;
+  const subject = `About your ${tour ? 'tour' : 'rehearsal'} request`;
   const stands = kept.length ? `Your booking for ${kept.join(' and ')} still stands, as it was.` : '';
   const next = link ? "Grab another time on your booking page, or reply and we'll figure something out." : "Reply and we'll figure something out.";
 
-  const html = bandEmail('About your rehearsal request', [
+  const html = bandEmail(subject, [
     emailP(esc(hi)),
     paragraphs(sorry),
     emailP(when.map((x) => `<strong>${esc(x)}</strong>`).join('<br>')),
@@ -440,7 +620,7 @@ export async function sendDeclinedEmail(ids: number[], reason: string): Promise<
     [hi, '', sorry, ...when, ...(reason.trim() ? ['', reason.trim()] : []), ...(stands ? ['', stands] : []), '', next, ...(link ? [link] : []), '', SIGN].join('\n') +
     emailTextFooter();
 
-  const ok = await send({ template: 'rehearsal-declined', to: band.email, subject: 'About your rehearsal request', html, text, replyTo: REPLY_TO });
+  const ok = await send({ template: 'rehearsal-declined', to: band.email, subject, html, text, replyTo: REPLY_TO });
   if (ok) await markEmailed(list.map((b) => b.id), 'band');
   return ok;
 }
@@ -450,6 +630,7 @@ export async function sendDeclinedEmail(ids: number[], reason: string): Promise<
 export async function sendBandCancelledEmail(id: number): Promise<boolean> {
   const [b] = await bookingsByIds([id]);
   if (!b || b.status !== 'cancelled') return false;
+  const tour = b.kind === 'tour';
   const was = wasLabel(b);
   if (was && b.replacesStatus === 'confirmed') {
     // Withdrew a change request: nothing moved, nothing freed up that was booked.
@@ -467,25 +648,64 @@ export async function sendBandCancelledEmail(id: number): Promise<boolean> {
       replyTo: b.bandEmail,
     });
   }
+  // They'd already paid: Alex gives it back himself.
+  const refund = b.paidCents
+    ? `They've paid ${money(b.paidCents)}${b.paymentProvider ? ` by ${b.paymentProvider === 'square' ? 'Square' : b.paymentProvider}` : ''}, so they're owed a refund.${b.cardCents ? ' Press Refund next to it under To refund.' : ''}`
+    : '';
   const html = emailDocument({
     variant: 'admin',
-    preheader: `${b.bandName} cancelled ${b.catalogueId}`,
+    preheader: `${tour ? 'TOUR · ' : ''}${b.bandName} cancelled ${b.catalogueId}`,
     body:
       emailP(
-        `<strong>${esc(b.bandName)}</strong> cancelled <strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong> (${esc(b.catalogueId)}) from their booking page. The block is open again.`,
-      ) + emailP(emailLink(`${SITE_URL}/admin/rehearsal/requests`, 'Requests in admin')),
+        `${tour ? '<strong>TOUR</strong> · ' : ''}<strong>${esc(b.bandName)}</strong> cancelled <strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong> (${esc(b.catalogueId)}) from their booking page. The block is open again.`,
+      ) + (refund ? emailP(`<strong>${esc(refund)}</strong>`) : '') + emailP(emailLink(`${SITE_URL}/admin/rehearsal/requests`, 'Requests in admin')),
   });
   const text =
-    `${b.bandName} cancelled ${sessionLabel(b.startsAt, b.endsAt)} (${b.catalogueId}) from their booking page. The block is open again.\n\n${SITE_URL}/admin/rehearsal/requests` +
+    `${tour ? 'TOUR · ' : ''}${b.bandName} cancelled ${sessionLabel(b.startsAt, b.endsAt)} (${b.catalogueId}) from their booking page. The block is open again.\n\n${refund ? `${refund}\n\n` : ''}${SITE_URL}/admin/rehearsal/requests` +
     emailTextFooter('admin');
   return send({
     template: 'rehearsal-band-cancelled',
     to: ADMIN_TO(),
-    subject: `Rehearsal cancelled: ${b.bandName} · ${shortDay(b.startsAt)}`,
+    subject: `${tour ? 'Tour' : 'Rehearsal'} cancelled: ${b.bandName} · ${shortDay(b.startsAt)}`,
     html,
     text,
     replyTo: b.bandEmail,
   });
+}
+
+// --- 4b. Alex cancelled -> band -----------------------------------------------------
+
+export async function sendAdminCancelledEmail(id: number, reason: string, refundCents = 0): Promise<boolean> {
+  const [b] = await bookingsByIds([id]);
+  if (!b || b.status !== 'cancelled') return false;
+  const band = await bandContact(b.bandId);
+  const link = await liveLink(b.bandId);
+  const hi = hey(band.contactName);
+  const when = sessionLabel(b.startsAt, b.endsAt);
+  const what = b.kind === 'tour' ? 'tour' : 'rehearsal';
+  const line = `Sorry, I've had to cancel your ${what}:`;
+  const why = reason.trim();
+  const back = refundCents ? `Your ${money(refundCents)} is on its way back to you, the same way you paid. It can take a few business days to show up.` : '';
+  const next = link ? "Grab another time on your booking page, or reply and we'll figure something out." : "Reply and we'll figure something out.";
+  const html = bandEmail(`Your ${what} is cancelled`, [
+    emailP(esc(hi)),
+    emailP(esc(line)),
+    emailP(`<strong>${esc(when)}</strong>`),
+    why ? paragraphs(why) : '',
+    back ? emailP(esc(back)) : '',
+    link ? emailP(`${emailLink(link, 'Grab another time')}, or reply and we'll figure something out.`) : emailP(esc(next)),
+  ]);
+  const text = [hi, '', line, when, ...(why ? ['', why] : []), ...(back ? ['', back] : []), '', next, ...(link ? [link] : []), '', SIGN].join('\n') + emailTextFooter();
+  const ok = await send({
+    template: 'rehearsal-cancelled-by-admin',
+    to: band.email,
+    subject: `${what === 'tour' ? 'Tour' : 'Rehearsal'} cancelled · ${shortDay(b.startsAt)}`,
+    html,
+    text,
+    replyTo: REPLY_TO,
+  });
+  if (ok) await markEmailed([b.id], 'band');
+  return ok;
 }
 
 // --- 5. Request lapsed -> band (daily job) ----------------------------------------
@@ -497,10 +717,12 @@ export async function sendExpiredEmail(ids: number[]): Promise<boolean> {
   const link = await liveLink(list[0].bandId);
   const hi = hey(band.contactName);
   const when = list.map((b) => sessionLabel(b.startsAt, b.endsAt));
-  const sorry = `Sorry — I didn't get back to you in time on ${list.length === 1 ? 'this one' : 'these'}, so ${list.length === 1 ? 'it' : 'they'} lapsed:`;
+  const tour = allTours(list);
+  const subject = `Your ${tour ? 'tour' : 'rehearsal'} request lapsed`;
+  const sorry = `Sorry — I didn't get back to you in time on ${list.length > 1 ? 'these' : tour ? 'your tour' : 'this one'}, so ${list.length === 1 ? 'it' : 'they'} lapsed:`;
   const kept = list.filter((b) => b.replacesStatus === 'confirmed').map((b) => wasLabel(b)!);
   const stands = kept.length ? `Your booking for ${kept.join(' and ')} still stands, as it was.` : '';
-  const html = bandEmail('Your rehearsal request lapsed', [
+  const html = bandEmail(subject, [
     emailP(esc(hi)),
     emailP(esc(sorry)),
     emailP(when.map((x) => `<strong>${esc(x)}</strong>`).join('<br>')),
@@ -510,7 +732,7 @@ export async function sendExpiredEmail(ids: number[]): Promise<boolean> {
   const text =
     [hi, '', sorry, ...when, ...(stands ? ['', stands] : []), '', link ? `Still want it? Send it again: ${link}` : 'Still want it? Just reply.', '', SIGN].join('\n') +
     emailTextFooter();
-  const ok = await send({ template: 'rehearsal-expired', to: band.email, subject: 'Your rehearsal request lapsed', html, text, replyTo: REPLY_TO });
+  const ok = await send({ template: 'rehearsal-expired', to: band.email, subject, html, text, replyTo: REPLY_TO });
   if (ok) await sql`update rehearsal_bookings set expiry_notified_at = now() where id in ${sql(list.map((b) => b.id))}`;
   return ok;
 }
@@ -524,18 +746,21 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
   const band = await bandContact(list[0].bandId);
   const link = await liveLink(list[0].bandId);
   const hi = hey(band.contactName);
-  const intro = s.emailReminderIntro || 'See you tomorrow:';
+  const tour = allTours(list);
+  const arrival = tour ? TOUR_ARRIVAL : ENTRY;
+  const code = tour ? '' : band.doorCode.trim();
+  const intro = tour ? 'See you tomorrow for a quick look around:' : s.emailReminderIntro || 'See you tomorrow:';
   const sessions = list.map((b) => {
-    const g = gearLine(b);
+    const g = b.kind === 'tour' ? '' : gearLine(b);
     const memo = venmoMemo(b.catalogueId, band.name);
-    const pay = s.paymentsEnabled && b.paymentStatus === 'unpaid';
+    const pay = s.paymentsEnabled && b.kind !== 'tour' && b.paymentStatus === 'unpaid';
     return {
       html:
-        emailP(`<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong>${g ? `<br>I'll have out: ${esc(g)}` : ''}`) +
+        emailP(`<strong>${esc(sessionLabel(b.startsAt, b.endsAt))}</strong>${g ? `<br>I'll have out: ${esc(g)}` : ''}${b.paymentStatus === 'free' ? "<br>This one's free." : ''}`) +
         (pay
           ? emailButton(venmoPayUrl(s.venmoHandle, b.priceCents, memo), `Pay ${money(b.priceCents)} on Venmo`)
           : ''),
-      text: [sessionLabel(b.startsAt, b.endsAt), ...(g ? [`I'll have out: ${g}`] : []), ...(pay ? [`Venmo: ${venmoPayUrl(s.venmoHandle, b.priceCents, memo)}`] : [])],
+      text: [sessionLabel(b.startsAt, b.endsAt), ...(g ? [`I'll have out: ${g}`] : []), ...(b.paymentStatus === 'free' ? ["This one's free."] : []), ...(pay ? [`Venmo: ${venmoPayUrl(s.venmoHandle, b.priceCents, memo)}`] : [])],
     };
   });
   const html = bandEmail(`Tomorrow: ${list.map((b) => timeRange(b.startsAt, b.endsAt)).join(', ')}`, [
@@ -543,7 +768,8 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
     paragraphs(intro),
     sessions.map((x) => x.html).join(''),
     s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
-    s.arrivalNotes ? paragraphs(s.arrivalNotes) : '',
+    emailP(esc(arrival)),
+    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) : '',
     emailP(link ? `Can't make it? ${emailLink(link, 'Cancel here')} or just let me know.` : "Can't make it? Just let me know."),
   ]);
   const text =
@@ -554,7 +780,8 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
       ...sessions.flatMap((x) => x.text),
       '',
       ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
-      ...(s.arrivalNotes ? [s.arrivalNotes] : []),
+      arrival,
+      ...(code ? [`Your door code: ${code}`] : []),
       '',
       link ? `Can't make it? Cancel here: ${link} or just let me know.` : "Can't make it? Just let me know.",
       '',
@@ -563,7 +790,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
   const ok = await send({
     template: 'rehearsal-reminder',
     to: band.email,
-    subject: `Tomorrow: rehearsal ${timeRange(list[0].startsAt, list[0].endsAt)}`,
+    subject: `Tomorrow: ${tour ? 'tour' : 'rehearsal'} ${timeRange(list[0].startsAt, list[0].endsAt)}`,
     html,
     text,
     replyTo: REPLY_TO,
@@ -591,10 +818,14 @@ export interface MorningData {
 }
 
 function sessionLine(b: AdminBooking, d: MorningData): string {
+  if (b.kind === 'tour') {
+    return `${timeRange(b.startsAt, b.endsAt)} · TOUR · ${b.bandName} · ${b.catalogueId}${b.conflict ? ' · CONFLICT' : ''}`;
+  }
   const g = gearLine(b);
-  const pay = !d.paymentsEnabled ? '' : ` · ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`;
-  const usual = usualRateFor(b.startsAt, b.endsAt, b.seriesFreq, d.rates);
-  const notes = [b.rateNotes, usual && usual.replace(/^Usual rate for .*?: /, 'usual ').replace(/^Regular rate: /, 'regular ')]
+  const owed = owedCents(b);
+  const pay = b.prepay ? (owed ? ` · ${money(owed)}` : ` · ${b.paymentStatus}`) : !d.paymentsEnabled ? '' : ` · ${b.paymentStatus === 'unpaid' ? `unpaid (${b.paymentMethod})` : b.paymentStatus}`;
+  const usual = b.prepay ? null : b.paymentStatus === 'free' ? 'free session' : usualRateFor(b.startsAt, b.endsAt, d.rates);
+  const notes = [b.rateNotes, usual && usual.replace(/^Usual rate for .*?: /, 'usual ')]
     .filter(Boolean)
     .join('; ');
   return `${timeRange(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)}) · ${b.bandName}${notes ? ` (${notes})` : ''} · ${b.catalogueId} · gear: ${g || 'none'}${pay}${
@@ -607,7 +838,7 @@ export async function sendMorningEmail(d: MorningData): Promise<boolean> {
     rows.length ? emailOverline(title) + emailP(rows.map((r) => esc(r)).join('<br>')) : '';
   const conflictRows = d.newConflicts.map(
     (c) =>
-      `${sessionLabel(c.booking.startsAt, c.booking.endsAt)} · ${c.booking.bandName} (${c.booking.catalogueId}): ${c.reasons
+      `${sessionLabel(c.booking.startsAt, c.booking.endsAt)} · ${c.booking.kind === 'tour' ? 'TOUR · ' : ''}${c.booking.bandName} (${c.booking.catalogueId}): ${c.reasons
         .map((r) => REASON_TEXT[r])
         .join('; ')}`,
   );
@@ -779,8 +1010,9 @@ export async function sendLeadEmails(leadId: number): Promise<void> {
     ...(l.project ? [['Band', esc(l.project)] as [string, string]] : []),
     ['Email', esc(l.email)],
     ...(l.phone ? [['Phone', esc(l.phone)] as [string, string]] : []),
+    ...(l.wantsTour ? [['Wants a tour', 'yes'] as [string, string]] : []),
     ...(l.people ? [['People', String(l.people)] as [string, string]] : []),
-    ['How often', esc(FREQUENCY_LABEL[l.frequency] ?? l.frequency)],
+    ...(l.frequency ? [['How often', esc(FREQUENCY_LABEL[l.frequency] ?? l.frequency)] as [string, string]] : []),
     ...(l.preferredTimes ? [['Prefers', esc(l.preferredTimes)] as [string, string]] : []),
     ...(l.genreLinks ? [['Genre / links', esc(l.genreLinks)] as [string, string]] : []),
   ];
@@ -804,9 +1036,10 @@ export async function sendLeadEmails(leadId: number): Promise<void> {
   });
 
   const hi = hey(l.name);
-  const body =
+  const thanks =
     s.emailLeadAutoreply ||
     "Thanks for reaching out about the rehearsal space! I'll read this and get back to you soon — if it's a fit, I'll send you a link to book.";
+  const body = l.wantsTour ? `${thanks}\n\nI'll reach out to set up a time to show you around.` : thanks;
   await send({
     template: 'rehearsal-lead-autoreply',
     to: l.email,
@@ -819,7 +1052,9 @@ export async function sendLeadEmails(leadId: number): Promise<void> {
 
 // --- 11. Invite -> band: their private booking link ------------------------------------
 
-export async function sendInviteEmail(bandId: number): Promise<boolean> {
+// `message` is Alex's own note (answers to what they asked on the interest
+// form), shown between the greeting and the link.
+export async function sendInviteEmail(bandId: number, message = ''): Promise<boolean> {
   const band = await bandContact(bandId);
   const link = await liveLink(bandId);
   if (!band || !link) return false;
@@ -839,6 +1074,7 @@ export async function sendInviteEmail(bandId: number): Promise<boolean> {
     subject: 'Your link to book the basement',
     html: bandEmail('Your link to book the basement', [
       emailP(esc(hi)),
+      ...(message ? [paragraphs(message)] : []),
       emailP("Here's your link to book the basement:"),
       emailButton(link, 'Book a time'),
       emailP(esc(how)),
@@ -846,7 +1082,7 @@ export async function sendInviteEmail(bandId: number): Promise<boolean> {
       emailSmall('This link is private and specific to you.'),
     ]),
     text:
-      [hi, '', "Here's your link to book the basement:", link, '', how, '', ...cardText.flatMap((t) => [t, '']), 'This link is private and specific to you.', '', SIGN].join('\n') +
+      [hi, '', ...(message ? [message, ''] : []), "Here's your link to book the basement:", link, '', how, '', ...cardText.flatMap((t) => [t, '']), 'This link is private and specific to you.', '', SIGN].join('\n') +
       emailTextFooter(),
     replyTo: REPLY_TO,
   });

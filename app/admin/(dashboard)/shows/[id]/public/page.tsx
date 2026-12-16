@@ -1,31 +1,18 @@
-import { notFound } from 'next/navigation';
-import ShowForm from '@/components/admin/ShowForm';
-import ShowTabTodos from '@/components/admin/ShowTabTodos';
-import { loadShowFormData } from '../form-data';
+import { notFound, redirect } from 'next/navigation';
+import { sql } from '@/lib/db';
+import { getNightDateCentral } from '@/lib/shows';
 
 export const dynamic = 'force-dynamic';
 
-// The Public page tab: what the public sees — description, tickets and Square,
-// the RSVP form, and after the show the videos, photos and audio.
-export default async function ShowPublicPage({ params }: { params: Promise<{ id: string }> }) {
+// The old Public page tab, split up: Description went to the Overview, Tickets
+// to the RSVPs tab, Videos / Photos to the Archive tab. Old links land on the
+// tab that matters for the show now: Archive once it's past, RSVPs before.
+export default async function ShowPublicRedirect({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const showId = Number(id);
   if (!Number.isInteger(showId)) notFound();
 
-  const data = await loadShowFormData(showId);
-  if (!data) notFound();
-
-  return (
-    <div className="space-y-4">
-    <ShowTabTodos showId={showId} keys={['videos-missing', 'rsvp-off']} />
-    <ShowForm
-      mode="edit"
-      embedded
-      section="public"
-      initialValues={data.initialValues}
-      isPast={data.isPastShow}
-      nightDate={data.nightDate}
-    />
-    </div>
-  );
+  const [show] = await sql<{ date: string }[]>`select date::text as date from shows where id = ${showId}`;
+  if (!show) notFound();
+  redirect(`/admin/shows/${showId}${show.date < getNightDateCentral() ? '/archive' : '#tickets'}`);
 }

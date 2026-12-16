@@ -14,6 +14,9 @@ export interface ShowHealthFacts {
   // Opt-in (119): only flagged shows count a missing engineer as a gap.
   needs_sound_engineer?: boolean;
   rsvp_form?: boolean;
+  // Either set = the show sells advance tickets (ours via Square, or a promoter's).
+  ticket_url?: string | null;
+  external_ticket_url?: string | null;
   band_count?: number;
   target_band_count?: number;
   ignored_health_checks?: string[];
@@ -63,7 +66,6 @@ function daysUntil(today: string, date: string): number {
 // surface that category for past shows.
 export function computeIssues(show: ShowHealthFacts, today: string): CategorizedIssues {
   const statusRsvp: Issue[] = [];
-  if (show.rsvp_form === false) statusRsvp.push({ key: 'rsvp-off', label: 'RSVP form disabled' });
   const days = daysUntil(today, show.date);
   if (
     show.announced &&
@@ -73,6 +75,11 @@ export function computeIssues(show: ShowHealthFacts, today: string): Categorized
     !show.rsvp_count
   ) {
     statusRsvp.push({ key: 'no-rsvps', label: `No RSVPs yet (${days}d out)` });
+  }
+
+  // Announced with no way to buy in advance. A door-only show can dismiss it.
+  if (show.announced && days >= 0 && !show.ticket_url?.trim() && !show.external_ticket_url?.trim()) {
+    statusRsvp.push({ key: 'tickets', label: 'No advance tickets' });
   }
 
   const preShow: Issue[] = [];
@@ -131,27 +138,27 @@ export function categoriesFor(show: Pick<ShowHealthFacts, 'date'>, today: string
 
 // Which show tab fixes each issue — drives the to-do dot on the tab bar and the
 // links on the Overview checklist.
-export type ShowTabKey = 'overview' | 'lineup' | 'advance' | 'public' | 'door' | 'settlement';
+export type ShowTabKey = 'overview' | 'lineup' | 'day-of' | 'door' | 'settlement' | 'archive';
 export const ISSUE_TAB: Record<string, ShowTabKey> = {
   sound: 'lineup',
   bands: 'overview',
   flyer: 'overview',
   advance: 'overview',
-  inputs: 'advance',
-  'rsvp-off': 'public',
+  inputs: 'day-of',
+  tickets: 'overview',
   'no-rsvps': 'door',
   'bands-unpaid': 'settlement',
   'sound-unpaid': 'settlement',
   'photographer-unpaid': 'settlement',
-  'videos-missing': 'public',
+  'videos-missing': 'archive',
 };
 
 // Each tab's URL in the show workspace.
 const TAB_PATH: Record<ShowTabKey, string> = {
   overview: '',
   lineup: '/lineup',
-  advance: '/advance',
-  public: '/public',
+  'day-of': '/day-of',
+  archive: '/archive',
   door: '/door',
   settlement: '/settlement',
 };
@@ -167,6 +174,7 @@ const ISSUE_ANCHOR: Record<string, string> = {
   advance: 'advance-sent',
   sound: 'sound',
   inputs: 'inputs',
+  tickets: 'tickets',
 };
 export function issueHref(showId: number, key: string): string | null {
   const tab = ISSUE_TAB[key];

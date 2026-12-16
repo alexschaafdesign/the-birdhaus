@@ -38,8 +38,8 @@ export default async function RehearsalSettingsPage() {
         <div className="space-y-1">
           <h2 className={ADMIN_TYPE.heading}>Rates</h2>
           <p className={`${ADMIN_TYPE.body} ${ADMIN_TYPE.muted} max-w-prose`}>
-            An informal rate card, shown on /rehearsal and in the invite email. Display only: nothing is billed or
-            tracked as owed.
+            Shown on /rehearsal and in the invite email. Bands are charged these prices; a change only
+            affects sessions booked after it.
           </p>
         </div>
         <RatesEditor

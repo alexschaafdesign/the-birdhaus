@@ -1,4 +1,6 @@
 import type { Metadata } from 'next';
+import { cache } from 'react';
+import { SITE_NAME } from '@/lib/site';
 import { SiteFrame } from '@/components/night/SiteFrame';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import BookingView, { type BookingViewProps } from '@/components/rehearsal/BookingView';
@@ -6,26 +8,51 @@ import { getBandByToken } from '@/lib/rehearsal/bands';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
 import { addDays, chicagoDate, forBand, weekdayOf } from '@/lib/rehearsal/availability';
-import { canBandChange, listBandBookings } from '@/lib/rehearsal/requests';
-import { canBandCancel, paymentMethodsOffered } from '@/lib/rehearsal/request-rules';
+import { bandFree } from '@/lib/rehearsal/free-sessions-data';
+import { bandPaymentLabel } from '@/lib/rehearsal/payment-label';
+import { owedCents } from '@/lib/rehearsal/prepay';
+import { shortDay, timeRange } from '@/lib/rehearsal/format';
+import { canBandChange, listBandBookings, listBandPast } from '@/lib/rehearsal/requests';
+import { TOUR_MINUTES, canBandCancel, paymentMethodsOffered } from '@/lib/rehearsal/request-rules';
 import { listBandSeries } from '@/lib/rehearsal/series-extend';
 import { describeEnd, describeRule } from '@/lib/rehearsal/series';
 
 export const dynamic = 'force-dynamic';
 
+// One lookup per request, shared by the link preview and the page.
+const bandFor = cache((token: string) => getBandByToken(token));
+
 // A band's private booking page. The link is the access (no login), so keep
-// it out of indexes and never send it on as a Referer.
-export const metadata: Metadata = {
-  title: 'Book the rehearsal space',
-  robots: { index: false, follow: false },
-  referrer: 'no-referrer',
-};
+// it out of indexes and never send it on as a Referer. The link preview
+// (iMessage etc.) names the band, so a pasted link reads as theirs; it says
+// nothing anyone holding the link can't already see on the page. No og:url,
+// so the token isn't repeated in the tags.
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const band = await bandFor((await params).token);
+  const base: Metadata = { robots: { index: false, follow: false }, referrer: 'no-referrer' };
+  if (!band) return { ...base, title: 'Book the rehearsal space' };
+  const title = `${band.name} · Rehearsal calendar`;
+  const description = `${band.contactName ? `${band.contactName}, here's` : "Here's"} ${band.name}'s private link to book rehearsal time at the BIRDHAUS: pick open times on the calendar.`;
+  return {
+    ...base,
+    title,
+    description,
+    openGraph: { type: 'website', siteName: SITE_NAME, title: `${title} · ${SITE_NAME}`, description },
+    twitter: { card: 'summary', title: `${title} · ${SITE_NAME}`, description },
+  };
+}
 
 const CONTACT_EMAIL = process.env.ADMIN_NOTIFY_EMAIL || 'alex@thebirdhaus.org';
 
-export default async function RehearsalBookingPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function RehearsalBookingPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ paid?: string }>;
+}) {
   const { token } = await params;
-  const band = await getBandByToken(token);
+  const band = await bandFor(token);
 
   if (!band) {
     return (
@@ -77,38 +104,56 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
       .map((b) => b.id),
   );
   const changeable = bookings.filter((b) => canBandChange(b, now) && !waitingFor.has(b.id) && !waitingIds.has(b.id));
-  const [settings, { availability, freeIgnoring }, series] = await Promise.all([
+  const [settings, { availability, freeIgnoring }, series, past, free] = await Promise.all([
     getRehearsalSettings(),
     loadAvailability({ viewerBandId: band.id, fromDate: sunday, now, freeIgnoring: changeable.map((b) => b.id) }),
     listBandSeries(band.id, now),
+    listBandPast(band.id),
+    bandFree(band.id),
   ]);
+  // What each session still costs (0 = nothing).
+  const owed = (b: { prepay: boolean; paymentStatus: string; priceCents: number; paidCents: number; kind?: string; status?: string }) =>
+    owedCents({ kind: 'rehearsal', status: 'confirmed', ...b, bandComped: band.comped });
+  const payLabel = (b: (typeof past)[number] | (typeof bookings)[number]) =>
+    bandPaymentLabel({ ...b, owedCents: owed(b) }, { noCharge: band.comped, willBeFree: free.willBeFree, now });
   const view = forBand(availability);
   const minFree = Math.min(...settings.allowedLengths) * 60_000;
-  const spans = (list: Array<{ start: Date; end: Date }>) =>
-    list.filter((f) => f.end.getTime() - f.start.getTime() >= minFree).map((f) => ({ start: f.start.toISOString(), end: f.end.toISOString() }));
+  const spans = (list: Array<{ start: Date; end: Date }>, min = minFree) =>
+    list.filter((f) => f.end.getTime() - f.start.getTime() >= min).map((f) => ({ start: f.start.toISOString(), end: f.end.toISOString() }));
 
-  // The door code only while they have a confirmed session that hasn't ended.
-  const hasLiveSession = bookings.some((b) => b.status === 'confirmed' && b.endsAt > now);
+  // The address only while they have a confirmed booking that hasn't ended.
+  // The door code needs a confirmed rehearsal: Alex lets a tour in himself.
+  const liveBookings = bookings.filter((b) => b.status === 'confirmed' && b.endsAt > now);
+  const hasLiveSession = liveBookings.some((b) => b.kind === 'rehearsal');
+  // Not older ones: cash and Venmo only count once Alex marks them.
+  const toPay = bookings
+    .filter((b) => owed(b) > 0 && !free.willBeFree.includes(b.id))
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime())
+    .map((b) => ({
+      id: b.id,
+      when: `${shortDay(b.startsAt)} · ${timeRange(b.startsAt, b.endsAt)}`,
+      owedCents: owed(b),
+    }));
 
   const props: BookingViewProps = {
     token,
     bandName: band.name,
     doorCode: band.doorCode && hasLiveSession ? band.doorCode : null,
-    address: settings.address.trim() && hasLiveSession ? settings.address.trim() : null,
+    address: settings.address.trim() && liveBookings.length > 0 ? settings.address.trim() : null,
     contactEmail: CONTACT_EMAIL,
     today,
     days: view.days.map((d) => ({
       date: d.date,
       window: d.window ? { start: d.window.start.toISOString(), end: d.window.end.toISOString() } : null,
-      // Slivers too short for the shortest length aren't worth showing.
-      free: spans(d.free),
-      own: d.own.map((o) => ({ bookingId: o.bookingId, start: o.start.toISOString(), end: o.end.toISOString(), state: o.state })),
+      // Down to tour length; the page hides stretches too short for what's being booked.
+      free: spans(d.free, Math.min(minFree, TOUR_MINUTES * 60_000)),
+      own: d.own.map((o) => ({ bookingId: o.bookingId, start: o.start.toISOString(), end: o.end.toISOString(), state: o.state, kind: byId.get(o.bookingId)?.kind ?? 'rehearsal' })),
     })),
     startStepMinutes: settings.startStepMinutes,
     allowedLengths: settings.allowedLengths,
     bufferMinutes: settings.bufferMinutes,
     rates:
-      settings.estimatesEnabled && !settings.paymentsEnabled
+      settings.estimatesEnabled && !settings.paymentsEnabled && !band.comped
         ? { rateHourlyCents: settings.rateHourlyCents, ratePackages: settings.ratePackages }
         : null,
     bookings: bookings
@@ -118,10 +163,12 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
         const free = freeIgnoring.get(b.id);
         return {
       id: b.id,
+      kind: b.kind,
       catalogueId: b.catalogueId,
       start: b.startsAt.toISOString(),
       end: b.endsAt.toISOString(),
       status: b.status,
+      payment: b.kind === 'rehearsal' && b.status === 'confirmed' ? payLabel(b) : null,
       priceCents: b.priceCents,
       gearNeeded: b.gearNeeded,
       gearNotes: b.gearNotes,
@@ -137,6 +184,18 @@ export default async function RehearsalBookingPage({ params }: { params: Promise
         : null,
         };
       }),
+    toPay,
+    venmoHandle: settings.venmoHandle,
+    specialRateCents: band.comped ? null : band.specialRateCents,
+    justPaid: (await searchParams).paid === '1',
+    freeCards: free.cards,
+    past: past.map((b) => ({
+      id: b.id,
+      catalogueId: b.catalogueId,
+      start: b.startsAt.toISOString(),
+      end: b.endsAt.toISOString(),
+      payment: payLabel(b),
+    })),
     paymentsEnabled: settings.paymentsEnabled,
     priceCents: settings.priceCents,
     repeatPriceCents: settings.repeatPriceCents ?? settings.priceCents,

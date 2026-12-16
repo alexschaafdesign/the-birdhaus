@@ -7,6 +7,9 @@ import { todosByTab } from '@/lib/show-health';
 import { getTodayCentral } from '@/lib/shows';
 import ShowPrevNav, { type ShowNeighbor } from '@/components/admin/ShowPrevNav';
 import ShowTodoLine from '@/components/admin/ShowTodoLine';
+import AnnounceButton from '@/components/admin/AnnounceButton';
+import FeatureOnHomeButton from '@/components/admin/FeatureOnHomeButton';
+import { getHeroForButton } from '@/lib/home';
 
 // Short "Mon D · First Band" label for a prev/next neighbor. Titles are usually
 // "Band A / Band B / Band C", so keep only the first band to stay compact; a title
@@ -33,8 +36,8 @@ export default async function ShowLayout({
   const showId = Number(id);
   if (!Number.isInteger(showId)) notFound();
 
-  const [show] = await sql<{ id: number; title: string; date: string | null }[]>`
-    select id, title, date::text as date from shows where id = ${showId}
+  const [show] = await sql<{ id: number; title: string; date: string | null; announced: boolean; status: string }[]>`
+    select id, title, date::text as date, announced, status from shows where id = ${showId}
   `;
   if (!show) notFound();
 
@@ -65,6 +68,11 @@ export default async function ShowLayout({
   const today = getTodayCentral();
   const todos = facts ? todosByTab(facts, today) : {};
 
+  // Feature on home: offered for an announced upcoming show, or to take off
+  // one that's featured.
+  const hero = await getHeroForButton('show', showId);
+  const featurable = show.announced && show.status === 'scheduled' && show.date != null && show.date >= today;
+
   const prettyDate = show.date
     ? new Date(`${show.date}T00:00:00`).toLocaleDateString('en-US', {
         weekday: 'short',
@@ -88,9 +96,18 @@ export default async function ShowLayout({
           </Link>
           <ShowPrevNav currentId={showId} prev={prev} next={next} />
         </div>
-        <div>
-          <h1 className="text-header-3 font-bold leading-tight">{show.title}</h1>
-          {prettyDate && <p className="text-body-3 opacity-60">{prettyDate}</p>}
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <h1 className="text-header-3 font-bold leading-tight">{show.title}</h1>
+            {prettyDate && <p className="text-body-3 opacity-60">{prettyDate}</p>}
+          </div>
+          {/* Announce acts at once, from any tab (not a field the Overview's Save sends). */}
+          <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
+            {(featurable || hero.featured || hero.inRotation) && (
+              <FeatureOnHomeButton kind="show" id={showId} featured={hero.featured} inRotation={hero.inRotation} replacing={hero.replacing} />
+            )}
+            <AnnounceButton showId={showId} announced={show.announced} />
+          </div>
         </div>
         {facts && <ShowTodoLine showId={showId} facts={facts} today={today} />}
         <ShowTabs id={showId} todos={todos} />

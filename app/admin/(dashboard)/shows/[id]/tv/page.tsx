@@ -19,7 +19,7 @@ export default async function ShowTvPage({ params }: { params: Promise<{ id: str
   if (!Number.isInteger(showId)) notFound();
 
   const bandRows = await sql<Array<{ name: string }>>`
-    select b.name
+    select coalesce(nullif(trim(sb.billed_as), ''), b.name) as name
     from show_bands sb
     join bands b on b.id = sb.band_id
     where sb.show_id = ${showId} and not sb.excluded

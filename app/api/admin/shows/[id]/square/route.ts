@@ -3,6 +3,8 @@ import { sql } from '@/lib/db';
 import { syncShowToSquare, attachShowFlyerToSquare, isSquareSyncEnabled } from '@/lib/square';
 import { SITE_URL } from '@/lib/site';
 import { requireAdmin } from '@/lib/admin-session';
+import { getSavedScheduleRows } from '@/lib/advance';
+import { timesFromSchedule } from '@/lib/schedule-board';
 
 // Manual, admin-triggered Square sync for a single show (the "Create Square
 // links" button on the Edit form). Create-once for the item + payment links; a
@@ -54,12 +56,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   try {
     // First time: create the item + variations + payment links (+ flyer if present).
     if (!show.square_item_id) {
+      // The schedule is where a time lives once it has one (the show form locks
+      // the field to it), and shows.doors_time only catches up on the next
+      // Overview save, so prefer the schedule's times, as the form does.
+      const scheduleTimes = timesFromSchedule(await getSavedScheduleRows(showId));
       const result = await syncShowToSquare({
         id: show.id,
         title: show.title,
         date: show.date,
-        doors_time: show.doors_time,
-        show_time: show.show_time,
+        doors_time: scheduleTimes.doorsTime ?? show.doors_time,
+        show_time: scheduleTimes.showTime ?? show.show_time,
         flyer: show.flyer,
       });
       if (!result) {

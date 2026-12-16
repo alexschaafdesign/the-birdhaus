@@ -1,14 +1,22 @@
 import { sql } from '@/lib/db';
-import { SHOW_COLUMNS, bandsJoinFragment, getNightDateCentral, videosJoinFragment, normalizePhotosInput } from '@/lib/shows';
+import {
+  SHOW_COLUMNS,
+  bandsJoinFragment,
+  getNightDateCentral,
+  getTicketAvailability,
+  videosJoinFragment,
+  normalizePhotosInput,
+} from '@/lib/shows';
 import { getPhotographerCredits } from '@/lib/photographers';
 import { soundEngineersJoinFragment, type ShowSoundEngineer } from '@/lib/sound-engineers';
 import { guardTicketUrl } from '@/lib/staging';
 import type { ShowFormInitialValues } from '@/components/admin/ShowForm';
 import { getSavedScheduleRows } from '@/lib/advance';
 import { timesFromSchedule } from '@/lib/schedule-board';
+import { getShowSeriesMemberships } from '@/lib/series';
 
-// Everything the show form needs, shared by the Overview, Crew and
-// Public page tabs (each renders its own section of the same form).
+// Everything the show form needs, shared by the Overview, RSVPs and
+// Archive tabs (each renders its own section of the same form).
 
 export interface ShowRow {
   id: number;
@@ -39,11 +47,17 @@ export interface ShowRow {
   target_band_count: number;
   advance_sent: boolean;
   needs_sound_engineer: boolean;
+  title_in_lists: boolean;
   door_person_name: string | null;
   sound_engineers: unknown;
   square_item_id: string | null;
   square_image_id: string | null;
   ticket_limit: number | null;
+  confirmation_note: string | null;
+  rsvp_email_subject: string | null;
+  rsvp_email_body: string | null;
+  donation_email_subject: string | null;
+  donation_email_body: string | null;
 }
 
 export interface ShowFormData {
@@ -90,6 +104,10 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     url: l.url ? guardTicketUrl(l.url, row.catalogue_id ?? row.slug) : null,
   }));
 
+  // Advance tickets sold so far (completed Square sales), for the Tickets
+  // section's "sold / limit" line. Only worth a query once Square is set up.
+  const ticketsSold = row.square_item_id ? (await getTicketAvailability(showId, row.ticket_limit)).sold : 0;
+
   const engineers = (row.sound_engineers as Array<{ name: string; status: string }> | null) ?? [];
   const confirmedEngineer = engineers.find((e) => e.status === 'confirmed')?.name ?? null;
   // Past by the show page's rule: the night is over at 5am Central.
@@ -114,6 +132,7 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     : [];
 
   const scheduleTimes = timesFromSchedule(await getSavedScheduleRows(showId));
+  const seriesMemberships = await getShowSeriesMemberships(showId);
 
   const initialValues: ShowFormInitialValues = {
     id: row.id,
@@ -141,6 +160,11 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     externalTicketUrl: row.external_ticket_url,
     ticketLimit: row.ticket_limit,
     rsvpForm: row.rsvp_form,
+    confirmationNote: row.confirmation_note,
+    rsvpEmailSubject: row.rsvp_email_subject,
+    rsvpEmailBody: row.rsvp_email_body,
+    donationEmailSubject: row.donation_email_subject,
+    donationEmailBody: row.donation_email_body,
     videos: (row.videos as ShowFormInitialValues['videos']) ?? [],
     audio: (row.audio as ShowFormInitialValues['audio']) ?? [],
     photos: photoEntries.map((p) => ({
@@ -158,11 +182,14 @@ export async function loadShowFormData(showId: number): Promise<ShowFormData | n
     targetBandCount: row.target_band_count,
     advanceSent: row.advance_sent,
     needsSoundEngineer: row.needs_sound_engineer,
+    titleInLists: row.title_in_lists,
     soundEngineers: (row.sound_engineers as ShowSoundEngineer[]) ?? [],
     squareItemId: row.square_item_id,
     squareImageId: row.square_image_id,
     squareLinks,
+    ticketsSold,
     scheduleTimes,
+    series: seriesMemberships,
   };
 
   return { row, initialValues, isPastShow, nightDate, confirmedEngineer, assignedPhotographerName };

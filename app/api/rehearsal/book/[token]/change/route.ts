@@ -1,6 +1,5 @@
 import { NextResponse, after } from 'next/server';
 import { getBandByToken } from '@/lib/rehearsal/bands';
-import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { createChange, parseChangeBody } from '@/lib/rehearsal/requests';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import { sendRequestEmail } from '@/lib/rehearsal/emails';
@@ -18,8 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     return NextResponse.json({ error: 'Too many requests — wait a few minutes and try again.' }, { status: 429 });
   }
 
-  const settings = await getRehearsalSettings();
-  const parsed = parseChangeBody(await request.json().catch(() => null), settings.allowedLengths);
+  const parsed = parseChangeBody(await request.json().catch(() => null));
   if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
   const outcome = await createChange(band.id, parsed.value);

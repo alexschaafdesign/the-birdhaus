@@ -1,12 +1,15 @@
 import Link from 'next/link';
 import { sql } from '@/lib/db';
 import { loadAvailability } from '@/lib/rehearsal/availability-data';
-import { addDays, chicagoDate, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
+import { addDays, chicagoDate, chicagoTime, startOfChicagoDay, weekdayOf } from '@/lib/rehearsal/availability';
+import { STREAM_INFO } from '@/lib/producing/shared';
 import { listBlackouts } from '@/lib/rehearsal/blackouts';
+import { listHolds } from '@/lib/rehearsal/holds';
 import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { listBands } from '@/lib/rehearsal/bands';
-import { timeRange } from '@/lib/rehearsal/format';
+import { money, sessionLabel, timeRange } from '@/lib/rehearsal/format';
+import TourBadge from '@/components/admin/rehearsal/TourBadge';
 import CalendarDayDrawer, { type DrawerDay } from '@/components/admin/rehearsal/CalendarDayDrawer';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
 
@@ -56,7 +59,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
   const spanEnd = startOfChicagoDay(addDays(last, 1));
 
   const settings = await getRehearsalSettings();
-  const [{ availability }, shows, blackouts, bookings, bands] = await Promise.all([
+  const [{ availability }, shows, blackouts, bookings, bands, holds] = await Promise.all([
     loadAvailability({ fromDate: first, now }),
     sql<{ date: string; title: string }[]>`
       select date::text as date, title from shows
@@ -65,6 +68,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
     listBlackouts(spanStart, spanEnd),
     bookingsBetween(spanStart, spanEnd),
     listBands(),
+    listHolds(spanStart, spanEnd),
   ]);
 
   // Open stretches per day, as bands see them (slivers shorter than the
@@ -86,16 +90,19 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
     return {
       date: d,
       shows: shows.filter((s) => s.date === d).map((s) => s.title),
+      // Shows-only blocks leave rehearsals open, so they don't show here.
       blackouts: blackouts
+        .filter((b) => b.appliesTo === 'all')
         .map((b) => ({ b, c: clip(b, from, to) }))
         .filter((x) => x.c)
         .map(({ b, c }) => ({
           id: b.id,
           multiDay: b.start < from || b.end > to,
-          note: b.note,
+          note: b.category !== 'block' ? [STREAM_INFO[b.category].label, b.projectLabel, b.note].filter(Boolean).join(' · ') : b.note,
           label: c!.start.getTime() === from.getTime() && c!.end.getTime() === to.getTime() ? 'all day' : timeRange(c!.start, c!.end),
         })),
       bookings: bookings.filter((b) => chicagoDate(b.startsAt) === d),
+      holds: holds.filter((h) => chicagoDate(h.start) === d),
       open: openByDay.get(d) ?? [],
     };
   });
@@ -120,9 +127,20 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
         bookings: drawer.bookings.map((b) => ({
           id: b.id,
           bandId: b.bandId,
-          label: `${timeRange(b.startsAt, b.endsAt)} (${lengthLabel(b.startsAt, b.endsAt)}) ${b.bandName}`,
+          label: `${timeRange(b.startsAt, b.endsAt)} ${b.kind === 'tour' ? '' : `(${lengthLabel(b.startsAt, b.endsAt)}) `}${b.bandName}`,
+          tour: b.kind === 'tour',
           status: displayStatus(b, now),
           conflict: b.conflict,
+          started: b.startsAt <= now,
+          cancelLabel: `${b.bandName}, ${sessionLabel(b.startsAt, b.endsAt)}`,
+          cardRefund: b.cardCents ? money(b.cardCents) : null,
+          edit: { date: chicagoDate(b.startsAt), from: chicagoTime(b.startsAt), to: chicagoTime(b.endsAt), note: b.note },
+        })),
+        holds: drawer.holds.map((h) => ({
+          id: h.id,
+          label: `${timeRange(h.start, h.end)} (${lengthLabel(h.start, h.end)}) ${h.bandName}`,
+          note: h.note,
+          removeLabel: `${h.bandName}, ${sessionLabel(h.start, h.end)}`,
         })),
       }
     : null;
@@ -133,11 +151,12 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
       <PageHeader
         overline="Rehearsal"
         title="Calendar"
-        description={monthName(month, { month: 'long', year: 'numeric' })}
         actions={
-          <div className="flex gap-4">
+          <div className="flex items-baseline gap-5">
             <Link href={`?month=${prev}`} className={nav}>← {monthName(prev, { month: 'short' })}</Link>
-            {month !== thisMonth && <Link href="?" className={nav}>This month</Link>}
+            <div className="min-w-40 text-center">
+              <h2 className={ADMIN_TYPE.heading}>{monthName(month, { month: 'long', year: 'numeric' })}</h2>
+            </div>
             <Link href={`?month=${next}`} className={nav}>{monthName(next, { month: 'short' })} →</Link>
           </div>
         }
@@ -145,13 +164,9 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
 
       {/* Legend. Fills and edges only, ink text (DESIGN.md: spectrum is fill-only on paper). */}
       <ul className="text-data-caption-13 flex flex-wrap items-center gap-x-5 gap-y-2">
-        <li><span className="bg-accent-red/15 border-accent-red mr-1.5 inline-block size-3 border align-middle" />Show day</li>
+        <li><span className="bg-spectrum-violet/10 border-spectrum-violet mr-1.5 inline-block size-3 border align-middle" />Show day</li>
         <li><span className="bg-surface-ink/15 border-surface-ink mr-1.5 inline-block size-3 border align-middle" />Block</li>
         <li><span className="border-surface-ink border px-1">confirmed</span> · <span className="border-surface-ink border border-dashed px-1">requested</span> · <span className="border-accent-red text-accent-red border-2 px-1 font-bold">⚠ conflict</span></li>
-        <li className="text-surface-ink/60">
-          Click a date to add a rehearsal · blocks are added on the{' '}
-          <Link href={`/admin/calendar${q ? `?month=${q}` : ''}`} className={ADMIN_TYPE.link}>Calendar</Link>
-        </li>
       </ul>
 
       <div className="overflow-x-auto">
@@ -164,7 +179,7 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
           {days.map((d) => {
             const inMonth = d.date.startsWith(month);
             const past = d.date < today;
-            const tint = d.shows.length ? 'bg-accent-red/15' : d.blackouts.some((b) => b.label === 'all day') ? 'bg-surface-ink/15' : '';
+            const tint = d.shows.length ? 'bg-spectrum-violet/10' : d.blackouts.some((b) => b.label === 'all day') ? 'bg-surface-ink/15' : '';
             return (
               <div
                 key={d.date}
@@ -190,36 +205,56 @@ export default async function RehearsalCalendarPage({ searchParams }: { searchPa
                   </p>
                 )}
                 {d.shows.map((t) => (
-                  <p key={t} className="text-accent-red truncate font-bold" title={t}>Show: {t}</p>
+                  <p key={t} className="text-spectrum-violet truncate font-bold" title={t}>Show: {t}</p>
                 ))}
                 {d.blackouts.map((b, i) => (
                   <p key={i} className="truncate text-surface-ink/80" title={b.note}>
                     ■ {b.label}{b.note ? ` · ${b.note}` : ''}
                   </p>
                 ))}
-                {d.bookings.map((b) => {
-                  const status = displayStatus(b, now);
-                  return (
-                    <Link
-                      key={b.id}
-                      href={`/admin/rehearsal/bands/${b.bandId}`}
-                      title={`${b.catalogueId} · ${[b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ') || 'no gear'}`}
-                      className={`bg-surface-paper block truncate px-1 py-0.5 underline-offset-2 hover:underline ${
-                        b.conflict
-                          ? 'border-accent-red text-accent-red border-2 font-bold'
-                          : status === 'confirmed'
-                            ? 'border-surface-ink border'
-                            : 'border-surface-ink border border-dashed'
-                      }`}
-                    >
-                      {b.conflict ? '⚠ ' : ''}
-                      {timeRange(b.startsAt, b.endsAt)} ({lengthLabel(b.startsAt, b.endsAt)}) {b.bandName}
-                      {b.gearNeeded.length > 0 && (
-                        <span className="block truncate text-data-label-10-small opacity-70">{b.gearNeeded.join(', ')}</span>
-                      )}
-                    </Link>
-                  );
-                })}
+                {[
+                  ...d.holds.map((h) => ({ at: h.start.getTime(), hold: h, booking: null })),
+                  ...d.bookings.map((b) => ({ at: b.startsAt.getTime(), hold: null, booking: b })),
+                ]
+                  .sort((x, y) => x.at - y.at)
+                  .map(({ hold: h, booking: b }) => {
+                    if (h) {
+                      return (
+                        <Link
+                          key={`h${h.id}`}
+                          href={dayHref(d.date)}
+                          scroll={false}
+                          title={`Not signed up${h.note ? ` · ${h.note}` : ''}`}
+                          className="bg-surface-paper border-surface-ink block truncate border px-1 py-0.5 underline-offset-2 hover:underline"
+                        >
+                          {timeRange(h.start, h.end)} ({lengthLabel(h.start, h.end)}) {h.bandName}
+                        </Link>
+                      );
+                    }
+                    if (!b) return null;
+                    const status = displayStatus(b, now);
+                    return (
+                      <Link
+                        key={b.id}
+                        href={`/admin/rehearsal/bands/${b.bandId}`}
+                        title={b.kind === 'tour' ? `${b.catalogueId} · tour · ${b.bandName}` : `${b.catalogueId} · ${[b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ') || 'no gear'}`}
+                        className={`bg-surface-paper block truncate px-1 py-0.5 underline-offset-2 hover:underline ${
+                          b.conflict
+                            ? 'border-accent-red text-accent-red border-2 font-bold'
+                            : status === 'confirmed'
+                              ? 'border-surface-ink border'
+                              : 'border-surface-ink border border-dashed'
+                        }`}
+                      >
+                        {b.conflict ? '⚠ ' : ''}
+                        {b.kind === 'tour' && <><TourBadge />{' '}</>}
+                        {timeRange(b.startsAt, b.endsAt)} {b.kind === 'tour' ? '' : `(${lengthLabel(b.startsAt, b.endsAt)}) `}{b.bandName}
+                        {b.gearNeeded.length > 0 && (
+                          <span className="block truncate text-data-label-10-small opacity-70">{b.gearNeeded.join(', ')}</span>
+                        )}
+                      </Link>
+                    );
+                  })}
               </div>
             );
           })}

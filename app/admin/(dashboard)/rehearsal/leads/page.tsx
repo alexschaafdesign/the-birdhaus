@@ -15,7 +15,7 @@ export default async function RehearsalLeadsPage() {
         description={
           <>
             From the &ldquo;I&apos;m interested&rdquo; form on /rehearsal. Invite creates the band and emails them
-            their private booking link.
+            their private booking link, with a message from you if you add one.
           </>
         }
       />
@@ -27,10 +27,11 @@ export default async function RehearsalLeadsPage() {
           email: l.email,
           phone: l.phone,
           people: l.people,
-          frequency: FREQUENCY_LABEL[l.frequency] ?? l.frequency,
+          frequency: l.frequency ? (FREQUENCY_LABEL[l.frequency] ?? l.frequency) : '',
           preferredTimes: l.preferredTimes,
           genreLinks: l.genreLinks,
           notes: l.notes,
+          wantsTour: l.wantsTour,
           status: l.status,
           bandId: l.bandId,
           created: l.createdAt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'America/Chicago' }),

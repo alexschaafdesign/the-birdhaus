@@ -2,7 +2,8 @@ import { getResendClient } from './email';
 import { remark } from 'remark';
 import html from 'remark-html';
 import { SITE_URL } from './site';
-import { EMAIL_COLORS, EMAIL_FONT, emailBox, emailDocument, emailLink, emailOverline, emailP, emailTextFooter } from './email-layout';
+import { emailDocument, emailLink, emailP, emailTextFooter } from './email-layout';
+import { emailFrom } from './email-sender';
 import { normalizeScheduleTime } from './schedule-time';
 
 // Seed for the editable watcher list (lib/advance-watchers.ts). Watchers are
@@ -120,7 +121,7 @@ export interface ScheduleRow {
   secondary?: boolean;
 }
 
-// Render the schedule as a highlighted box — one row per line, with the time
+// Render the schedule one row per line, with the time
 // bolded to the left of an em-dash. Emits raw HTML (inline styles for email-
 // client robustness) rather than Markdown so the rows don't collapse into one
 // paragraph; it passes through the Markdown render because that runs with
@@ -141,24 +142,16 @@ export function formatScheduleBlock(schedule: ScheduleRow[]): string {
           : r.time
             ? `<b>${escapeHtml(r.time)}</b>`
             : escapeHtml(r.label);
-      return `<div style="margin:3px 0;">${cell}</div>`;
+      return `<div>${cell}</div>`;
     })
     .join('');
   if (!rows) return '';
-  return (
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" ` +
-    `style="width:100%;margin:12px 0;background:#fbf3e4;border:1px solid #eaddbf;` +
-    `border-left:4px solid #d08a3e;border-radius:5px;"><tr><td ` +
-    `style="padding:14px 18px;font-size:14.5px;line-height:1.7;color:#2A2420;">` +
-    `${rows}</td></tr></table>`
-  );
+  return `<div style="margin:0 0 14px;">${rows}</div>`;
 }
 
-// Wrap an optional per-show note in a Markdown blockquote so it renders as the
-// tinted "callout" box (see applyInlineStyles' blockquote styling) — restoring
-// the old "highlighted in blue" treatment for the soundcheck note. Each line is
-// prefixed so multi-line notes stay inside one blockquote. Empty input renders
-// nothing.
+// Wrap an optional per-show note in a Markdown blockquote so it renders as its
+// own block. Each line is prefixed so multi-line notes stay inside one
+// blockquote. Empty input renders nothing.
 export function formatCallout(text: string): string {
   const lines = text.split('\n').map((l) => l.trim());
   while (lines.length && !lines[0]) lines.shift();
@@ -209,74 +202,27 @@ async function mdToHtml(markdown: string, allowHtml = false): Promise<string> {
   return processed.toString();
 }
 
-// Inline styles for the tags remark emits, keyed by tag name. Email clients strip
-// <style>/<head> unreliably (and the admin preview injects into a live page), so
-// every rule has to ride on the element itself. Applied by string substitution
-// because remark's output is small and predictable; text content is already
-// HTML-escaped, so a naked "<h2>" only ever appears as a real tag.
-const T = `font-family:${EMAIL_FONT};color:${EMAIL_COLORS.ink};`;
+// Inline styles for the tags remark emits, keyed by tag name, matching the
+// plain shell's own blocks (lib/email-layout). Inline because email clients
+// strip <style> unreliably. Applied by string substitution because remark's
+// output is small and predictable; text content is already HTML-escaped, so a
+// naked "<p>" only ever appears as a real tag.
 const EMAIL_ELEMENT_STYLES: Record<string, string> = {
-  h2:
-    `margin:32px 0 10px;padding-bottom:8px;border-bottom:2px solid ${EMAIL_COLORS.ink};` +
-    `${T}font-size:15px;line-height:1.3;font-weight:700;letter-spacing:1px;text-transform:uppercase;`,
-  h3:
-    `margin:22px 0 6px;${T}color:${EMAIL_COLORS.red};font-size:11px;line-height:1.3;font-weight:700;` +
-    'letter-spacing:2.5px;text-transform:uppercase;',
-  p: `margin:0 0 14px;${T}font-size:15px;line-height:1.6;`,
-  ul: `margin:0 0 14px;padding-left:22px;${T}font-size:15px;line-height:1.6;`,
-  ol: `margin:0 0 14px;padding-left:22px;${T}font-size:15px;line-height:1.6;`,
-  li: 'margin:0 0 6px;',
-  strong: 'font-weight:700;',
-  hr: `border:none;border-top:1px solid ${EMAIL_COLORS.rule};margin:24px 0;`,
-  blockquote:
-    `margin:16px 0;padding:12px 16px;background:${EMAIL_COLORS.paperShade};border-left:4px solid ${EMAIL_COLORS.ink};` +
-    `${T}`,
-};
-
-// The email shell's dark-mode class hooks (lib/email-layout), per tag.
-const EMAIL_ELEMENT_CLASSES: Record<string, string> = {
-  h2: 'bh-t bh-h2',
-  h3: 'bh-ov',
-  p: 'bh-t',
-  ul: 'bh-t',
-  ol: 'bh-t',
-  li: 'bh-t',
-  blockquote: 'bh-box bh-t',
+  h2: 'margin:20px 0 8px;font-size:16px;line-height:1.3;',
+  h3: 'margin:16px 0 4px;font-size:14px;line-height:1.3;',
+  p: 'margin:0 0 14px;',
+  ul: 'margin:0 0 14px;padding:0 0 0 24px;',
+  ol: 'margin:0 0 14px;padding:0 0 0 24px;',
+  li: 'margin:0 0 4px;',
+  blockquote: 'margin:0 0 14px;',
 };
 
 function applyInlineStyles(fragment: string): string {
   let out = fragment;
   for (const [tag, style] of Object.entries(EMAIL_ELEMENT_STYLES)) {
-    // Only bare tags (no attributes) — our injected schedule box uses <b> and
-    // pre-styled <table>/<td> so it's untouched here.
-    const cls = EMAIL_ELEMENT_CLASSES[tag];
-    out = out.replaceAll(`<${tag}>`, `<${tag}${cls ? ` class="${cls}"` : ''} style="${style}">`);
+    out = out.replaceAll(`<${tag}>`, `<${tag} style="${style}">`);
   }
-  // Links carry an href, so match/insert around it.
-  out = out.replace(/<a href=/g, `<a class="bh-a" style="color:${EMAIL_COLORS.red};text-decoration:underline;" href=`);
   return out;
-}
-
-// Wrap the "tl;dr — asks" block (its intro paragraph + the bullet list that
-// follows) in a boxed "action required" highlight (ink border, paper-shade), so the specific things Alex
-// needs back don't get lost in the wall of text. Keyed off the literal "tl;dr"
-// that opens the block in the boilerplate — a lightweight convention rather than
-// a placeholder, since the asks live in the static template body. If a template
-// edit drops that word the block just renders un-boxed (styling is additive, so
-// nothing breaks). Runs after applyInlineStyles, so the inner <p>/<ul> keep their
-// element styles. Matches through the first list that follows the marker.
-function boxAsks(fragment: string): string {
-  return fragment.replace(
-    /<p[^>]*><strong[^>]*>tl;dr[\s\S]*?<\/ul>/i,
-    (block) => emailBox(block)
-  );
-}
-
-// Wrap the styled body in the 2027 email shell (lib/email-layout) with a SHOW
-// ADVANCE overline. The admin hub preview injects this HTML into the page, so
-// that render leaves out the dark-mode <style> (`preview: true`).
-function wrapEmailShell(styledBody: string, preview = false): string {
-  return emailDocument({ body: emailOverline('Show advance') + styledBody, darkMode: !preview });
 }
 
 // The plain-text part of an advance or reply: its Markdown, minus the HTML
@@ -300,7 +246,7 @@ export function advanceText(markdown: string): string {
 
 // Renders a plain reply body (Markdown) to email HTML — used for admin replies
 // on an existing advance thread, which aren't template-based. Same shell and
-// element styles as the advance itself, without the overline.
+// element styles as the advance itself.
 export async function renderReplyHtml(markdown: string): Promise<string> {
   return emailDocument({ body: applyInlineStyles(await mdToHtml(markdown)) });
 }
@@ -323,13 +269,12 @@ export function extractEmailAddress(from: string): string {
 // <style>/<head>, so styling must be inline).
 export async function renderAdvanceEmail(
   template: { subject: string; body: string },
-  vars: AdvanceTemplateVars,
-  { preview = false }: { preview?: boolean } = {}
+  vars: AdvanceTemplateVars
 ): Promise<{ subject: string; html: string; markdown: string }> {
   const subject = substitutePlaceholders(template.subject, vars);
   const markdown = substitutePlaceholders(template.body, vars);
   const body = await mdToHtml(markdown, true);
-  const html = wrapEmailShell(boxAsks(applyInlineStyles(body)), preview);
+  const html = emailDocument({ body: applyInlineStyles(body) });
   return { subject, html, markdown };
 }
 
@@ -397,7 +342,7 @@ export async function sendAdvanceEmail({
   text: string;
   replyToken: string;
 }): Promise<{ id: string }> {
-  const from = process.env.RESEND_ADVANCE_FROM_EMAIL;
+  const from = emailFrom('RESEND_ADVANCE_FROM_EMAIL');
   if (!from) throw new Error('RESEND_ADVANCE_FROM_EMAIL is not set');
   if (toEmails.length === 0) throw new Error('No recipient emails for advance');
 
@@ -465,7 +410,7 @@ export async function notifyAdvanceActivity({
   detail?: string;
   to: string[];
 }): Promise<void> {
-  const from = process.env.RESEND_ADVANCE_FROM_EMAIL;
+  const from = emailFrom('RESEND_ADVANCE_FROM_EMAIL');
   if (!from) return; // Not configured (e.g. local) — silently skip.
   if (to.length === 0) return; // No watchers — nothing to notify.
   await getResendClient('advance-activity').emails.send({

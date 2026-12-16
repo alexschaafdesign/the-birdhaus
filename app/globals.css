@@ -54,6 +54,21 @@
   box-shadow: 3px 3px 0 0 var(--ink);
 }
 
+/* A print resting on the page: hard ink offset, no blur or spread, on the
+   2027 surface/ink token. Tune it here. 5px on small screens, 8px from 640px.
+   Give the element room for the offset: padding on its parent. */
+:root {
+  --shadow-print: 5px 5px 0 var(--color-surface-ink);
+}
+@media (width >= 40rem) {
+  :root {
+    --shadow-print: 8px 8px 0 var(--color-surface-ink);
+  }
+}
+@utility shadow-print {
+  box-shadow: var(--shadow-print);
+}
+
 /* Stacked red/green/blue bands, à la blank-tape label stripes. Size the
    element (h-1.5, h-2, ...) and the three bands split it evenly. */
 @utility vhs-stripes {

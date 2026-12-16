@@ -10,6 +10,7 @@ import { bookingsByIds, bookingsByRequest, displayStatus, isLivePending, repeatL
 import { clashesFor } from '@/lib/rehearsal/availability-data';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { money, sessionLabel } from '@/lib/rehearsal/format';
+import type { LinkAction } from '@/lib/rehearsal/signed-links';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,6 +35,11 @@ const STATUS: Record<string, string> = {
   declined: 'Declined',
   cancelled: 'Cancelled',
   expired: 'Expired',
+};
+
+const ACTION: Record<LinkAction, string> = {
+  approve: 'Approve',
+  decline: 'Decline',
 };
 
 export default async function ReviewPage({ params }: { params: Promise<{ token: string }> }) {
@@ -63,14 +69,17 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
     clashesFor(list.filter((b) => isLivePending(b))),
     isAdminSession(),
   ]);
-  const actionable = list.filter((b) => (p.a === 'approve' ? isLivePending(b) : b.status === 'pending'));
+  const actionable = list.filter((b) =>
+    p.a === 'approve' ? isLivePending(b) : b.status === 'pending',
+  );
   const band = list[0];
+  const tour = band?.kind === 'tour'; // a tour request is one session: no gear, rate or payment
   const gear = band ? [band.gearNeeded.join(', '), band.gearNotes].filter(Boolean).join(' — ') : '';
 
   return (
     <SiteFrame stats={null}>
       <section aria-labelledby="r" className="text-body-3 flex w-full max-w-2xl flex-col gap-5 leading-normal">
-        <SectionHeader id="r" label={`${p.a === 'approve' ? 'Approve' : 'Decline'} · ${band?.bandName ?? 'request'}`} rule="m" />
+        <SectionHeader id="r" label={`${ACTION[p.a]} · ${band?.bandName ?? 'request'}`} rule="m" />
         {!band ? (
           <p>That request no longer exists.</p>
         ) : (
@@ -83,9 +92,12 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                 return (
                   <li key={b.id} className="flex flex-col gap-1 py-3">
                     <span className="flex flex-wrap items-baseline gap-x-4">
-                      <strong>{sessionLabel(b.startsAt, b.endsAt)}</strong>
+                      <strong>
+                        {tour && 'Tour · '}
+                        {sessionLabel(b.startsAt, b.endsAt)}
+                      </strong>
                       <span className="text-text-meta">{b.catalogueId}</span>
-                      {settings.paymentsEnabled && <span>{money(b.priceCents)}</span>}
+                      {(settings.paymentsEnabled || b.prepay) && !tour && <span>{money(b.priceCents)}</span>}
                       <span
                         className={`text-data-overline-11 ml-auto font-bold tracking-[--spacing(0.625)] uppercase ${
                           status === 'confirmed' ? 'text-accent-red' : ''
@@ -102,6 +114,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                         </span>
                         {status === 'confirmed' &&
                           settings.paymentsEnabled &&
+                          !tour &&
                           (isAdmin ? (
                             <span className="ml-auto">
                               <PaymentButtons id={b.id} status={b.paymentStatus} method={b.paymentMethod} look="paper" />
@@ -140,21 +153,25 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
               })}
             </ul>
             <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
-              <dt className="opacity-70">Gear</dt>
-              <dd>{gear || 'nothing from the house'}</dd>
+              {!tour && (
+                <>
+                  <dt className="opacity-70">Gear</dt>
+                  <dd>{gear || 'nothing from the house'}</dd>
+                </>
+              )}
               {band.note && (
                 <>
                   <dt className="opacity-70">Note</dt>
                   <dd className="whitespace-pre-line">{band.note}</dd>
                 </>
               )}
-              {band.rateNotes && (
+              {band.rateNotes && !tour && (
                 <>
                   <dt className="opacity-70">Rate notes</dt>
                   <dd>{band.rateNotes}</dd>
                 </>
               )}
-              {settings.paymentsEnabled && (
+              {settings.paymentsEnabled && !band.prepay && !tour && (
                 <>
                   <dt className="opacity-70">Pays by</dt>
                   <dd className="capitalize">{band.paymentMethod}</dd>
