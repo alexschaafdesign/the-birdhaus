@@ -20,6 +20,8 @@ export const REHEARSAL_TABS: AdminNavLink[] = [
   { href: '/admin/rehearsal/calendar', label: 'Calendar' },
   { href: '/admin/rehearsal/bands', label: 'Bands' },
   { href: '/admin/rehearsal/leads', label: 'Leads' },
+  // Same view as Money → Rehearsals (IncomeView).
+  { href: '/admin/rehearsal/money', label: 'Money' },
   { href: '/admin/rehearsal/settings', label: 'Settings' },
 ];
 
