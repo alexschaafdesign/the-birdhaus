@@ -396,12 +396,11 @@ function ShowRequestForm({ onSent, openDates }: { onSent: () => void; openDates:
       </div>
       <div>
         <label htmlFor="sr-social" className={LABEL}>
-          Where can we hear you?
+          Link to yer music
         </label>
         <input
           id="sr-social"
           type="text"
-          placeholder="Bandcamp, Spotify, Instagram…"
           value={sr.social}
           onChange={e => setSr(p => ({ ...p, social: e.target.value }))}
           className={FIELD}
