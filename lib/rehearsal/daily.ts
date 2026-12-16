@@ -21,7 +21,7 @@ import { openClaims } from './venmo-claims';
 //     window (confirmed), skip ones that aren't open, tell those bands once.
 //  1c. Bring every band's free sessions up to date (normally already done).
 //  1d. Paying online: catch payments Square didn't tell us about, remind bands
-//     the day before one is due, and ask Alex about the ones past due. One they
+//     the day before the session, and ask Alex that morning about any still unpaid. One they
 //     say they've sent on Venmo isn't chased; Alex gets one nudge to check it
 //     the day before the session.
 //  2. Remind bands the day before a confirmed session.
@@ -116,11 +116,11 @@ export async function runDaily(opts: { now?: Date; force?: boolean } = {}): Prom
   // earlier ones are paid isn't chased.
   await checkOpenPayments();
   const soon = await sql<{ id: number; due: boolean }[]>`
-    select id::int as id, (due_at <= ${now} or starts_at < ${tomorrowStart}) as due
+    select id::int as id, starts_at < ${tomorrowStart} as due
     from rehearsal_bookings
     where prepay and kind = 'rehearsal' and status = 'confirmed' and payment_status = 'unpaid' and pay_waived_at is null
-      and venmo_key is null and starts_at > ${now} and (due_at < ${dayAfterStart} or starts_at < ${tomorrowStart})
-      and case when due_at <= ${now} or starts_at < ${tomorrowStart} then overdue_notified_at is null
+      and venmo_key is null and starts_at > ${now} and starts_at < ${dayAfterStart}
+      and case when starts_at < ${tomorrowStart} then overdue_notified_at is null
                else pay_reminder_sent_at is null and coalesce(band_emailed_at, created_at) < ${now}::timestamptz - interval '12 hours' end
   `;
   const willBeFree = soon.length ? await allWillBeFree() : new Set<number>();

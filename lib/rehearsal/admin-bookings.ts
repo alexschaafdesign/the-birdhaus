@@ -12,7 +12,7 @@ import { bandPrepay } from './bands';
 import { syncFree, syncFreeForBookings } from './free-sessions-data';
 import { closeOpenPayments } from './payment-links';
 import { refundSession } from './payments';
-import { dueAt, prepayPrice, settledStatus } from './prepay.ts';
+import { prepayPrice, settledStatus } from './prepay.ts';
 
 // Alex adds a rehearsal himself from the admin Calendar: a band, a day and a
 // time. It goes straight in as confirmed (no request step). Future sessions
@@ -111,13 +111,13 @@ export async function createAdminBooking(v: AdminBookingInput, now = new Date())
         insert into rehearsal_bookings
           (band_id, starts_at, ends_at, status, expires_at, decided_at, price_cents, payment_method,
            payment_status, payment_provider, paid_at, note, gear_needed, gear_notes, kind,
-           prepay, due_at, paid_cents)
+           prepay, paid_cents)
         values
           (${band.id}, ${v.start}, ${v.end}, 'confirmed', ${now}, ${now}, ${price}, ${method},
            ${v.paid === 'comped' ? 'comped' : v.paid ? 'paid' : 'unpaid'},
            ${v.paid && v.paid !== 'comped' ? v.paid : null}, ${v.paid && v.paid !== 'comped' ? now : null},
            ${v.note}, ${tour ? [] : band.gearNeeded}::text[], ${tour ? '' : band.gearNotes}, ${v.kind},
-           ${Boolean(pre)}, ${pre ? dueAt(v.start, now) : null}, ${pre && v.paid && v.paid !== 'comped' ? price : 0})
+           ${Boolean(pre)}, ${pre && v.paid && v.paid !== 'comped' ? price : 0})
         returning id::int as id, catalogue_id as "catalogueId"
       `;
       return r;
@@ -237,7 +237,7 @@ export async function editAdminBooking(id: number, v: AdminEditInput, now = new 
       let withdrawn = 0;
       if (moved && b.prepay) {
         // A new length is priced again, so there may be some left to pay; a new
-        // time is due again.
+        // time gets fresh payment reminders.
         const minutes = (s: Date, e: Date) => Math.round((e.getTime() - s.getTime()) / 60_000);
         const price =
           minutes(v.start, v.end) === minutes(b.startsAt, b.endsAt)
@@ -246,7 +246,7 @@ export async function editAdminBooking(id: number, v: AdminEditInput, now = new 
         const status = ['paid', 'unpaid'].includes(b.paymentStatus) ? settledStatus(price, b.paidCents) : b.paymentStatus;
         await tx`
           update rehearsal_bookings
-          set price_cents = ${price}, payment_status = ${status}, due_at = ${dueAt(v.start, now)},
+          set price_cents = ${price}, payment_status = ${status},
               pay_reminder_sent_at = null, overdue_notified_at = null
           where id = ${id}
         `;

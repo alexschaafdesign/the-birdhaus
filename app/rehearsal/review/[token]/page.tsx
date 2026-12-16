@@ -10,7 +10,6 @@ import { bookingsByIds, bookingsByRequest, displayStatus, isLivePending, repeatL
 import { clashesFor } from '@/lib/rehearsal/availability-data';
 import { getRehearsalSettings } from '@/lib/rehearsal/settings';
 import { money, sessionLabel } from '@/lib/rehearsal/format';
-import { dueText } from '@/lib/rehearsal/payment-label';
 import { claimedBookings } from '@/lib/rehearsal/venmo-claims';
 import { isCleared, owedCents } from '@/lib/rehearsal/prepay';
 import type { LinkAction } from '@/lib/rehearsal/signed-links';
@@ -145,7 +144,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ token: 
                     {b.venmoKey && <span className="font-bold">They say they sent {money(b.venmoCents ?? 0)} on Venmo.</span>}
                     {owedCents(b) > 0 && !venmo && (
                       <span className="text-accent-red">
-                        {money(owedCents(b))} not paid, due {dueText(b.startsAt, b.dueAt, new Date())}
+                        {money(owedCents(b))} not paid yet
                         {b.payWaivedAt ? ' (you let it stand)' : ''}
                       </span>
                     )}

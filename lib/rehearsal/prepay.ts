@@ -7,18 +7,12 @@ import { estimateCents, type RateCardInput } from './estimate.ts';
 //   switch when the session is booked.
 // - The price is saved on the booking: the band's special rate, else the rate
 //   card for its length. Alex can change it.
-// - Due 48 hours before the session, or before it starts when approved later.
+// - Due any time before the session starts; there's no earlier deadline. (The
+//   due_at column from migration 145 held one, and isn't used any more.)
 // - Until it's settled the band doesn't get the address or door code from it.
-
-export const PAY_HOURS_BEFORE = 48;
 
 export function prepayPrice(minutes: number, specialRateCents: number | null, rates: RateCardInput): number {
   return specialRateCents ?? estimateCents(minutes, rates);
-}
-
-export function dueAt(start: Date, now: Date): Date {
-  const due = new Date(start.getTime() - PAY_HOURS_BEFORE * 3_600_000);
-  return due > now ? due : start;
 }
 
 export interface Payable {

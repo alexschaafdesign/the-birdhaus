@@ -25,7 +25,6 @@ import { FREQUENCY_LABEL } from './lead-rules.ts';
 import { chicagoDate } from './availability.ts';
 import { buildIcs } from './ics-out.ts';
 import { bandFree } from './free-sessions-data';
-import { dueText } from './payment-label.ts';
 import { isCleared, owedCents } from './prepay.ts';
 import { dollars, estimateCents, lengthLabel, rateCardLines, usualRateFor, type RateCardInput } from './estimate.ts';
 import { longDay, money, sessionLabel, shortDay, timeRange } from './format.ts';
@@ -597,7 +596,7 @@ export async function sendApprovedEmail(
 
 const WAYS = 'Card, Cash App or Venmo.';
 
-// "Wednesday 18 November, 6–9pm" + "$50, pay by Mon 16 Nov"
+// "Wednesday 18 November, 6–9pm" + "$50, any time before you come."
 async function sendPayEmail(
   list: AdminBooking[],
   m: { template: string; subject: string; intro: string; also?: string; was?: { start: Date; end: Date } },
@@ -615,11 +614,13 @@ async function sendPayEmail(
         : willBeFree.includes(b.id)
           ? 'Free once the 3 before it are paid.'
           : owed
-            ? `${money(owed)}, pay ${dueText(b.startsAt, b.dueAt, new Date())}`
+            ? b.startsAt > new Date()
+              ? `${money(owed)}, any time before you come.`
+              : `${money(owed)} to pay.`
             : 'All set, nothing to pay.';
     return { when: sessionLabel(b.startsAt, b.endsAt), was: was ? `Moved from ${was}.` : '', pay };
   });
-  const after = "Once it's paid I'll send the address and how to get in.";
+  const after = "Once that's in, I'll send over the address and how to get in.";
   const html = bandEmail(m.intro, [
     emailP(esc(hi)),
     emailP(esc(m.intro)),
@@ -653,23 +654,23 @@ async function sendPayToConfirmEmail(list: AdminBooking[], was?: { start: Date; 
   const ok = await sendPayEmail(list, {
     template: 'rehearsal-pay-to-confirm',
     subject: one
-      ? `Approved, pay to lock it in: ${shortLabel(list[0].startsAt, list[0].endsAt)}`
-      : `Approved, pay to lock them in: ${list.length} rehearsals`,
-    intro: one ? "That time works. I'm holding it for you, just pay to lock it in:" : "Those times work. I'm holding them for you, just pay for each one to lock it in:",
+      ? `You're good for ${shortLabel(list[0].startsAt, list[0].endsAt)}`
+      : `You're good for ${list.length} rehearsals at the BIRDHAUS`,
+    intro: one ? "That time works, it's yours:" : "Those times work, they're all yours:",
     was,
   });
   if (ok) await markEmailed(list.map((b) => b.id), 'band');
   return ok;
 }
 
-// The day before it's due (daily job).
+// The day before the session (daily job).
 export async function sendPayReminderEmail(ids: number[]): Promise<boolean> {
   const list = (await bookingsByIds(ids)).filter((b) => !isCleared(b));
   if (list.length === 0) return false;
   const ok = await sendPayEmail(list, {
     template: 'rehearsal-pay-reminder',
-    subject: `Payment due: rehearsal ${shortLabel(list[0].startsAt, list[0].endsAt)}`,
-    intro: list.length === 1 ? 'Quick reminder, this one still needs paying:' : 'Quick reminder, these still need paying:',
+    subject: `Your rehearsal tomorrow: ${shortLabel(list[0].startsAt, list[0].endsAt)}`,
+    intro: "You're in the basement tomorrow. Here's the link to pay, whenever you get a minute:",
   });
   if (ok) await sql`update rehearsal_bookings set pay_reminder_sent_at = now() where id in ${sql(list.map((b) => b.id))}`;
   return ok;
@@ -733,7 +734,7 @@ export async function sendPaidEmail(ids: number[]): Promise<boolean> {
   return next.length ? sendApprovedEmail(next.map((b) => b.id), { paid: true }) : false;
 }
 
-// Not paid by the due date -> Alex, who decides (daily job).
+// Still not paid the morning of the session -> Alex, who decides (daily job).
 export async function sendOverdueEmail(ids: number[]): Promise<boolean> {
   const list = (await bookingsByIds(ids)).filter((b) => !isCleared(b));
   if (list.length === 0) return false;
@@ -743,7 +744,7 @@ export async function sendOverdueEmail(ids: number[]): Promise<boolean> {
     release: reviewUrl(signLink({ a: 'release', b: b.id }, secret)),
     stand: reviewUrl(signLink({ a: 'letstand', b: b.id }, secret)),
   }));
-  const intro = `${list.length === 1 ? "This session hasn't" : "These sessions haven't"} been paid for and ${list.length === 1 ? "it's" : "they're"} due. Nothing is cancelled unless you release it.`;
+  const intro = `${list.length === 1 ? "This session is today and hasn't" : "These sessions are today and haven't"} been paid for yet. Nothing is cancelled unless you release it.`;
   const html = emailDocument({
     variant: 'admin',
     preheader: rows.map((r) => r.line).join('; '),

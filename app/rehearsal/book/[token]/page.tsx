@@ -135,8 +135,8 @@ export default async function RehearsalBookingPage({
       catalogueId: b.catalogueId,
       when: `${shortDay(b.startsAt)} · ${timeRange(b.startsAt, b.endsAt)}`,
       owedCents: owed(b),
-      due: `Pay ${dueText(b.startsAt, b.dueAt, now)}`,
-      late: !b.dueAt || b.dueAt <= now,
+      due: `Pay ${dueText(b.startsAt, now)}`,
+      late: b.startsAt <= now,
     }));
 
   // Venmo they say they've sent, one entry per payment, until Alex checks it.

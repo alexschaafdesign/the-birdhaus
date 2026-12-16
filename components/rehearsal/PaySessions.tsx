@@ -12,7 +12,7 @@ export interface PayableView {
   catalogueId: string;
   when: string; // "Wed 16 Dec · 6–9pm"
   owedCents: number;
-  due: string; // "Pay by Mon 14 Dec"
+  due: string; // "Pay before you come"
   late: boolean;
 }
 
@@ -129,7 +129,7 @@ export default function PaySessions({
       {sessions.length > 0 && (
         <>
           <p className="text-body-3">
-            Pay to lock in your sessions.{!hasAddress && ' You’ll get the address and door code once one is paid.'}
+            Here’s what’s left to pay.{!hasAddress && ' You’ll get the address and door code once one is paid.'}
           </p>
           <ul className="divide-surface-ink/20 border-surface-ink/20 divide-y border-y">
             {sessions.map((s) => (

@@ -4,7 +4,7 @@ import { chicagoDate, spanFits } from './availability.ts';
 import { bufferClash, lockBookings } from './booking-lock';
 import { syncFree } from './free-sessions-data';
 import { closeOpenPayments } from './payment-links';
-import { dueAt, prepayPrice } from './prepay.ts';
+import { prepayPrice } from './prepay.ts';
 import { occurrenceStarts, type Freq, type SeriesRule } from './series.ts';
 
 // Approved series keep going past the booking window. Each daily run (and
@@ -104,11 +104,11 @@ export async function extendSeries(opts: { now?: Date; seriesIds?: number[] } = 
           const [r] = await tx<{ catalogueId: string }[]>`
           insert into rehearsal_bookings
             (band_id, starts_at, ends_at, status, expires_at, decided_at, price_cents, payment_method,
-             note, gear_needed, gear_notes, request_key, series_id, band_emailed_at, prepay, due_at)
+             note, gear_needed, gear_notes, request_key, series_id, band_emailed_at, prepay)
           values
             (${s.bandId}, ${start}, ${end}, 'confirmed', ${now}, ${now},
              ${s.prepay ? prepayPrice(s.blockMinutes, s.specialRateCents, settings) : s.priceCents}, ${s.prepay ? 'square' : s.paymentMethod}, '', ${s.gearNeeded}::text[], ${s.gearNotes},
-             ${s.requestKey}, ${s.id}, ${now}, ${s.prepay}, ${s.prepay ? dueAt(start, now) : null})
+             ${s.requestKey}, ${s.id}, ${now}, ${s.prepay})
           returning catalogue_id as "catalogueId"
           `;
           return r;

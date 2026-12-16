@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { afterRefund, allocateRefund, dueAt, isCleared, owedCents, prepayPrice, settledStatus } from './prepay.ts';
+import { afterRefund, allocateRefund, isCleared, owedCents, prepayPrice, settledStatus } from './prepay.ts';
 
 const RATES = { rateHourlyCents: 2000, ratePackages: [{ minutes: 180, cents: 5000 }] };
 const b = (over = {}) => ({
@@ -14,13 +14,6 @@ test('price: rate card, or the special rate', () => {
   assert.equal(prepayPrice(180, null, RATES), 5000);
   assert.equal(prepayPrice(180, 100, RATES), 100);
   assert.equal(prepayPrice(180, 0, RATES), 0);
-});
-
-test('due 48 hours before, or at the start when approved later', () => {
-  const start = new Date('2027-01-10T18:00:00Z');
-  assert.equal(dueAt(start, new Date('2027-01-01T00:00:00Z')).toISOString(), '2027-01-08T18:00:00.000Z');
-  assert.equal(dueAt(start, new Date('2027-01-09T00:00:00Z')), start);
-  assert.equal(dueAt(start, new Date('2027-01-08T18:00:00Z')), start);
 });
 
 test('owed: only confirmed, unpaid prepay sessions', () => {

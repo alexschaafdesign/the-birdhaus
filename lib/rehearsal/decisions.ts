@@ -4,7 +4,7 @@ import { describeRule, type Freq } from './series.ts';
 import type { BookingKind } from './request-rules.ts';
 import { syncFreeForBookings } from './free-sessions-data';
 import { closeOpenPayments } from './payment-links';
-import { dueAt, settledStatus } from './prepay.ts';
+import { settledStatus } from './prepay.ts';
 
 // Admin-side reads and writes on rehearsal bookings: approve, decline, payment
 // status, and the lists the Requests and Bands screens show. Emails are sent
@@ -37,7 +37,6 @@ export interface AdminBooking {
   bandComped: boolean;
   paidCents: number;
   cardCents: number; // of that, paid through Square and not refunded: what Refund sends back
-  dueAt: Date | null;
   payWaivedAt: Date | null;
   refundWaivedAt: Date | null;
   // They say they've sent it on Venmo and Alex hasn't answered (venmo-claims.ts).
@@ -86,7 +85,7 @@ function select() {
              select coalesce(sum(pi.amount_cents - pi.refunded_cents), 0) from rehearsal_payment_items pi
              join rehearsal_payments p on p.id = pi.payment_id
              where pi.booking_id = b.id and p.square_payment_id is not null
-           ))::int as "cardCents", b.due_at as "dueAt", b.pay_waived_at as "payWaivedAt",
+           ))::int as "cardCents", b.pay_waived_at as "payWaivedAt",
            b.refund_waived_at as "refundWaivedAt", b.venmo_key as "venmoKey", b.venmo_cents as "venmoCents",
            b.venmo_said_at as "venmoSaidAt", b.note, b.gear_needed as "gearNeeded", b.gear_notes as "gearNotes",
            b.decline_reason as "declineReason", b.request_key as "requestKey",
@@ -168,17 +167,15 @@ export function groupByRequest(list: AdminBooking[]): AdminBooking[][] {
 export async function approveBookings(ids: number[], now = new Date()): Promise<number[]> {
   if (ids.length === 0) return [];
   const { approved, swapped } = await sql.begin(async (tx) => {
-    const rows = await tx<{ id: number; replacesBookingId: number | null; prepay: boolean; startsAt: Date; priceCents: number }[]>`
+    const rows = await tx<{ id: number; replacesBookingId: number | null; prepay: boolean; priceCents: number }[]>`
       update rehearsal_bookings
       set status = 'confirmed', decided_at = ${now}, updated_at = now()
       where id in ${sql(ids)} and status = 'pending' and expires_at > ${now} and starts_at > ${now}
-      returning id::int as id, replaces_booking_id::int as "replacesBookingId", prepay, starts_at as "startsAt",
+      returning id::int as id, replaces_booking_id::int as "replacesBookingId", prepay,
                 price_cents as "priceCents"
     `;
     const swapped: number[] = [];
     for (const r of rows) {
-      // From here on it's due (nothing happens for sessions paid the old way).
-      if (r.prepay) await tx`update rehearsal_bookings set due_at = ${dueAt(r.startsAt, now)} where id = ${r.id}`;
       if (!r.replacesBookingId) continue;
       const [o] = await tx<
         { status: BookingStatus; paymentStatus: PaymentStatus; paymentProvider: PaymentMethod | null; paymentRef: string | null; paidAt: Date | null; paidCents: number; payWaivedAt: Date | null; venmoKey: string | null; venmoCents: number | null; venmoSaidAt: Date | null }[]
