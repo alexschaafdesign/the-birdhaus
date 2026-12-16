@@ -113,7 +113,6 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 // Shown on every band's page for day-of problems (door, gear, running late).
 const ALEX_PHONE = '920-809-5713';
 const FOCUS = 'focus-visible:outline-accent-red focus-visible:outline-2 focus-visible:outline-offset-2';
-const SOFT = " — or whatever works, we'll sort it out";
 // Gear picks are hidden on the review sheet for now (just the note). The
 // band's last gear choice is still sent, so admin and emails are unchanged.
 const SHOW_GEAR = false;
@@ -1676,7 +1675,7 @@ export default function BookingView(props: BookingViewProps) {
                     ) : props.rates && !props.paymentsEnabled && (
                       <span className="text-data-caption-13 opacity-70">
                         {estimateLine(i.minutes, props.rates)}
-                        {props.paysOnline ? '. You’ll pay online once Alex approves.' : SOFT}
+                        {props.paysOnline ? '. You’ll pay online once Alex approves.' : ''}
                       </span>
                     )}
                     {props.freeCards.some((c) => c.minutes === i.minutes && c.available > 0) && (
