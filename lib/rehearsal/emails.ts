@@ -25,6 +25,7 @@ import { getLead, leadSummary } from './leads';
 import { FREQUENCY_LABEL } from './lead-rules.ts';
 import { chicagoDate } from './availability.ts';
 import { buildIcs } from './ics-out.ts';
+import { KEYPAD_HOW_TO } from './door.ts';
 import { bandFree } from './free-sessions-data';
 import { owedCents } from './prepay.ts';
 import { dollars, estimateCents, lengthLabel, rateCardLines, usualRateFor, type RateCardInput } from './estimate.ts';
@@ -238,7 +239,7 @@ const TOUR_INTRO =
   "Come by and check out the basement — I'll show you around, you can see the gear and the room, and we can figure out times that'd work if you want to rehearse.";
 
 // How a band gets in, in the confirmation and the day-before reminder, with
-// its own door code under it when it has one. Alex's wording.
+// its own door code and the keypad how-to under it when it has one. Alex's wording.
 const ENTRY =
   "The entrance is the BACK DOOR - if you can go around the left side of the house into the backyard, and then use the back door that'd be great -- just give it a knock, or use your door code and come right in.";
 
@@ -525,7 +526,7 @@ export async function sendApprovedEmail(
     ...sessions.map(([first, ...rest]) => emailP([`<strong>${esc(first)}</strong>`, ...rest.map(esc)].join('<br>'))),
     where ? emailP(`<strong>Where:</strong> ${esc(where)}`) : '',
     emailP(esc(ENTRY)),
-    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) : '',
+    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) + emailP(esc(KEYPAD_HOW_TO)) : '',
     freeLine ? emailP(esc(freeLine)) : '',
     total
       ? emailP(esc(total)) +
@@ -549,7 +550,7 @@ export async function sendApprovedEmail(
       ...(where ? [`Where: ${where}`, ''] : []),
       ENTRY,
       '',
-      ...(code ? [`Your door code: ${code}`, ''] : []),
+      ...(code ? [`Your door code: ${code}`, '', KEYPAD_HOW_TO, ''] : []),
       ...(freeLine ? [freeLine, ''] : []),
       ...(total
         ? [total, ...(link ? [`Card or Cash App: ${link}#pay`] : []), `Venmo: ${venmo}`, `Cash: ${cash}`, '']
@@ -769,7 +770,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
     sessions.map((x) => x.html).join(''),
     s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
     emailP(esc(arrival)),
-    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) : '',
+    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) + emailP(esc(KEYPAD_HOW_TO)) : '',
     emailP(link ? `Can't make it? ${emailLink(link, 'Cancel here')} or just let me know.` : "Can't make it? Just let me know."),
   ]);
   const text =
@@ -781,7 +782,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
       '',
       ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
       arrival,
-      ...(code ? [`Your door code: ${code}`] : []),
+      ...(code ? [`Your door code: ${code}`, KEYPAD_HOW_TO] : []),
       '',
       link ? `Can't make it? Cancel here: ${link} or just let me know.` : "Can't make it? Just let me know.",
       '',

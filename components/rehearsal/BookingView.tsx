@@ -8,6 +8,7 @@ import { describeRule, occurrenceStarts, type Freq, type SeriesRule } from '@/li
 import { TOUR_MINUTES, planRequest, type BookingKind, type RequestItem } from '@/lib/rehearsal/request-rules';
 import { changeLengths, onGrid, startOptions, subtract } from '@/lib/rehearsal/availability';
 import { dollars, estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
+import { KEYPAD_HOW_TO } from '@/lib/rehearsal/door';
 import type { FreeCard } from '@/lib/rehearsal/free-sessions';
 import type { PaymentLabel, PaymentTone } from '@/lib/rehearsal/payment-label';
 import PaySessions, { type PayableView } from './PaySessions';
@@ -1131,11 +1132,7 @@ export default function BookingView(props: BookingViewProps) {
               <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
                 <span className="text-data-overline-11 font-bold tracking-[--spacing(0.625)] uppercase">Door code</span>
                 <span className="text-header-1 font-bold tracking-wider break-all">{props.doorCode}</span>
-                <p className="text-body-3 basis-full leading-normal">
-                  Tap the keypad to wake it up, enter your code and then hit the lock icon (you can then lock it from the inside
-                  just by turning the main dial). When leaving, just tap the pad again to wake it up, then hit the lock icon --
-                  Please make sure it actually locks, sometimes its a little finicky.
-                </p>
+                <p className="text-body-3 basis-full leading-normal">{KEYPAD_HOW_TO}</p>
               </div>
             )}
             <span className="text-data-caption-13 opacity-70">For your booked sessions — please keep it to your band.</span>
