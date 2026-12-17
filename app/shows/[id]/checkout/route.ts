@@ -9,7 +9,7 @@ import { logBlocked, outboundAllowed } from '@/lib/staging';
 // link shows a "payment confirmed" receipt to everyone after its first sale — so
 // rather than sending buyers to a static per-tier link, the /tickets buttons
 // point here and we mint a fresh link per click, then 302 to it. Unlimited
-// buyers, and the order keeps the tier's catalog variation so getShowPurchases
+// buyers, and the order keeps the tier's catalog variation so the Square webhook
 // still reconciles who paid.
 //
 // The tier is identified by amount (cents) so we resolve the show's catalog

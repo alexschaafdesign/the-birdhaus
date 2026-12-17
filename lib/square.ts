@@ -282,7 +282,7 @@ export type FreshPaymentLink = { url: string; paymentLinkId: string; orderId: st
 // create reusable links (only the Square Dashboard can). So instead of storing
 // three static links per show, `/shows/[id]/checkout` calls this per click
 // and 302s the buyer to the fresh link — unlimited buyers, and the order keeps
-// its catalog `catalog_object_id` so getShowPurchases still matches by variation.
+// its catalog `catalog_object_id` so the Square webhook still matches by variation.
 // Returns undefined when Square sync is disabled (dev); throws on API error.
 export async function createTierPaymentLink(
   variationId: string,
@@ -293,7 +293,7 @@ export async function createTierPaymentLink(
   const locationId = requireEnv('SQUARE_LOCATION_ID');
   // Square's hosted checkout can't offer a quantity selector to the buyer, so the
   // count is baked into the order here (chosen on our /tickets page). Clamp to a
-  // sane 1..10 — quantity doesn't affect getShowPurchases, which matches by variation.
+  // sane 1..10 — quantity doesn't affect the webhook's matching, which goes by variation.
   const qty = Math.min(Math.max(Math.trunc(quantity) || 1, 1), 10);
   const res = await squareFetch<PaymentLinkResponse>(
     '/v2/online-checkout/payment-links',
@@ -444,7 +444,7 @@ export type RetrievedOrderLine = {
 
 // Retrieve one order's line items — the webhook uses this to map a payment back
 // to a show via the line items' catalog variation ids. Read-only, so it doesn't
-// check SQUARE_SYNC_ENABLED (same as getShowPurchases). Throws on API error so
+// check SQUARE_SYNC_ENABLED. Throws on API error so
 // the webhook can 500 and let Square retry.
 export async function retrieveOrderLines(orderId: string): Promise<RetrievedOrderLine[]> {
   const token = requireEnv('SQUARE_ACCESS_TOKEN');
@@ -469,105 +469,6 @@ export async function retrieveOrderLines(orderId: string): Promise<RetrievedOrde
   }));
 }
 
-export type ShowPurchase = {
-  email: string | null;
-  amountCents: number;
-  quantity: number;
-  variationId: string | null;
-  orderId: string;
-  purchasedAt: string;
-};
-
-// Read-only: who bought a donation for this show. Keyed off COMPLETED *payments*
-// (order state stays OPEN for payment-link checkouts, so it can't be filtered
-// on), then matched to the show via each order's line-item variation IDs. Never
-// throws — returns [] on any failure so the RSVP page degrades gracefully.
-export async function getShowPurchases(
-  variationIds: string[],
-  opts: { since?: Date; until?: Date } = {},
-): Promise<ShowPurchase[]> {
-  const token = process.env.SQUARE_ACCESS_TOKEN;
-  const locationId = process.env.SQUARE_LOCATION_ID;
-  if (!token || !locationId || variationIds.length === 0) return [];
-  const wanted = new Set(variationIds);
-  const authHeaders = { 'Square-Version': SQUARE_VERSION, Authorization: `Bearer ${token}` };
-
-  try {
-    // 1) COMPLETED payments in the window → { orderId, email, amountCents, createdAt }.
-    const beginTime = (opts.since ?? new Date(Date.now() - 180 * 86_400_000)).toISOString();
-    const payments: { orderId: string; email: string | null; amountCents: number; createdAt: string }[] = [];
-    let cursor: string | undefined;
-    do {
-      const url = new URL(`${SQUARE_BASE}/v2/payments`);
-      url.searchParams.set('location_id', locationId);
-      url.searchParams.set('begin_time', beginTime);
-      if (opts.until) url.searchParams.set('end_time', opts.until.toISOString());
-      url.searchParams.set('limit', '100');
-      if (cursor) url.searchParams.set('cursor', cursor);
-      const res = await fetch(url, { headers: authHeaders });
-      if (!res.ok) throw new Error(`list payments failed: ${res.status} ${await res.text()}`);
-      const data = (await res.json()) as {
-        payments?: { order_id?: string; status?: string; buyer_email_address?: string; amount_money?: { amount?: number }; created_at?: string }[];
-        cursor?: string;
-      };
-      for (const p of data.payments ?? []) {
-        if (p.status === 'COMPLETED' && p.order_id) {
-          payments.push({
-            orderId: p.order_id,
-            email: p.buyer_email_address ?? null,
-            amountCents: p.amount_money?.amount ?? 0,
-            createdAt: p.created_at ?? '',
-          });
-        }
-      }
-      cursor = data.cursor;
-    } while (cursor);
-    if (payments.length === 0) return [];
-
-    // 2) Retrieve those orders; note which ones contain one of this show's variations.
-    const orderIds = [...new Set(payments.map((p) => p.orderId))];
-    const matchedLineByOrder = new Map<string, { variationId: string; quantity: number }>();
-    for (let i = 0; i < orderIds.length; i += 100) {
-      const res = await fetch(`${SQUARE_BASE}/v2/orders/batch-retrieve`, {
-        method: 'POST',
-        headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ location_id: locationId, order_ids: orderIds.slice(i, i + 100) }),
-      });
-      if (!res.ok) throw new Error(`batch-retrieve orders failed: ${res.status} ${await res.text()}`);
-      const data = (await res.json()) as {
-        orders?: { id: string; line_items?: { catalog_object_id?: string; quantity?: string }[] }[];
-      };
-      for (const o of data.orders ?? []) {
-        for (const li of o.line_items ?? []) {
-          if (li.catalog_object_id && wanted.has(li.catalog_object_id)) {
-            matchedLineByOrder.set(o.id, {
-              variationId: li.catalog_object_id,
-              // Square sends quantity as a string; clamp garbage to 1.
-              quantity: Math.max(1, Math.trunc(Number(li.quantity)) || 1),
-            });
-            break;
-          }
-        }
-      }
-    }
-
-    // 3) Emit the payments whose order matched this show.
-    return payments
-      .filter((p) => matchedLineByOrder.has(p.orderId))
-      .map((p) => ({
-        email: p.email,
-        amountCents: p.amountCents,
-        quantity: matchedLineByOrder.get(p.orderId)?.quantity ?? 1,
-        variationId: matchedLineByOrder.get(p.orderId)?.variationId ?? null,
-        orderId: p.orderId,
-        purchasedAt: p.createdAt,
-      }));
-  } catch (err) {
-    console.error('[square] getShowPurchases failed', err);
-    return [];
-  }
-}
-
 export type ShowPurchaseMatches = {
   // Keyed by the RSVP's lowercased email; only includes RSVPs with a matching
   // purchase (by their own email or their manually-linked buyer_email).
@@ -580,44 +481,23 @@ export type ShowPurchaseMatches = {
 
 export type RsvpMatchInput = { email: string; buyerEmail?: string | null };
 
-// Matches this show's Square donation purchases to a set of RSVP emails. Extracted
-// from the RSVP admin page so the "email RSVPs who haven't bought" flow shares the
-// exact same matching (variation IDs + a tight time window around the show date).
-// Best-effort: returns empty matches if Square is off or the show was never synced.
+// Matches this show's ticket purchases to a set of RSVP emails. Shared by the
+// RSVPs tab, the door kiosk and the "email RSVPs who haven't bought" flow. Reads
+// our own records (ticket_purchases, written by the Square webhook), the same
+// source as the Shows list and Settlement. Refunded payments don't count.
 export async function getShowPurchaseMatches(
   showId: number,
   rsvps: RsvpMatchInput[],
 ): Promise<ShowPurchaseMatches> {
-  const empty: ShowPurchaseMatches = {
-    purchasesByEmail: {},
-    unmatchedBuyers: [],
-    paidEmails: new Set<string>(),
-  };
-
-  const links = await sql<{ variationId: string | null; createdAt: string }[]>`
-    select square_variation_id as "variationId", created_at as "createdAt"
-    from show_square_links
-    where show_id = ${showId}
+  const purchases = await sql<
+    { email: string | null; amountCents: number; quantity: number; purchasedAt: string }[]
+  >`
+    select buyer_email as email, amount_cents as "amountCents", quantity,
+      to_char(coalesce(payment_created_at, created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "purchasedAt"
+    from ticket_purchases
+    where show_id = ${showId} and status = 'completed'
+    order by coalesce(payment_created_at, created_at) desc
   `;
-  const variationIds = links.map((l) => l.variationId).filter((v): v is string => Boolean(v));
-  if (variationIds.length === 0) return empty;
-
-  const [show] = await sql<{ date: string }[]>`
-    select date::text as date from shows where id = ${showId}
-  `;
-  if (!show) return empty;
-
-  // Only scan payments from when the links were created through a few days after
-  // the show — keeps the Square sweep tight.
-  const earliest = links.reduce<string | null>(
-    (min, l) => (l.createdAt && (!min || l.createdAt < min) ? l.createdAt : min),
-    null,
-  );
-  const showMidnight = new Date(show.date + 'T00:00:00').getTime();
-  const since = earliest ? new Date(earliest) : new Date(showMidnight - 120 * 86_400_000);
-  const until = new Date(showMidnight + 3 * 86_400_000);
-
-  const purchases = await getShowPurchases(variationIds, { since, until });
 
   // Map both the RSVP's own email and its manually-linked buyer_email to the
   // RSVP's canonical (lowercased) email, so purchases land under the RSVP either way.

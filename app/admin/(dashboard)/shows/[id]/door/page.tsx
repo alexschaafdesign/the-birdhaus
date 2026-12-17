@@ -31,8 +31,7 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
   // time the host opens this tab.
   const doorToken = await getOrCreateDoorToken(showId);
 
-  // Match Square donation purchases to this show, then to people by email.
-  // Best-effort: returns empty matches if Square is off or the show was never synced.
+  // Match this show's ticket purchases (refunds left out) to people by email.
   const { purchasesByEmail, unmatchedBuyers } = await getShowPurchaseMatches(
     showId,
     rsvpSummary.rsvps.map((r) => ({ email: r.email, buyerEmail: r.buyer_email })),
