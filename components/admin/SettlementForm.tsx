@@ -434,9 +434,13 @@ interface SettlementFormProps {
   showId: number;
   bands: ShowBandPaidStatus[];
   initialValues: SettlementValues | null;
-  // Live advance ticket-sales total (dollars) from Square, or null when there are
-  // none. Used to pre-fill Square income and offer a one-click "apply" re-sync.
+  // Advance ticket sales (dollars, refunds left out), or null when none were ever
+  // sold. The page fills Square income from it until the show; after that the
+  // form offers a one-click "apply".
   advanceTicketSalesDollars?: number | null;
+  // Square income as last saved (null = no settlement yet), to flag when the
+  // form has moved on from what the PDF and Money pages use.
+  savedSquareIncome?: number | null;
   // The night's door headcount (RSVP check-ins + walk-ins), or null when nobody
   // was checked in. Pre-fills official attendance with the same "apply" hint.
   doorAttendance?: number | null;
@@ -506,6 +510,7 @@ export default function SettlementForm({
   bands: initialBands,
   initialValues,
   advanceTicketSalesDollars = null,
+  savedSquareIncome = null,
   doorAttendance = null,
   soundEngineerPhotos = {},
   soundEngineers = [],
@@ -1046,6 +1051,9 @@ export default function SettlementForm({
                         >
                           apply
                         </button>
+                      )}
+                      {savedSquareIncome !== null && Number(form.incomeSquare) !== savedSquareIncome && (
+                        <span className="basis-full">Last saved: {formatCurrency(savedSquareIncome)}</span>
                       )}
                     </p>
                   )
