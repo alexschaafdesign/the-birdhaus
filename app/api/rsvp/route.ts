@@ -4,6 +4,7 @@ import { getRsvpEmailCopy, getShowById, getTodayCentral } from '@/lib/shows';
 import { sendRsvpConfirmationEmail } from '@/lib/rsvp-email';
 import { upsertMailchimpSubscriber, getMailchimpConfigStatus } from '@/lib/mailchimp';
 import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
+import { RSVP_REF_COOKIE_MAX_AGE, rsvpRefCookieName, rsvpRefSecret, signRsvpRef } from '@/lib/rsvp-ref';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -81,9 +82,14 @@ export async function POST(request: Request) {
     returning id
   `;
 
+  // Signed reference to this RSVP (lib/rsvp-ref): on the confirmation email's
+  // donate link and in a cookie, so a later checkout is tied to this RSVP.
+  const secret = rsvpRefSecret();
+  const ref = secret ? signRsvpRef({ rsvpId: Number(rsvp.id), showId }, secret) : null;
+
   try {
     const copy = await getRsvpEmailCopy(showId);
-    await sendRsvpConfirmationEmail({ show, name, email, guests, copy });
+    await sendRsvpConfirmationEmail({ show, name, email, guests, copy, ref });
     await sql`update rsvps set confirmation_email_sent_at = now() where id = ${rsvp.id}`;
   } catch (err) {
     console.error('[rsvp] Failed to send confirmation email:', err);
@@ -109,5 +115,15 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ ok: true });
+  const res = NextResponse.json({ ok: true });
+  if (ref) {
+    res.cookies.set(rsvpRefCookieName(showId), ref, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: RSVP_REF_COOKIE_MAX_AGE,
+    });
+  }
+  return res;
 }

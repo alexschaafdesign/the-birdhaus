@@ -1,11 +1,9 @@
 import { getResendClient } from './email';
 import { emailFrom } from './email-sender';
-import { isOwnTicketsUrl } from './donation-tiers';
 import type { Show } from './shows';
 import { splitName } from './name';
-import { SITE_URL } from './site';
 import { emailDocument } from './email-layout';
-import { renderRsvpBlast } from './rsvp-blast';
+import { blastTicketLink, renderRsvpBlast } from './rsvp-blast';
 import { standardBody, STANDARD_SUBJECT, type ConfirmationCopy } from './confirmation-starter';
 import { renderConfirmationBody, renderConfirmationSubject, type ConfirmationVars } from './confirmation-render';
 
@@ -31,14 +29,12 @@ export function renderRsvpConfirmationEmail(
   name: string,
   // The party size RSVP'd, so the donate link opens /tickets at that quantity.
   guests = 1,
-  copy: ConfirmationCopy = {}
+  copy: ConfirmationCopy = {},
+  // Signed RSVP reference (lib/rsvp-ref), carried to checkout from the link.
+  ref: string | null = null
 ): { subject: string; html: string; text: string } {
   const formattedDate = formatShowDate(show.date);
-  // Off production lib/shows' guard may have turned a Square link into a
-  // relative /checkout path; an email needs it absolute.
-  const absTicketUrl = show.ticketUrl?.startsWith('/') ? `${SITE_URL}${show.ticketUrl}` : show.ticketUrl;
-  const ticketUrl =
-    absTicketUrl && guests > 1 && isOwnTicketsUrl(absTicketUrl) ? `${absTicketUrl}?qty=${guests}` : absTicketUrl;
+  const ticketUrl = blastTicketLink(show.ticketUrl, guests, ref) ?? undefined;
 
   const vars: ConfirmationVars = {
     text: {
@@ -124,17 +120,19 @@ export async function sendRsvpConfirmationEmail({
   email,
   guests = 1,
   copy,
+  ref = null,
 }: {
   show: Show;
   name: string;
   email: string;
   guests?: number;
   copy?: ConfirmationCopy;
+  ref?: string | null;
 }): Promise<void> {
   const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
-  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests, copy);
+  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests, copy, ref);
   const { error } = await getResendClient('rsvp-confirmation').emails.send({
     from,
     to: email,

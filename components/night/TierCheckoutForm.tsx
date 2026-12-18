@@ -18,6 +18,7 @@ export function TierCheckoutForm({
   amountCents,
   maxQty,
   defaultQty,
+  rsvpRef,
 }: {
   action: string;
   name: string;
@@ -25,6 +26,8 @@ export function TierCheckoutForm({
   maxQty: number;
   // The party size the buyer RSVP'd with (from ?qty=), else 1.
   defaultQty: number;
+  // Signed RSVP reference from an emailed link (lib/rsvp-ref), sent on to checkout.
+  rsvpRef?: string;
 }) {
   const [qty, setQty] = useState(Math.min(Math.max(1, defaultQty), maxQty));
 
@@ -37,6 +40,7 @@ export function TierCheckoutForm({
       className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 py-4"
     >
       <input type="hidden" name="tier" value={amountCents} />
+      {rsvpRef && <input type="hidden" name="r" value={rsvpRef} />}
       <span className="text-ui-nav-item-14 min-w-0 leading-[1.3] font-bold tracking-[--spacing(0.25)] uppercase">
         {name}
         <span className="text-surface-ink/60 block font-normal normal-case">{dollars(amountCents)} each</span>

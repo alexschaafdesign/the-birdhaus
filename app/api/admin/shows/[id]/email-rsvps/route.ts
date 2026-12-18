@@ -4,6 +4,7 @@ import { getShowPurchaseMatches } from '@/lib/square';
 import { sendRsvpBlast } from '@/lib/rsvp-email';
 import { blastTicketLink, hasLinkToken } from '@/lib/rsvp-blast';
 import { getShowById } from '@/lib/shows';
+import { rsvpRefSecret, signRsvpRef } from '@/lib/rsvp-ref';
 import { requireAdmin } from '@/lib/admin-session';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -64,6 +65,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const key = r.email.trim().toLowerCase();
     partySize.set(key, Math.max(partySize.get(key) ?? 1, r.guests || 1));
   }
+  const secret = rsvpRefSecret();
   const seen = new Set<string>();
   const recipients: { name: string; email: string; link: string | null }[] = [];
   const invalid: string[] = [];
@@ -77,7 +79,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       invalid.push(email);
       continue;
     }
-    recipients.push({ name: r.name, email, link: blastTicketLink(ticketUrl, partySize.get(key) ?? 1) });
+    // Each link carries that RSVP's signed reference (lib/rsvp-ref), so a
+    // purchase from it matches this RSVP whatever email Square ends up with.
+    const ref = secret ? signRsvpRef({ rsvpId: Number(r.id), showId }, secret) : null;
+    recipients.push({ name: r.name, email, link: blastTicketLink(ticketUrl, partySize.get(key) ?? 1, ref) });
   }
 
   if (recipients.length === 0) {

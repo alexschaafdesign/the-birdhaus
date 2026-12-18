@@ -287,6 +287,9 @@ export type FreshPaymentLink = { url: string; paymentLinkId: string; orderId: st
 export async function createTierPaymentLink(
   variationId: string,
   quantity = 1,
+  // From the RSVP this checkout came from (lib/rsvp-ref): Square's email field
+  // starts filled in, and the order is tagged so the webhook can link it.
+  rsvp?: { buyerEmail?: string | null; referenceId?: string | null },
 ): Promise<FreshPaymentLink | undefined> {
   if (!isSquareSyncEnabled()) return;
   const token = requireEnv('SQUARE_ACCESS_TOKEN');
@@ -306,7 +309,9 @@ export async function createTierPaymentLink(
         order: {
           location_id: locationId,
           line_items: [{ catalog_object_id: variationId, quantity: String(qty) }],
+          ...(rsvp?.referenceId ? { reference_id: rsvp.referenceId.slice(0, 40) } : {}),
         },
+        ...(rsvp?.buyerEmail ? { pre_populated_data: { buyer_email: rsvp.buyerEmail.slice(0, 256) } } : {}),
       }),
     },
     token,
@@ -442,14 +447,18 @@ export type RetrievedOrderLine = {
   totalCents: number | null;
 };
 
-// Retrieve one order's line items — the webhook uses this to map a payment back
-// to a show via the line items' catalog variation ids. Read-only, so it doesn't
-// check SQUARE_SYNC_ENABLED. Throws on API error so
-// the webhook can 500 and let Square retry.
-export async function retrieveOrderLines(orderId: string): Promise<RetrievedOrderLine[]> {
+// Retrieve one order: its line items (the webhook maps a payment back to a
+// show by their catalog variation ids) and its reference_id (checkout tags an
+// order that came from an RSVP `rsvp:<id>`, lib/rsvp-ref). Read-only, so it
+// doesn't check SQUARE_SYNC_ENABLED. Throws on API error so the webhook can 500
+// and let Square retry.
+export async function retrieveOrder(
+  orderId: string,
+): Promise<{ lines: RetrievedOrderLine[]; referenceId: string | null }> {
   const token = requireEnv('SQUARE_ACCESS_TOKEN');
   const data = await squareFetch<{
     order?: {
+      reference_id?: string;
       line_items?: {
         catalog_object_id?: string;
         quantity?: string;
@@ -461,12 +470,13 @@ export async function retrieveOrderLines(orderId: string): Promise<RetrievedOrde
     { method: 'GET' },
     token,
   );
-  return (data.order?.line_items ?? []).map((li) => ({
+  const lines = (data.order?.line_items ?? []).map((li) => ({
     catalogObjectId: li.catalog_object_id ?? null,
     // Square sends quantity as a string; clamp garbage to 1.
     quantity: Math.max(1, Math.trunc(Number(li.quantity)) || 1),
     totalCents: Number.isFinite(li.total_money?.amount) ? Number(li.total_money!.amount) : null,
   }));
+  return { lines, referenceId: data.order?.reference_id ?? null };
 }
 
 export type ShowPurchaseMatches = {

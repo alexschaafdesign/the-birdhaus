@@ -3,7 +3,8 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { sql } from '@/lib/db';
 import { recordPayment, recordRefund } from '@/lib/rehearsal/payments';
-import { retrieveOrderLines } from '@/lib/square';
+import { retrieveOrder } from '@/lib/square';
+import { rsvpIdFromOrderReference } from '@/lib/rsvp-ref';
 import { sendTicketConfirmationEmail } from '@/lib/ticket-email';
 import { SITE_URL } from '@/lib/site';
 
@@ -134,8 +135,12 @@ export async function POST(request: Request) {
   // used to skew both shows' settlements. A transient retrieve failure gets a
   // 500 so Square redelivers and we pick the rows up on a later attempt.
   let matches: { showId: number; variationId: string; quantity: number; amountCents: number }[] = [];
+  // `rsvp:<id>` when checkout came from an RSVP (lib/rsvp-ref).
+  let orderReference: string | null = null;
   try {
-    const lines = await retrieveOrderLines(payment.order_id);
+    const order = await retrieveOrder(payment.order_id);
+    orderReference = order.referenceId;
+    const lines = order.lines;
     const variationIds = lines.map((l) => l.catalogObjectId).filter((v): v is string => Boolean(v));
     if (variationIds.length > 0) {
       const rows = await sql<{ showId: number; variationId: string }[]>`
@@ -191,6 +196,27 @@ export async function POST(request: Request) {
       )
       on conflict (square_payment_id, square_variation_id) do nothing
     `;
+  }
+
+  // Checkout tagged this order with the RSVP it came from: if the buyer paid
+  // under another email (wallet address, typo), link that email to the RSVP,
+  // the same as "match to RSVP" on the RSVPs tab. Never overwrites a link
+  // already made, and never fails the webhook: the purchase is recorded above,
+  // and the RSVPs tab can still match it by hand.
+  const rsvpId = rsvpIdFromOrderReference(orderReference);
+  const paidEmail = payment.buyer_email_address?.trim().toLowerCase();
+  if (rsvpId !== null && paidEmail) {
+    try {
+      await sql`
+        update rsvps set buyer_email = ${paidEmail}
+        where id = ${rsvpId}
+          and show_id in ${sql(matches.map((m) => m.showId))}
+          and buyer_email is null
+          and lower(email) <> ${paidEmail}
+      `;
+    } catch (err) {
+      console.error(`[square-webhook] linking payment ${payment.id} to rsvp ${rsvpId} failed`, err);
+    }
   }
 
   // A new sale may have crossed the show's ticket cap — regenerate the (static)

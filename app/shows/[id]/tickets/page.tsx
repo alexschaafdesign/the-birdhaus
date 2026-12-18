@@ -10,6 +10,7 @@ import { Panel, StatusNotice } from '@/components/night/NightParts';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { FORM } from '@/components/night/form';
 import { TierCheckoutForm } from '@/components/night/TierCheckoutForm';
+import { rsvpRefSecret, verifyRsvpRef } from '@/lib/rsvp-ref';
 import { getDonationTiers, maxCheckoutQty } from '@/lib/donation-tiers';
 
 // Donation-tier picker (2027 frame). Ticket URL points here; each button opens
@@ -35,7 +36,7 @@ export default async function TicketsPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ checkout_error?: string; sold_out?: string; left?: string; checkout?: string; qty?: string }>;
+  searchParams: Promise<{ checkout_error?: string; sold_out?: string; left?: string; checkout?: string; qty?: string; r?: string }>;
 }) {
   // The segment is a catalogue id or an old slug (Phase 3 turns slugs into
   // 308s to the id); the ticket code below still keys on the slug.
@@ -98,7 +99,12 @@ export default async function TicketsPage({
   // than remain; the sold-out state itself is derived from live availability below.
   // `checkout=disabled` is where /checkout sends everyone off production
   // (lib/staging.ts); ignored on production, where checkout runs.
-  const { checkout_error: checkoutError, left: leftParam, checkout, qty: qtyParam } = await searchParams;
+  const { checkout_error: checkoutError, left: leftParam, checkout, qty: qtyParam, r: refParam } = await searchParams;
+  // A signed RSVP reference from an emailed donate link (lib/rsvp-ref): passed
+  // on to checkout only if it's genuine and for this show.
+  const refSecret = rsvpRefSecret();
+  const verifiedRef = refSecret ? verifyRsvpRef(refParam, refSecret) : null;
+  const rsvpRef = verifiedRef && verifiedRef.showId === Number(show.id) ? refParam : undefined;
   // The party size from the RSVP (success panel / confirmation email link):
   // every tier's quantity starts there instead of at 1.
   const partySize = Number.parseInt(qtyParam ?? '', 10);
@@ -183,6 +189,7 @@ export default async function TicketsPage({
                     amountCents={tier.amountCents}
                     maxQty={maxQty}
                     defaultQty={defaultQty}
+                    rsvpRef={rsvpRef}
                   />
                 </li>
               ))}

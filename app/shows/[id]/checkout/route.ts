@@ -1,9 +1,17 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import { sql } from '@/lib/db';
 import { claimAlertSlot, sendAdminAlertEmail } from '@/lib/alerts';
 import { createTierPaymentLink, isSquareSyncEnabled } from '@/lib/square';
 import { getTicketAvailability, slugForShowParam } from '@/lib/shows';
 import { logBlocked, outboundAllowed } from '@/lib/staging';
+import {
+  RSVP_REF_COOKIE_MAX_AGE,
+  rsvpOrderReference,
+  rsvpRefCookieName,
+  rsvpRefSecret,
+  verifyRsvpRef,
+} from '@/lib/rsvp-ref';
 
 // On-demand Square checkout. Square API payment links are single-use — a stored
 // link shows a "payment confirmed" receipt to everyone after its first sale — so
@@ -80,6 +88,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (remaining !== null && remaining < quantity) {
       const back = new URL(`/shows/${slug}/tickets`, request.url);
       back.searchParams.set(remaining <= 0 ? 'sold_out' : 'left', String(Math.max(0, remaining)));
+      // Keep an emailed link's RSVP reference for the retry.
+      const r = searchParams.get('r');
+      if (r) back.searchParams.set('r', r);
       return NextResponse.redirect(back, 302);
     }
   }
@@ -100,12 +111,45 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return errorRedirect();
   }
 
+  // The RSVP this checkout came from (lib/rsvp-ref): `?r=` from an emailed
+  // link, else this browser's cookie from when it RSVP'd. Either must be
+  // genuine and for this show. Prefills Square's email and tags the order so
+  // the webhook ties the payment to the RSVP whatever email it's made under.
+  const secret = rsvpRefSecret();
+  // ids come back from Postgres as strings (bigint); refs carry numbers.
+  const showId = Number(row.showId);
+  const cookieName = rsvpRefCookieName(showId);
+  const refParam = searchParams.get('r');
+  const fromParam = secret ? verifyRsvpRef(refParam, secret) : null;
+  const ref =
+    (fromParam?.showId === showId ? fromParam : null) ??
+    (secret ? verifyRsvpRef((await cookies()).get(cookieName)?.value, secret) : null);
+  let rsvp: { buyerEmail: string; referenceId: string } | undefined;
+  if (ref && ref.showId === showId) {
+    const [r] = await sql<{ email: string }[]>`
+      select email from rsvps where id = ${ref.rsvpId} and show_id = ${showId}
+    `;
+    if (r) rsvp = { buyerEmail: r.email, referenceId: rsvpOrderReference(ref.rsvpId) };
+  }
+
   try {
-    const link = await createTierPaymentLink(row.variationId, quantity);
+    const link = await createTierPaymentLink(row.variationId, quantity, rsvp);
     if (!link) {
       return errorRedirect();
     }
-    return NextResponse.redirect(link.url, 302);
+    const res = NextResponse.redirect(link.url, 302);
+    // Came from an emailed link: remember it on this browser too, so a later
+    // purchase here is tied to the same RSVP.
+    if (rsvp && fromParam?.showId === showId && refParam) {
+      res.cookies.set(cookieName, refParam, {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production',
+        path: '/',
+        maxAge: RSVP_REF_COOKIE_MAX_AGE,
+      });
+    }
+    return res;
   } catch (err) {
     console.error(`[square] on-demand checkout failed for ${slug} tier ${amount}`, err);
     // Alert the admin (max one email/hour across all lambdas) — a mint failure

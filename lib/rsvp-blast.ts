@@ -21,12 +21,19 @@ export function hasLinkToken(text: string): boolean {
 }
 
 // A show's ticket link as an email needs it: absolute (off production
-// lib/staging may have made it a relative path), and our own /tickets page
-// opens at the person's party size.
-export function blastTicketLink(ticketUrl: string | null | undefined, guests = 1): string | null {
+// lib/staging may have made it a relative path). Our own /tickets page opens at
+// the person's party size and carries their signed RSVP reference
+// (lib/rsvp-ref) on to checkout; any other link is left as it is.
+export function blastTicketLink(
+  ticketUrl: string | null | undefined,
+  guests = 1,
+  ref: string | null = null,
+): string | null {
   if (!ticketUrl) return null;
   const abs = ticketUrl.startsWith('/') ? `${SITE_URL}${ticketUrl}` : ticketUrl;
-  return guests > 1 && /\/tickets\/?$/.test(abs) ? `${abs}?qty=${guests}` : abs;
+  if (!/\/tickets\/?$/.test(abs)) return abs;
+  const params = [guests > 1 ? `qty=${guests}` : null, ref ? `r=${encodeURIComponent(ref)}` : null].filter(Boolean);
+  return params.length > 0 ? `${abs}?${params.join('&')}` : abs;
 }
 
 export function renderRsvpBlast(
