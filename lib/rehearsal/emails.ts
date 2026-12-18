@@ -249,7 +249,7 @@ const TOUR_ARRIVAL =
   'House has a red roof, a little free library out front, and a pride flag in the front window. Just come to the front door.';
 
 // Tour approved (or moved by Alex) -> band.
-async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: Date }): Promise<boolean> {
+async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: Date }, message = ''): Promise<boolean> {
   const s = await getRehearsalSettings();
   const band = await bandContact(b.bandId);
   const link = await liveLink(b.bandId);
@@ -260,6 +260,7 @@ async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: 
   const html = bandEmail(`Tour: ${shortLabel(b.startsAt, b.endsAt)}`, [
     emailP(esc(hi)),
     emailP(esc(TOUR_INTRO)),
+    message ? paragraphs(message) : '',
     emailP(`<strong>${esc(when)}</strong>${moved ? `<br>${esc(moved)}` : ''}`),
     s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
     emailP(esc(TOUR_ARRIVAL)),
@@ -272,6 +273,7 @@ async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: 
       '',
       TOUR_INTRO,
       '',
+      ...(message ? [message, ''] : []),
       when,
       ...(moved ? [moved] : []),
       '',
@@ -456,16 +458,18 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
 // The one email a band gets when Alex confirms: when, where, what it costs and
 // how to pay. The wording is Alex's, so it's hardcoded (lower-case "hey" too).
 // `was`: Alex moved this one booking in place (admin Edit), so there's no
-// replaced booking to read the old time from.
+// replaced booking to read the old time from. `message`: Alex's own note from
+// Approve, shown under the intro line.
 export async function sendApprovedEmail(
   ids: number[],
-  opts: { was?: { start: Date; end: Date } } = {},
+  opts: { was?: { start: Date; end: Date }; message?: string } = {},
 ): Promise<boolean> {
+  const message = (opts.message ?? '').trim();
   const list = (await bookingsByIds(ids)).filter((b) => b.status === 'confirmed');
   if (list.length === 0) return false;
   if (allTours(list)) {
     const sent: boolean[] = [];
-    for (const b of list) sent.push(await sendTourApprovedEmail(b, opts.was));
+    for (const b of list) sent.push(await sendTourApprovedEmail(b, opts.was, message));
     return sent.every(Boolean);
   }
   const movedFrom = (b: AdminBooking) =>
@@ -523,6 +527,7 @@ export async function sendApprovedEmail(
   const html = bandEmail(`${intro} ${when}`, [
     emailP(esc(hi)),
     emailP(esc(intro)),
+    message ? paragraphs(message) : '',
     ...sessions.map(([first, ...rest]) => emailP([`<strong>${esc(first)}</strong>`, ...rest.map(esc)].join('<br>'))),
     where ? emailP(`<strong>Where:</strong> ${esc(where)}`) : '',
     emailP(esc(ENTRY)),
@@ -546,6 +551,7 @@ export async function sendApprovedEmail(
       '',
       intro,
       '',
+      ...(message ? [message, ''] : []),
       ...sessions.flatMap((x) => [...x, '']),
       ...(where ? [`Where: ${where}`, ''] : []),
       ENTRY,
