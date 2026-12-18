@@ -169,6 +169,12 @@ export default async function TicketsPage({
             No ticket is required for entry: donate online now, or pay what you can at the door. Pick whatever
             works for you.
           </p>
+          {availability.highDemand && (
+            <p className="text-body-3 leading-normal">
+              More people have RSVP&apos;d than we have room for, so a free RSVP doesn&apos;t hold a spot. An
+              advance donation does.
+            </p>
+          )}
           {capped && remaining !== null && (
             <p className="text-body-3 text-accent-red font-bold">
               {remaining} spot{remaining === 1 ? '' : 's'} left online.

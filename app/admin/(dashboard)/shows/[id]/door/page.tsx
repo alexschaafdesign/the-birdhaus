@@ -27,6 +27,18 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
 
   const rsvpSummary = await getRsvpsForShow(showId);
 
+  // The latest RSVP blast to each audience, for the composer's "last sent".
+  const blasts = await sql<
+    { audience: 'all' | 'not-bought'; subject: string; sentCount: number; sentAt: string }[]
+  >`
+    select distinct on (audience) audience, subject, sent_count as "sentCount",
+      to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "sentAt"
+    from rsvp_blasts
+    where show_id = ${showId}
+    order by audience, created_at desc
+  `;
+  const lastBlasts = Object.fromEntries(blasts.map((b) => [b.audience, b]));
+
   // Lazily mint the kiosk token so the "Door check-in" link resolves the first
   // time the host opens this tab.
   const doorToken = await getOrCreateDoorToken(showId);
@@ -46,6 +58,7 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
       showDate={show.date}
       ticketLimit={show.ticket_limit}
       hasTicketLink={show.has_ticket_link}
+      lastBlasts={lastBlasts}
       doorToken={doorToken}
       {...rsvpSummary}
       purchasesByEmail={purchasesByEmail}

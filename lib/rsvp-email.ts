@@ -30,8 +30,15 @@ export function renderRsvpConfirmationEmail(
   // The party size RSVP'd, so the donate link opens /tickets at that quantity.
   guests = 1,
   copy: ConfirmationCopy = {},
-  // Signed RSVP reference (lib/rsvp-ref), carried to checkout from the link.
-  ref: string | null = null
+  {
+    ref = null,
+    spotsLeft = null,
+  }: {
+    // Signed RSVP reference (lib/rsvp-ref), carried to checkout from the link.
+    ref?: string | null;
+    // More RSVPs than room (lib/high-demand): the spots still open online.
+    spotsLeft?: number | null;
+  } = {}
 ): { subject: string; html: string; text: string } {
   const formattedDate = formatShowDate(show.date);
   const ticketUrl = blastTicketLink(show.ticketUrl, guests, ref) ?? undefined;
@@ -53,6 +60,7 @@ export function renderRsvpConfirmationEmail(
       note: copy.note,
       hasTimes: Boolean(show.doorsTime && show.showTime),
       hasTickets: Boolean(ticketUrl),
+      spotsLeft,
     });
   const { html, text } = renderConfirmationBody(template, vars);
   return {
@@ -121,6 +129,7 @@ export async function sendRsvpConfirmationEmail({
   guests = 1,
   copy,
   ref = null,
+  spotsLeft = null,
 }: {
   show: Show;
   name: string;
@@ -128,11 +137,12 @@ export async function sendRsvpConfirmationEmail({
   guests?: number;
   copy?: ConfirmationCopy;
   ref?: string | null;
+  spotsLeft?: number | null;
 }): Promise<void> {
   const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
-  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests, copy, ref);
+  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests, copy, { ref, spotsLeft });
   const { error } = await getResendClient('rsvp-confirmation').emails.send({
     from,
     to: email,

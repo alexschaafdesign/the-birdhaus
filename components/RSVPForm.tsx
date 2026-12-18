@@ -51,6 +51,8 @@ const LOOK = {
   panel: 'border-surface-ink flex flex-col border-2 p-4 sm:p-6',
   title: 'text-header-4 mb-2 font-bold uppercase leading-[1.2]',
   intro: 'text-body-3 mb-5 leading-normal',
+  demand: 'border-accent-red mb-4 border-2 p-3',
+  demandTitle: 'text-accent-red text-body-3 mb-1 font-bold uppercase',
   success: 'border-surface-ink text-body-3 border-2 p-4 leading-normal',
   upsell: 'bg-surface-ink text-surface-paper p-5',
   upsellTitle: 'text-body-3 mb-1 font-bold uppercase',
@@ -86,6 +88,10 @@ export type RsvpDonation = {
   tiers: DonationTier[];
   // Most tickets one checkout may cover (10, or what's left under the cap).
   maxQty: number;
+  // Set when more people have RSVP'd than there's room for (lib/high-demand):
+  // the spots still open online. The form then says a free RSVP doesn't hold
+  // a spot and an advance donation does.
+  spotsLeft?: number | null;
 };
 
 const GUEST_OPTIONS = Array.from({ length: 10 }, (_, i) => String(i + 1));
@@ -116,6 +122,8 @@ export default function RSVPForm({
 
   const guests = Number(formData.guests);
   const offerTiers = donation && donation.tiers.length > 0 ? donation : null;
+  const spotsLeft = offerTiers?.spotsLeft ?? null;
+  const highDemand = spotsLeft !== null && spotsLeft > 0;
   const tooMany = Boolean(offerTiers && tier > 0 && guests > offerTiers.maxQty);
   // Honeypot — hidden from real users, only bots fill it. Sent to the server,
   // which silently drops any submission that has it set.
@@ -171,6 +179,19 @@ export default function RSVPForm({
   return (
     <div className={c.panel}>
       <h2 className={c.title}>RSVP for this show</h2>
+      {highDemand && (
+        <div className={c.demand} role="note">
+          <p className={c.demandTitle}>More RSVPs than room</p>
+          <p className="text-body-3 leading-normal">
+            More people have RSVP&apos;d than we have room for. A free RSVP gets you the address but
+            doesn&apos;t hold a spot. An advance donation does, and{' '}
+            <strong>
+              {spotsLeft} spot{spotsLeft === 1 ? ' is' : 's are'} still open online
+            </strong>
+            .
+          </p>
+        </div>
+      )}
       <p className={c.intro}>
         RSVP below to get the venue address and show details emailed to you.
         {!offerTiers && ticketUrl && (
@@ -198,7 +219,9 @@ export default function RSVPForm({
             <div className={c.upsell}>
               <p className={c.upsellTitle}>🎟 Want to guarantee your spot?</p>
               <p className={c.upsellText}>
-                RSVPs are first-come, first-served and the venue is small. Donating online in advance means you&apos;re in — no matter how packed it gets.
+                {highDemand
+                  ? 'More people have RSVP’d than we have room for, so your RSVP alone doesn’t hold a spot. Donating online in advance means you’re in.'
+                  : 'RSVPs are first-come, first-served and the venue is small. Donating online in advance means you’re in, no matter how packed it gets.'}
               </p>
               <a
                 href={offerTiers ? `${offerTiers.ticketsUrl}?qty=${submittedGuests}` : ticketUrl}
@@ -298,7 +321,11 @@ export default function RSVPForm({
                     onChange={() => setTier(0)}
                     className={c.checkbox}
                   />
-                  <span className="text-body-3">No, I&apos;ll pay what I can at the door</span>
+                  <span className="text-body-3">
+                    {highDemand
+                      ? 'No, I’ll pay what I can at the door (if there’s still room)'
+                      : 'No, I’ll pay what I can at the door'}
+                  </span>
                 </label>
                 {offerTiers.tiers.map((t) => (
                   <label key={t.amountCents} className={`${c.choice} ${tier === t.amountCents ? c.choiceOn : ''}`}>

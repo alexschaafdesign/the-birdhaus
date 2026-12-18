@@ -6,6 +6,7 @@ import { blastTicketLink, hasLinkToken } from '@/lib/rsvp-blast';
 import { getShowById } from '@/lib/shows';
 import { rsvpRefSecret, signRsvpRef } from '@/lib/rsvp-ref';
 import { requireAdmin } from '@/lib/admin-session';
+import { sql } from '@/lib/db';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -96,11 +97,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     button: audience === 'not-bought',
   });
 
+  // Logged for the composer's "last sent" line. Never fails the response: the
+  // emails are already out.
+  let sentAt: string | null = null;
+  if (sent > 0) {
+    try {
+      const [row] = await sql<{ sentAt: string }[]>`
+        insert into rsvp_blasts (show_id, audience, subject, sent_count)
+        values (${showId}, ${audience}, ${subject}, ${sent})
+        returning to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "sentAt"
+      `;
+      sentAt = row?.sentAt ?? null;
+    } catch (err) {
+      console.error(`[email-rsvps] logging blast for show ${showId} failed`, err);
+    }
+  }
+
   return NextResponse.json({
     sent,
     failed,
     recipientCount: recipients.length,
     invalid,
     audience,
+    sentAt,
   });
 }

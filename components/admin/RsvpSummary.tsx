@@ -5,6 +5,7 @@ import type { Rsvp, RsvpSummary as RsvpSummaryData } from '@/lib/rsvps';
 import { FORM } from '@/components/night/form';
 import { ADMIN_TYPE, FIELD_INLINE, Swatch, buttonClassName } from './ui';
 import { nonBuyerTemplate } from '@/lib/rsvp-blast-template';
+import { isHighDemand } from '@/lib/high-demand';
 
 const inputClass = FIELD_INLINE;
 const SMALL_BTN = `${buttonClassName('secondary', 's')} disabled:opacity-40`;
@@ -33,6 +34,8 @@ function dollars(cents: number): string {
   });
 }
 
+type LastBlast = { subject: string; sentCount: number; sentAt: string };
+
 interface EditForm {
   name: string;
   email: string;
@@ -46,6 +49,7 @@ export default function RsvpSummary({
   showDate,
   ticketLimit = null,
   hasTicketLink = false,
+  lastBlasts: initialLastBlasts = {},
   doorToken = null,
   rsvps: initialRsvps,
   purchasesByEmail = {},
@@ -58,6 +62,8 @@ export default function RsvpSummary({
   // The show sells through a ticket link: {link} and the non-buyers' donate
   // button point there (lib/rsvp-blast).
   hasTicketLink?: boolean;
+  // The latest blast to each audience (rsvp_blasts), for "last sent".
+  lastBlasts?: Partial<Record<'all' | 'not-bought', LastBlast>>;
   doorToken?: string | null;
   purchasesByEmail?: Record<string, { totalCents: number; count: number; quantity: number }>;
   unmatchedBuyers?: { email: string; amountCents: number; quantity: number; purchasedAt: string }[];
@@ -79,6 +85,7 @@ export default function RsvpSummary({
   const [blastSubject, setBlastSubject] = useState('');
   const [blastMessage, setBlastMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [lastBlasts, setLastBlasts] = useState(initialLastBlasts);
   const [blastResult, setBlastResult] = useState<{
     sent: number;
     failed: { email: string; error: string }[];
@@ -332,10 +339,9 @@ export default function RsvpSummary({
     win.document.close();
   }
 
-  // RSVP guests at or over the cap while it isn't sold out: free RSVPs promise
-  // more than there's room for, so non-buyers should hear that donating is
-  // what holds a spot.
-  const overCapacity = ticketLimit !== null && totalGuests >= ticketLimit && effectiveCount < ticketLimit;
+  // More RSVPs than room (lib/high-demand): non-buyers should hear that
+  // donating is what holds a spot.
+  const overCapacity = isHighDemand({ limit: ticketLimit, effective: effectiveCount, rsvpGuests: totalGuests });
 
   function fillTemplate() {
     const t = nonBuyerTemplate({
@@ -388,6 +394,12 @@ export default function RsvpSummary({
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || 'Failed to send');
       setBlastResult(body);
+      if (body?.sentAt && body.sent > 0) {
+        setLastBlasts((prev) => ({
+          ...prev,
+          [audience]: { subject: blastSubject.trim(), sentCount: body.sent, sentAt: body.sentAt },
+        }));
+      }
       if ((body?.failed?.length ?? 0) === 0) {
         setComposing(false);
         setBlastSubject('');
@@ -676,6 +688,14 @@ export default function RsvpSummary({
               </>
             )}
           </p>
+
+          {lastBlasts[audience] && (
+            <p className="text-data-caption-13 text-surface-ink border-accent-red border-l-2 pl-2">
+              <strong>Last sent to {audience === 'not-bought' ? 'non-buyers' : 'all RSVPs'}:</strong>{' '}
+              {formatSubmittedAt(lastBlasts[audience].sentAt)}, &ldquo;{lastBlasts[audience].subject}&rdquo; (
+              {lastBlasts[audience].sentCount} recipient{lastBlasts[audience].sentCount === 1 ? '' : 's'})
+            </p>
+          )}
 
           {audience === 'not-bought' && hasTicketLink && (
             <button
