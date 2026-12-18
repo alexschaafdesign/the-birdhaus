@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { sql } from '@/lib/db';
 import { getRsvpsForShow } from '@/lib/rsvps';
 import { getShowPurchaseMatches } from '@/lib/square';
 import { sendRsvpBlast } from '@/lib/rsvp-email';
+import { blastTicketLink, hasLinkToken } from '@/lib/rsvp-blast';
+import { getShowById } from '@/lib/shows';
 import { requireAdmin } from '@/lib/admin-session';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -12,8 +13,9 @@ function parseId(id: string): number | null {
   return Number.isInteger(parsed) ? parsed : null;
 }
 
-// One-off blast to everyone who RSVPed for a show. Guarded by proxy.ts admin
-// middleware (matches /api/admin/:path*), so no auth check is needed here.
+// One-off blast to everyone who RSVPed for a show, or only those who haven't
+// bought ({link} and the non-buyers' donate button: lib/rsvp-blast). Guarded by
+// proxy.ts admin middleware (matches /api/admin/:path*) and requireAdmin.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const denied = await requireAdmin();
   if (denied) return denied;
@@ -31,9 +33,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return NextResponse.json({ error: 'Subject and message are required' }, { status: 400 });
   }
 
-  const [show] = await sql<{ id: number }[]>`select id from shows where id = ${showId}`;
+  const show = await getShowById(showId);
   if (!show) {
     return NextResponse.json({ error: 'Show not found' }, { status: 404 });
+  }
+  // The donate link for {link} and the non-buyers' button: the show's own
+  // ticket link (guarded off production by lib/staging), or none.
+  const ticketUrl = show.ticketUrl ?? null;
+  if (hasLinkToken(message) && !ticketUrl) {
+    return NextResponse.json(
+      { error: 'This show has no ticket link, so {link} has nothing to point to. Remove it or set up tickets first.' },
+      { status: 400 },
+    );
   }
 
   const { rsvps } = await getRsvpsForShow(showId);
@@ -47,8 +58,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // Dedupe by lowercased email so someone who RSVPed twice only gets one copy,
   // drop anything that isn't a valid address, and (for not-bought) skip buyers.
+  // Party size for the link: the largest RSVP under that email.
+  const partySize = new Map<string, number>();
+  for (const r of rsvps) {
+    const key = r.email.trim().toLowerCase();
+    partySize.set(key, Math.max(partySize.get(key) ?? 1, r.guests || 1));
+  }
   const seen = new Set<string>();
-  const recipients: { name: string; email: string }[] = [];
+  const recipients: { name: string; email: string; link: string | null }[] = [];
   const invalid: string[] = [];
   for (const r of rsvps) {
     const email = r.email.trim();
@@ -60,14 +77,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       invalid.push(email);
       continue;
     }
-    recipients.push({ name: r.name, email });
+    recipients.push({ name: r.name, email, link: blastTicketLink(ticketUrl, partySize.get(key) ?? 1) });
   }
 
   if (recipients.length === 0) {
     return NextResponse.json({ sent: 0, failed: [], recipientCount: 0, invalid, audience });
   }
 
-  const { sent, failed } = await sendRsvpBlast({ recipients, subject, bodyText: message });
+  const { sent, failed } = await sendRsvpBlast({
+    recipients,
+    subject,
+    bodyText: message,
+    button: audience === 'not-bought',
+  });
 
   return NextResponse.json({
     sent,

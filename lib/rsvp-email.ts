@@ -4,7 +4,8 @@ import { isOwnTicketsUrl } from './donation-tiers';
 import type { Show } from './shows';
 import { splitName } from './name';
 import { SITE_URL } from './site';
-import { emailDocument, emailP, emailTextFooter } from './email-layout';
+import { emailDocument } from './email-layout';
+import { renderRsvpBlast } from './rsvp-blast';
 import { standardBody, STANDARD_SUBJECT, type ConfirmationCopy } from './confirmation-starter';
 import { renderConfirmationBody, renderConfirmationSubject, type ConfirmationVars } from './confirmation-render';
 
@@ -65,28 +66,6 @@ export function renderRsvpConfirmationEmail(
   };
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
-  );
-}
-
-// Renders an admin-authored plain-text blast: `{name}` (any case) becomes the
-// recipient's first name (or "there"); blank lines are paragraphs, single
-// newlines line breaks. Escaping happens after token substitution so a first
-// name with special chars stays safe. Returns the HTML and the
-// personalised plain text.
-export function renderRsvpBlast(name: string, bodyText: string): { html: string; text: string } {
-  const firstName = splitName(name).firstName || 'there';
-  const personalized = bodyText.replace(/\{name\}/gi, firstName);
-  const body = escapeHtml(personalized)
-    .split(/\n{2,}/)
-    .map((paragraph) => emailP(paragraph.replace(/\n/g, '<br>')))
-    .join('');
-  return { html: emailDocument({ body }), text: personalized + emailTextFooter() };
-}
-
 // Sends one custom message to every recipient via Resend's batch API (up to 100
 // per request, so we chunk). Each message is personalized, so the batch carries
 // distinct html per recipient. Returns a per-recipient failure list; a whole
@@ -96,10 +75,14 @@ export async function sendRsvpBlast({
   recipients,
   subject,
   bodyText,
+  button = false,
 }: {
-  recipients: { name: string; email: string }[];
+  // `link`: that person's donate link, for {link} and the button.
+  recipients: { name: string; email: string; link?: string | null }[];
   subject: string;
   bodyText: string;
+  // End each email with a donate button (non-buyers), unless {link} is used.
+  button?: boolean;
 }): Promise<{ sent: number; failed: { email: string; error: string }[] }> {
   const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
@@ -115,7 +98,7 @@ export async function sendRsvpBlast({
       from,
       to: r.email,
       subject,
-      ...renderRsvpBlast(r.name, bodyText),
+      ...renderRsvpBlast(r.name, bodyText, { link: r.link ?? null, button }),
     }));
 
     try {

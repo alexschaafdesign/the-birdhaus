@@ -18,9 +18,9 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
   if (!Number.isInteger(showId)) notFound();
 
   const [show] = await sql<
-    { id: number; title: string; date: string; ticket_limit: number | null }[]
+    { id: number; title: string; date: string; ticket_limit: number | null; has_ticket_link: boolean }[]
   >`
-    select id, title, date::text as date, ticket_limit
+    select id, title, date::text as date, ticket_limit, (ticket_url is not null and ticket_url <> '') as has_ticket_link
     from shows where id = ${showId}
   `;
   if (!show) notFound();
@@ -45,6 +45,7 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
       showTitle={show.title}
       showDate={show.date}
       ticketLimit={show.ticket_limit}
+      hasTicketLink={show.has_ticket_link}
       doorToken={doorToken}
       {...rsvpSummary}
       purchasesByEmail={purchasesByEmail}
