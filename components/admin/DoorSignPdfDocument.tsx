@@ -25,9 +25,9 @@ const QR_SIZE = 115;
 const QUIET = 4;
 
 const styles = StyleSheet.create({
-  page: { paddingTop: 24, paddingHorizontal: 45, fontFamily: 'CommitMono', color: 'black', backgroundColor: 'white' },
-  wordmark: { width: 378, height: 56.8, alignSelf: 'center' },
-  title: { fontSize: 62, lineHeight: 1, textAlign: 'center', marginTop: 11, marginBottom: 15 },
+  page: { paddingTop: 27, paddingHorizontal: 45, fontFamily: 'CommitMono', color: 'black', backgroundColor: 'white' },
+  wordmark: { position: 'absolute', left: 117, bottom: 37, width: 378, height: 56.8 },
+  title: { fontSize: 62, lineHeight: 1, textAlign: 'center', marginBottom: 18 },
   // width: breaks lines where the old sign did.
   p: { fontSize: 18.9, lineHeight: 1.12, marginBottom: 17, width: 500 },
   bold: { fontWeight: 700 },
@@ -35,7 +35,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 45,
     right: 45,
-    bottom: 42,
+    bottom: 101,
     height: 204,
     border: '1pt solid gray',
     borderRadius: 4,
@@ -112,11 +112,6 @@ export default function DoorSignPdfDocument({ sign }: { sign: DoorSign }) {
   return (
     <Document title={`Door sign: ${sign.catalogueId} ${sign.title}`}>
       <Page size="LETTER" style={styles.page}>
-        <Svg viewBox={mark.viewBox} style={styles.wordmark}>
-          {mark.paths.map((p, i) => (
-            <Path key={i} d={p.d} fill="black" fillRule={p.evenOdd ? 'evenodd' : 'nonzero'} />
-          ))}
-        </Svg>
         <Text style={styles.title}>ENTRY FEE</Text>
         <P bold>transparency! woohoo!</P>
         <P>As a DIY space, we can’t technically require tickets to get in, so we accept “donations” instead</P>
@@ -152,6 +147,11 @@ export default function DoorSignPdfDocument({ sign }: { sign: DoorSign }) {
           )}
         </View>
 
+        <Svg viewBox={mark.viewBox} style={styles.wordmark}>
+          {mark.paths.map((p, i) => (
+            <Path key={i} d={p.d} fill="black" fillRule={p.evenOdd ? 'evenodd' : 'nonzero'} />
+          ))}
+        </Svg>
         <Text style={styles.which}>{whichShowLine(sign)}</Text>
       </Page>
     </Document>
