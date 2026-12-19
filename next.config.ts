@@ -23,6 +23,11 @@ function songhausRedirects() {
 const noindex = isStaging() || !outboundAllowed();
 
 const nextConfig: NextConfig = {
+  // The door sign PDF reads these fonts from disk; nothing imports them, so the
+  // function bundle needs telling.
+  outputFileTracingIncludes: {
+    '/api/admin/shows/*/door-sign/pdf': ['./assets/fonts/commit-mono/*.ttf'],
+  },
   async headers() {
     if (!noindex) return [];
     return [{ source: '/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }];

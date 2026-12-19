@@ -15,7 +15,8 @@ import type { ComponentProps } from 'react';
 type Layout = 'horizontal' | 'short-tail';
 type Path = { d: string; evenOdd?: boolean };
 
-const ART: Record<Layout, { viewBox: string; paths: Path[] }> = {
+// Exported for the door sign PDF, which draws the same paths with react-pdf.
+export const ART: Record<Layout, { viewBox: string; paths: Path[] }> = {
   horizontal: {
     viewBox: '0 0 391.62 58.85',
     paths: [

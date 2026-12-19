@@ -19,7 +19,7 @@ import { bookingUrl } from './bands';
 import { clashesFor } from './availability-data';
 import { bookingsByIds, bookingsByRequest, markEmailed, repeatLabel, type AdminBooking } from './decisions';
 import { linkSecret, signLink } from './signed-links.ts';
-import { venmoMemo, venmoPayUrl } from './venmo.ts';
+import { venmoMemo, venmoPayUrl } from '../venmo.ts';
 import { describeRule, type Freq } from './series.ts';
 import { getLead, leadSummary } from './leads';
 import { FREQUENCY_LABEL } from './lead-rules.ts';
