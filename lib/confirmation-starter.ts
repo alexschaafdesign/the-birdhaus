@@ -34,9 +34,17 @@ type StarterInput = {
   hasTimes: boolean;
   /** The show has a donate link. */
   hasTickets: boolean;
+  /**
+   * More RSVPs than room (lib/high-demand): the spots still open online. The
+   * RSVP email's donate paragraph then says a free RSVP won't hold a spot.
+   */
+  spotsLeft?: number | null;
 };
 
-export function standardBody(kind: ConfirmationKind, { note, hasTimes, hasTickets }: StarterInput): string {
+export function standardBody(
+  kind: ConfirmationKind,
+  { note, hasTimes, hasTickets, spotsLeft = null }: StarterInput,
+): string {
   const shared = [...(note?.trim() ? [note.trim()] : []), LOCATION, ...(hasTimes ? [TIMES] : [])];
   if (kind === 'donation') {
     return [
@@ -56,7 +64,11 @@ export function standardBody(kind: ConfirmationKind, { note, hasTimes, hasTicket
     'hi {name}!',
     'Thanks for RSVPing for **{show}** on {date}!',
     ...shared,
-    ...(hasTickets
+    ...(hasTickets && spotsLeft !== null && spotsLeft > 0
+      ? [
+          `Heads up: more people have RSVP'd for this show than we have room for, so your RSVP gets you the address but doesn't hold a spot. An advance donation does, and **${spotsLeft} spot${spotsLeft === 1 ? ' is' : 's are'} still open online**:\n{donate button}`,
+        ]
+      : hasTickets
       ? [
           `${rsvpNote} If you want to guarantee your spot, you can donate online:\n{donate button}`,
           "(It's rare that we actually sell out, but you never know geez)",

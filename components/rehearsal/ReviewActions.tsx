@@ -10,8 +10,8 @@ const DONE: Record<LinkAction, string> = {
   decline: 'Declined',
 };
 
-// The one button on the email-link confirm page (plus an optional reason when
-// declining). The POST is what acts; opening the page never does.
+// The one button on the email-link confirm page, plus an optional note for the
+// band (a message in the confirmation email, or the reason when declining). The POST is what acts; opening the page never does.
 export default function ReviewActions({
   token,
   action,
@@ -67,22 +67,22 @@ export default function ReviewActions({
   const label = action === 'approve' ? (count === 1 ? 'Approve' : `Approve all ${count}`) : count === 1 ? 'Decline' : `Decline all ${count}`;
   return (
     <form onSubmit={go} className="flex flex-col gap-4">
-      {action === 'decline' && (
-        <div>
-          <label htmlFor="reason" className={FORM.label}>
-            Reason for the band (optional)
-          </label>
-          <textarea
-            id="reason"
-            rows={3}
-            maxLength={2000}
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            placeholder="e.g. We've got a recording session that week — any other week works."
-            className={FORM.field}
-          />
-        </div>
-      )}
+      <div>
+        <label htmlFor="reason" className={FORM.label}>
+          {action === 'approve' ? 'Message for the band (optional)' : 'Reason for the band (optional)'}
+        </label>
+        <textarea
+          id="reason"
+          rows={3}
+          maxLength={2000}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder={
+            action === 'decline' ? "e.g. We've got a recording session that week — any other week works." : 'Goes in the confirmation email.'
+          }
+          className={FORM.field}
+        />
+      </div>
       {error && (
         <p role="alert" className={FORM.error}>
           {error}

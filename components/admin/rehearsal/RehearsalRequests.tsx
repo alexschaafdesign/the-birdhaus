@@ -51,6 +51,13 @@ const PROVIDERS: Array<[NonNullable<RowView['paymentProvider']>, string]> = [
   ['square', 'Card'],
 ];
 
+interface Deciding {
+  group: string; // the request card it's open on
+  action: 'approve' | 'decline';
+  ids: number[];
+  label: string;
+}
+
 function sum(rows: RowView[]) {
   const c = rows.reduce((s, r) => s + r.priceCents, 0);
   return `$${(c / 100).toFixed(c % 100 === 0 ? 0 : 2)}`;
@@ -72,8 +79,11 @@ export default function RehearsalRequests({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  // The approve/decline form that's open (one at a time), and what's typed in it.
+  const [deciding, setDeciding] = useState<Deciding | null>(null);
+  const [note, setNote] = useState('');
 
-  async function post(key: string, url: string, body: unknown, success: (d: { emailed?: boolean }) => string) {
+  async function post(key: string, url: string, body: unknown, success: (d: { emailed?: boolean }) => string): Promise<boolean> {
     setBusy(key);
     setMessage(null);
     try {
@@ -86,6 +96,10 @@ export default function RehearsalRequests({
       if (!res.ok) setMessage({ ok: false, text: data?.error ?? `Failed (${res.status})` });
       else setMessage({ ok: true, text: success(data ?? {}) });
       router.refresh();
+      return res.ok;
+    } catch {
+      setMessage({ ok: false, text: 'No answer from the server. Check your connection, then reload to see if it went through.' });
+      return false;
     } finally {
       setBusy(null);
     }
@@ -94,14 +108,25 @@ export default function RehearsalRequests({
   const decideMsg = (verb: string) => (d: { emailed?: boolean }) =>
     `${verb}. ${d.emailed ? 'Band emailed.' : 'The band email did not go out — use Resend.'}`;
 
-  function approve(ids: number[], key: string) {
-    post(key, '/api/admin/rehearsal/bookings/decide', { action: 'approve', ids }, decideMsg('Approved'));
+  // Approve and Decline open a form with an optional note for the band first.
+  function openForm(d: Deciding) {
+    setMessage(null);
+    if (deciding?.group !== d.group) setNote('');
+    setDeciding(d);
   }
 
-  function decline(ids: number[], key: string) {
-    const reason = prompt('Reason for the band (optional — leave blank for none):');
-    if (reason === null) return;
-    post(key, '/api/admin/rehearsal/bookings/decide', { action: 'decline', ids, reason }, decideMsg('Declined'));
+  async function decide(d: Deciding) {
+    const ok = await post(
+      d.group,
+      '/api/admin/rehearsal/bookings/decide',
+      { action: d.action, ids: d.ids, reason: note },
+      decideMsg(d.action === 'approve' ? 'Approved' : 'Declined'),
+    );
+    // Stays open on a failure, so the note isn't lost.
+    if (ok) {
+      setDeciding(null);
+      setNote('');
+    }
   }
 
   function pay(id: number, status: RowView['paymentStatus'], provider?: RowView['paymentProvider']) {
@@ -132,6 +157,13 @@ export default function RehearsalRequests({
           const first = group[0];
           const live = group.filter((r) => r.live);
           const key = `req-${first.id}`;
+          const form = deciding?.group === key ? deciding : null;
+          const approveLabel = group.every((r) => r.repeat && r.repeat === first.repeat)
+            ? `Approve the series (${live.length})`
+            : live.length === 1
+              ? 'Approve'
+              : `Approve all ${live.length}`;
+          const declineLabel = live.length === 0 ? 'Mark declined' : group.length === 1 ? 'Decline' : `Decline all ${group.length}`;
           return (
             <article key={key} className="space-y-3 border border-surface-ink p-4">
               <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
@@ -180,7 +212,7 @@ export default function RehearsalRequests({
                       <button
                         type="button"
                         disabled={busy !== null}
-                        onClick={() => decline([r.id], `d-${r.id}`)}
+                        onClick={() => openForm({ group: key, action: 'decline', ids: [r.id], label: `Decline ${r.catalogueId}` })}
                         className={`${ghost} ml-auto`}
                       >
                         Decline this one
@@ -195,32 +227,67 @@ export default function RehearsalRequests({
                   {first.note && <p className="whitespace-pre-line">Note: {first.note}</p>}
                 </div>
               )}
-              <div className="flex flex-wrap gap-2">
-                {live.length > 0 && (
+              {form ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    decide(form);
+                  }}
+                  className="border-surface-ink/30 space-y-3 border-t pt-3"
+                >
+                  <div>
+                    <label htmlFor={`note-${key}`} className={FORM.label}>
+                      {form.action === 'approve' ? 'Message for the band (optional)' : 'Reason for the band (optional)'}
+                    </label>
+                    <p id={`note-hint-${key}`} className={FORM.hint}>
+                      {form.action === 'approve'
+                        ? 'Goes in the confirmation email, right under its opening line.'
+                        : 'Goes in the decline email, under the times you can’t do.'}
+                    </p>
+                    <textarea
+                      id={`note-${key}`}
+                      aria-describedby={`note-hint-${key}`}
+                      autoFocus
+                      rows={4}
+                      maxLength={2000}
+                      disabled={busy !== null}
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                      placeholder={form.action === 'decline' ? 'e.g. We’ve got a recording session that week — any other week works.' : undefined}
+                      className={FORM.field}
+                    />
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <button type="submit" disabled={busy !== null} className={form.action === 'approve' ? primary : ghost}>
+                      {busy === key ? 'Sending…' : `${form.label} & email`}
+                    </button>
+                    <button type="button" disabled={busy !== null} onClick={() => setDeciding(null)} className={`text-data-caption-13 ${ADMIN_TYPE.link}`}>
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {live.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={busy !== null}
+                      onClick={() => openForm({ group: key, action: 'approve', ids: live.map((r) => r.id), label: approveLabel })}
+                      className={primary}
+                    >
+                      {approveLabel}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={busy !== null}
-                    onClick={() => approve(live.map((r) => r.id), key)}
-                    className={primary}
+                    onClick={() => openForm({ group: key, action: 'decline', ids: group.map((r) => r.id), label: declineLabel })}
+                    className={danger}
                   >
-                    {busy === key
-                      ? 'Working…'
-                      : group.every((r) => r.repeat && r.repeat === first.repeat)
-                        ? `Approve the series (${live.length})`
-                        : live.length === 1
-                          ? 'Approve'
-                          : `Approve all ${live.length}`}
+                    {declineLabel}
                   </button>
-                )}
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={() => decline(group.map((r) => r.id), `${key}-d`)}
-                  className={danger}
-                >
-                  {live.length === 0 ? 'Mark declined' : group.length === 1 ? 'Decline' : `Decline all ${group.length}`}
-                </button>
-              </div>
+                </div>
+              )}
             </article>
           );
         })}

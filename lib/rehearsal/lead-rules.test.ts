@@ -6,7 +6,7 @@ const ok = {
   name: ' Tess Rivera ',
   project: 'The Cowbells',
   email: 'tess@example.com',
-  phone: '',
+  phone: '(920) 555-0134',
   people: '4',
   genreLinks: 'garage pop · bandcamp.com/cowbells',
   frequency: 'weekly',
@@ -22,9 +22,9 @@ test('a good lead is trimmed and typed', () => {
   assert.equal(r.value.frequency, 'weekly');
 });
 
-test('people and phone are optional', () => {
-  const r = parseLead({ ...ok, people: '', phone: undefined });
-  assert.ok(r.ok && 'value' in r && r.value.people === null && r.value.phone === '');
+test('people is optional', () => {
+  const r = parseLead({ ...ok, people: '' });
+  assert.ok(r.ok && 'value' in r && r.value.people === null);
 });
 
 test('how often is optional now, but must be a known value if sent', () => {
@@ -45,6 +45,10 @@ test('required fields and limits', () => {
   };
   assert.equal(field({ ...ok, name: '  ' }), 'name');
   assert.equal(field({ ...ok, email: 'nope' }), 'email');
+  assert.equal(field({ ...ok, phone: undefined }), 'phone');
+  assert.equal(field({ ...ok, phone: '  ' }), 'phone');
+  assert.equal(field({ ...ok, phone: '555-0134' }), 'phone');
+  assert.equal(field({ ...ok, phone: '+1 920.555.0134' }), null);
   assert.equal(field({ ...ok, frequency: 'daily' }), 'frequency');
   assert.equal(field({ ...ok, people: '0' }), 'people');
   assert.equal(field({ ...ok, people: '2.5' }), 'people');

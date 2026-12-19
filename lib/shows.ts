@@ -3,6 +3,7 @@ import { remark } from 'remark';
 import html from 'remark-html';
 import { sql } from './db';
 import { guardTicketUrl } from './staging';
+import { isHighDemand } from './high-demand';
 
 // One entry in a show's photo gallery. `photographerId` references the
 // photographers registry (050_photographers.sql); null means uncredited.
@@ -162,16 +163,17 @@ async function rowToShow(row: ShowRow, renderContent = false): Promise<Show> {
   };
 }
 
-// Online ticket availability for a show. `sold` is the sum of completed
+// Online ticket availability for a show. `sold` is the sum of completed advance
 // ticket_purchases quantities (the same source as the admin "tickets sold"
-// pill); door/cash sales aren't tracked here so they don't count. `credited` is
+// pill); door QR, cash and Venmo don't count. `credited` is
 // the extra heads from per-RSVP manual credits — for each RSVP the admin marked
 // with credited_tickets, max(0, credited − what that RSVP actually bought) —
 // covering people who RSVP'd for a bigger party than they bought tickets for.
 // `effective` = sold + credited, which is what capacity is measured against.
 // `limit` is the show's cap (null when uncapped). `remaining` is null when
 // uncapped, else clamped at 0. `soldOut` is true only when a cap is set and
-// effective reaches it.
+// effective reaches it. `rsvpGuests` is every RSVP's party size summed, and
+// `highDemand` is lib/high-demand's "more RSVPs than room".
 export type TicketAvailability = {
   limit: number | null;
   sold: number;
@@ -179,17 +181,20 @@ export type TicketAvailability = {
   effective: number;
   remaining: number | null;
   soldOut: boolean;
+  rsvpGuests: number;
+  highDemand: boolean;
 };
 
 export async function getTicketAvailability(
   showId: number,
   limit: number | null | undefined,
 ): Promise<TicketAvailability> {
-  const [row] = await sql<{ sold: number; credited: number }[]>`
+  const [row] = await sql<{ sold: number; credited: number; rsvpGuests: number }[]>`
     select
+      coalesce((select sum(guests) from rsvps where show_id = ${showId}), 0)::int as "rsvpGuests",
       coalesce((
         select sum(quantity) from ticket_purchases
-        where show_id = ${showId} and status = 'completed'
+        where show_id = ${showId} and status = 'completed' and channel = 'advance'
       ), 0)::int as sold,
       coalesce((
         select sum(greatest(0, r.credited_tickets - coalesce(b.bought, 0)))
@@ -197,7 +202,7 @@ export async function getTicketAvailability(
         left join lateral (
           select sum(tp.quantity) as bought
           from ticket_purchases tp
-          where tp.show_id = ${showId} and tp.status = 'completed'
+          where tp.show_id = ${showId} and tp.status = 'completed' and tp.channel = 'advance'
             and (
               lower(tp.buyer_email) = lower(r.email)
               or (r.buyer_email is not null and lower(tp.buyer_email) = r.buyer_email)
@@ -211,6 +216,7 @@ export async function getTicketAvailability(
   const effective = sold + credited;
   const cap = typeof limit === 'number' ? limit : null;
   const remaining = cap === null ? null : Math.max(0, cap - effective);
+  const rsvpGuests = row?.rsvpGuests ?? 0;
   return {
     limit: cap,
     sold,
@@ -218,6 +224,8 @@ export async function getTicketAvailability(
     effective,
     remaining,
     soldOut: remaining !== null && remaining <= 0,
+    rsvpGuests,
+    highDemand: isHighDemand({ limit: cap, effective, rsvpGuests }),
   };
 }
 

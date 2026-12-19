@@ -1,4 +1,6 @@
+import { randomBytes } from 'node:crypto';
 import { sql } from '../db';
+import { SITE_URL } from '../site';
 import type { Stream, Kind, PayWorkInput, Payment, PaymentInput, Project, ProjectInput, ProjectStatus, ProjectSummary, Session, Work, WorkInput } from './shared';
 
 // Producing and Design queries (migrations 138, 140, 142). They share these
@@ -106,6 +108,39 @@ export async function listProjects(stream: Stream): Promise<ProjectSummary[]> {
 export async function getProject(id: number): Promise<Project | null> {
   const [row] = await sql<ProjectRow[]>`select ${PROJECT_COLUMNS} from producing_projects p where p.id = ${id}`;
   return row ? project(row) : null;
+}
+
+// Client links (migration 153): /producing/<token>, no login; possession of the
+// link is the access. Producing only. One per project.
+export function shareUrl(token: string): string {
+  return `${SITE_URL}/producing/${token}`;
+}
+
+export async function getShareToken(id: number): Promise<string | null> {
+  const [row] = await sql<{ token: string | null }[]>`select share_token as token from producing_projects where id = ${id}`;
+  return row?.token ?? null;
+}
+
+// The project a live link belongs to, or null (unknown, replaced or turned off).
+export async function getProjectByToken(token: string): Promise<Project | null> {
+  if (!/^[A-Za-z0-9_-]{32,64}$/.test(token)) return null;
+  const [row] = await sql<ProjectRow[]>`
+    select ${PROJECT_COLUMNS} from producing_projects p where p.share_token = ${token} and p.stream = 'producing'
+  `;
+  return row ? project(row) : null;
+}
+
+// Makes the project's link, replacing any old one. Null when there's no such project.
+export async function replaceShareLink(id: number): Promise<string | null> {
+  const token = randomBytes(32).toString('base64url');
+  const rows = await sql`
+    update producing_projects set share_token = ${token} where id = ${id} and stream = 'producing' returning id
+  `;
+  return rows.length ? token : null;
+}
+
+export async function revokeShareLink(id: number): Promise<void> {
+  await sql`update producing_projects set share_token = null where id = ${id}`;
 }
 
 // Active projects, both streams, for the Calendar's "which project?" picker.

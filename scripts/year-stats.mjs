@@ -46,14 +46,15 @@ try {
   `;
 
   // ---- Square ticket sales (ticket_purchases, cents; scoped by show date) ----
-  // Rows are unique per (payment, variation) since migration 081, so SUM all
+  // Advance (online) sales only, like Year in review (app/api/admin/year): door
+  // QR money is in the settlements. Rows are unique per (payment, variation) since migration 081, so SUM all
   // completed rows — do NOT dedupe by payment id (drops multi-line payments).
   const [tix] = await sql`
     select
-      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed'), 0)::bigint as cents_completed,
-      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed'), 0)::int    as qty_completed,
-      coalesce(sum(tp.amount_cents) filter (where tp.status = 'refunded'),  0)::bigint as cents_refunded,
-      count(distinct tp.square_payment_id) filter (where tp.status = 'completed')::int as distinct_orders
+      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::bigint as cents_completed,
+      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::int    as qty_completed,
+      coalesce(sum(tp.amount_cents) filter (where tp.status = 'refunded' and tp.channel = 'advance'),  0)::bigint as cents_refunded,
+      count(distinct tp.square_payment_id) filter (where tp.status = 'completed' and tp.channel = 'advance')::int as distinct_orders
     from ticket_purchases tp
     join shows sh on sh.id = tp.show_id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
@@ -62,8 +63,8 @@ try {
   // Busiest / biggest show by tickets sold
   const topShows = await sql`
     select sh.title, sh.date::text as date,
-      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed'), 0)::int    as qty,
-      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed'), 0)::bigint as cents
+      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::int    as qty,
+      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::bigint as cents
     from shows sh
     left join ticket_purchases tp on tp.show_id = sh.id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
@@ -136,8 +137,8 @@ try {
   // Tickets by month (Square online sales), keyed by 'YYYY-MM'.
   const ticketsByMonth = await sql`
     select to_char(sh.date, 'YYYY-MM') as month,
-      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed'), 0)::int    as qty,
-      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed'), 0)::bigint as cents
+      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::int    as qty,
+      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::bigint as cents
     from shows sh
     left join ticket_purchases tp on tp.show_id = sh.id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
@@ -164,8 +165,8 @@ try {
   // Tickets per settled show.
   const tixByShowRows = await sql`
     select tp.show_id,
-      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed'), 0)::int    as qty,
-      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed'), 0)::bigint as cents
+      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::int    as qty,
+      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::bigint as cents
     from ticket_purchases tp join shows sh on sh.id = tp.show_id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
     group by 1
@@ -257,7 +258,7 @@ try {
   console.log(`Bands (distinct)      ${num(Number(counts.distinct_bands))}`);
   console.log(`Sets (lineup slots)   ${num(Number(counts.sets))}`);
   console.log('');
-  console.log(`— Tickets (Square, card sales) —`);
+  console.log(`— Advance tickets (Square, online) —`);
   console.log(`  Tickets sold        ${num(Number(tix.qty_completed))}`);
   console.log(`  Orders              ${num(Number(tix.distinct_orders))}`);
   console.log(`  Gross ticket rev    ${usd(centsCompleted / 100)}`);

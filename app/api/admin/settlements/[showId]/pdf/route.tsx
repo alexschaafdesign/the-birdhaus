@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { renderToBuffer } from '@react-pdf/renderer';
 import { sql } from '@/lib/db';
-import { SETTLEMENT_COLUMNS, computeSettlementSummary, settlementValuesFromRow, type SettlementDbRow } from '@/lib/settlements';
+import { SETTLEMENT_COLUMNS, computeSettlementSummary, isSavedSettlement, settlementValuesFromRow, type SettlementDbRow } from '@/lib/settlements';
 import { getShowBandsPaidStatus } from '@/lib/bands';
 import SettlementPdfDocument from '@/components/admin/SettlementPdfDocument';
 import { requireAdmin } from '@/lib/admin-session';
@@ -32,7 +32,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ show
   const [settlementRow] = await sql<SettlementDbRow[]>`
     select ${sql(SETTLEMENT_COLUMNS)} from settlements where show_id = ${showId}
   `;
-  if (!settlementRow) {
+  if (!isSavedSettlement(settlementRow)) {
     return NextResponse.json({ error: 'No settlement recorded' }, { status: 404 });
   }
 

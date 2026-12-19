@@ -12,8 +12,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      // Private rehearsal links (also noindex on the pages themselves).
-      disallow: ['/admin', '/api', '/rehearsal/book/', '/rehearsal/review/'],
+      // Private rehearsal and producing links (also noindex on the pages themselves).
+      disallow: ['/admin', '/api', '/rehearsal/book/', '/rehearsal/review/', '/producing/'],
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
   };

@@ -3,17 +3,19 @@ import { sendApprovedEmail, sendDeclinedEmail } from './emails';
 import { sql } from '../db';
 import { extendSeries } from './series-extend';
 
-// Approve or decline, then email the band. Shared by the signed review page
+// Approve or decline, then email the band. `note` is Alex's message to the
+// band: on a decline it's saved as the decline reason too; on an approve it's
+// only in the email. Shared by the signed review page
 // and admin Requests. The write stands even if the email fails; the result
 // says so and admin shows "not emailed" with a resend.
 
 export type DecideResult = { changed: number[]; emailed: boolean };
 
-export async function decide(action: 'approve' | 'decline', ids: number[], reason = ''): Promise<DecideResult> {
+export async function decide(action: 'approve' | 'decline', ids: number[], note = ''): Promise<DecideResult> {
   if (action === 'approve') {
     const changed = await approveBookings(ids);
     await syncSeriesStatus(changed);
-    const emailed = changed.length ? await sendApprovedEmail(changed) : false;
+    const emailed = changed.length ? await sendApprovedEmail(changed, { message: note }) : false;
     // An approved series also takes any dates that came into the window while
     // it waited (the daily run keeps it going after that).
     if (changed.length) {
@@ -24,7 +26,7 @@ export async function decide(action: 'approve' | 'decline', ids: number[], reaso
     }
     return { changed, emailed };
   }
-  const changed = await declineBookings(ids, reason);
+  const changed = await declineBookings(ids, note);
   await syncSeriesStatus(changed);
-  return { changed, emailed: changed.length ? await sendDeclinedEmail(changed, reason) : false };
+  return { changed, emailed: changed.length ? await sendDeclinedEmail(changed, note) : false };
 }

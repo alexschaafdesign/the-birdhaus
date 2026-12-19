@@ -49,8 +49,8 @@ export async function getDoorData(token: string): Promise<DoorData | null> {
     order by lower(name)
   `;
 
-  // Same Square-purchase matching the Admin RSVPs tab uses; best-effort (empty on
-  // failure). Emails feed the match here and never leave the server.
+  // Same purchase matching the Admin RSVPs tab uses. Emails feed the match here
+  // and never leave the server.
   const { purchasesByEmail } = await getShowPurchaseMatches(
     showId,
     rows.map((r) => ({ email: r.email, buyerEmail: r.buyer_email })),

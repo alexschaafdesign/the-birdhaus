@@ -4,6 +4,8 @@ import { useState, type FormEvent } from 'react';
 import type { Rsvp, RsvpSummary as RsvpSummaryData } from '@/lib/rsvps';
 import { FORM } from '@/components/night/form';
 import { ADMIN_TYPE, FIELD_INLINE, Swatch, buttonClassName } from './ui';
+import { nonBuyerTemplate } from '@/lib/rsvp-blast-template';
+import { isHighDemand } from '@/lib/high-demand';
 
 const inputClass = FIELD_INLINE;
 const SMALL_BTN = `${buttonClassName('secondary', 's')} disabled:opacity-40`;
@@ -32,6 +34,8 @@ function dollars(cents: number): string {
   });
 }
 
+type LastBlast = { subject: string; sentCount: number; sentAt: string };
+
 interface EditForm {
   name: string;
   email: string;
@@ -44,6 +48,8 @@ export default function RsvpSummary({
   showTitle,
   showDate,
   ticketLimit = null,
+  hasTicketLink = false,
+  lastBlasts: initialLastBlasts = {},
   doorToken = null,
   rsvps: initialRsvps,
   purchasesByEmail = {},
@@ -53,6 +59,11 @@ export default function RsvpSummary({
   showTitle: string;
   showDate: string;
   ticketLimit?: number | null;
+  // The show sells through a ticket link: {link} and the non-buyers' donate
+  // button point there (lib/rsvp-blast).
+  hasTicketLink?: boolean;
+  // The latest blast to each audience (rsvp_blasts), for "last sent".
+  lastBlasts?: Partial<Record<'all' | 'not-bought', LastBlast>>;
   doorToken?: string | null;
   purchasesByEmail?: Record<string, { totalCents: number; count: number; quantity: number }>;
   unmatchedBuyers?: { email: string; amountCents: number; quantity: number; purchasedAt: string }[];
@@ -74,6 +85,7 @@ export default function RsvpSummary({
   const [blastSubject, setBlastSubject] = useState('');
   const [blastMessage, setBlastMessage] = useState('');
   const [sending, setSending] = useState(false);
+  const [lastBlasts, setLastBlasts] = useState(initialLastBlasts);
   const [blastResult, setBlastResult] = useState<{
     sent: number;
     failed: { email: string; error: string }[];
@@ -327,11 +339,29 @@ export default function RsvpSummary({
     win.document.close();
   }
 
+  // More RSVPs than room (lib/high-demand): non-buyers should hear that
+  // donating is what holds a spot.
+  const overCapacity = isHighDemand({ limit: ticketLimit, effective: effectiveCount, rsvpGuests: totalGuests });
+
+  function fillTemplate() {
+    const t = nonBuyerTemplate({
+      showTitle,
+      showDate,
+      rsvpGuests: totalGuests,
+      cap: ticketLimit,
+      counted: effectiveCount,
+    });
+    setBlastSubject(t.subject);
+    setBlastMessage(t.message);
+  }
+
   function openCompose(which: 'all' | 'not-bought') {
     setAudience(which);
     setComposing(true);
     setBlastResult(null);
     setError(null);
+    // Non-buyers start from the template (only into an empty composer).
+    if (which === 'not-bought' && hasTicketLink && !blastSubject.trim() && !blastMessage.trim()) fillTemplate();
   }
 
   async function handleSendBlast(e: FormEvent) {
@@ -364,6 +394,12 @@ export default function RsvpSummary({
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || 'Failed to send');
       setBlastResult(body);
+      if (body?.sentAt && body.sent > 0) {
+        setLastBlasts((prev) => ({
+          ...prev,
+          [audience]: { subject: blastSubject.trim(), sentCount: body.sent, sentAt: body.sentAt },
+        }));
+      }
       if ((body?.failed?.length ?? 0) === 0) {
         setComposing(false);
         setBlastSubject('');
@@ -582,6 +618,20 @@ export default function RsvpSummary({
             {ticketLimit !== null && ' This is what the sold-out cap counts.'}
           </p>
 
+          {overCapacity && (
+            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="text-data-caption-13 text-surface-ink max-w-prose">
+                <strong>More RSVPs than room:</strong> {totalGuests} RSVP guests for a cap of {ticketLimit}. Only
+                advance donations hold a spot.
+              </p>
+              {hasTicketLink && notBoughtCount > 0 && (
+                <button type="button" onClick={() => openCompose('not-bought')} className={SMALL_BTN}>
+                  Email {notBoughtCount} non-buyer{notBoughtCount === 1 ? '' : 's'}
+                </button>
+              )}
+            </div>
+          )}
+
           {uncreditedShortfall > 0 && (
             <p className="text-data-caption-13 text-surface-ink mt-2 max-w-prose">
               {uncreditedShortfall} buyer{uncreditedShortfall === 1 ? '' : 's'} RSVP&apos;d for a
@@ -628,7 +678,37 @@ export default function RsvpSummary({
             </strong>{' '}
             (unique emails). Use <code className="text-surface-ink/80">{'{name}'}</code> in the
             message to insert each person&apos;s first name.
+            {hasTicketLink && (
+              <>
+                {' '}
+                <code className="text-surface-ink/80">{'{link}'}</code> is the show&apos;s donate page, opened
+                at each person&apos;s party size: on a line of its own it becomes a &ldquo;Donate to lock in
+                your spot&rdquo; button.
+                {audience === 'not-bought' && ' Without {link}, that button goes at the end of the email.'}
+              </>
+            )}
           </p>
+
+          {lastBlasts[audience] && (
+            <p className="text-data-caption-13 text-surface-ink border-accent-red border-l-2 pl-2">
+              <strong>Last sent to {audience === 'not-bought' ? 'non-buyers' : 'all RSVPs'}:</strong>{' '}
+              {formatSubmittedAt(lastBlasts[audience].sentAt)}, &ldquo;{lastBlasts[audience].subject}&rdquo; (
+              {lastBlasts[audience].sentCount} recipient{lastBlasts[audience].sentCount === 1 ? '' : 's'})
+            </p>
+          )}
+
+          {audience === 'not-bought' && hasTicketLink && (
+            <button
+              type="button"
+              onClick={() => {
+                if ((blastSubject.trim() || blastMessage.trim()) && !confirm('Replace the subject and message with the template?')) return;
+                fillTemplate();
+              }}
+              className={ADMIN_TYPE.link}
+            >
+              Start from the non-buyers template
+            </button>
+          )}
 
           <div>
             <label className={FORM.label}>

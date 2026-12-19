@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signLink, verifyLink } from './signed-links.ts';
-import { venmoMemo, venmoPayUrl } from './venmo.ts';
+import { venmoMemo, venmoPayUrl } from '../venmo.ts';
 import { buildIcs, foldLine } from './ics-out.ts';
 import { parseBusyTimes } from './ics.ts';
 

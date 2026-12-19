@@ -5,14 +5,22 @@ import SettlementForm from '@/components/admin/SettlementForm';
 import ShowTabTodos from '@/components/admin/ShowTabTodos';
 import { buttonClassName } from '@/components/admin/ui';
 import { getShowBandsPaidStatus } from '@/lib/bands';
-import { getShowPurchaseMatches } from '@/lib/square';
+import {
+  isSquareIncomeReadOnly,
+  sameMoney,
+  squareChangedSinceSave,
+  squareFeeFor,
+  startingSquareIncome,
+} from '@/lib/settlement-square';
+import { getSquareSales } from '@/lib/ticket-sales';
+import { getTodayCentral } from '@/lib/shows';
 import {
   computeSettlementSummary,
   settlementEmailSummary,
   settlementValuesFromRow,
-  DEFAULT_SETTLEMENT_VALUES,
+  isSavedSettlement,
+  openingSettlementValues,
   defaultSoundEngineerFee,
-  FEE_INCOME_FIELDS,
   type SettlementDbRow,
   SETTLEMENT_COLUMNS,
 } from '@/lib/settlements';
@@ -110,48 +118,47 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
     paymentMethod: row.payment_method,
   }));
 
-  // Live advance ticket-sales total from Square (matched RSVP purchases + any
-  // unmatched buyers), same figure the RSVP admin shows. Best-effort: 0 when
-  // Square is off or the show was never synced. Used to pre-fill the Square income
-  // field and offered as an "apply" hint in the form.
-  const purchaseMatches = await getShowPurchaseMatches(showId, []);
-  const advanceSalesCents =
-    Object.values(purchaseMatches.purchasesByEmail).reduce((sum, p) => sum + p.totalCents, 0) +
-    purchaseMatches.unmatchedBuyers.reduce((sum, b) => sum + b.amountCents, 0);
-  const advanceTicketSalesDollars = advanceSalesCents > 0 ? advanceSalesCents / 100 : null;
+  // Square sales from our own purchase records: this show's lines only, refunds
+  // left out. Null when no ticket was ever sold.
+  const squareSales = await getSquareSales(showId);
+  const advanceTicketSalesDollars = squareSales.everSold ? squareSales.total : null;
+  const squareReadOnly = isSquareIncomeReadOnly(show.date);
 
-  // Pre-fill the sound-engineer payee from the show's confirmed engineer (cached
-  // on shows.sound_engineer_name, kept in sync by setShowSoundEngineers) and seed
-  // Square income from advance ticket sales — both only when no settlement exists
-  // yet (a saved row is never overwritten). The Square value stays editable, and
-  // the form offers an "apply" hint to re-sync it as more sales come in.
-  const squareFeeRate = FEE_INCOME_FIELDS.find((f) => f.incomeKeys.includes('incomeSquare'))?.rate ?? 0;
-  const initialValues = settlementRow
-    ? settlementValuesFromRow(settlementRow)
-    : {
-        ...DEFAULT_SETTLEMENT_VALUES,
-        expSoundEngineer: defaultSoundEngineerFee(show.date),
-        soundEngineerName: show.sound_engineer_name,
-        doorPersonName: show.door_person_name,
-        photographerName: assignedPhotographerName,
-        attendance: doorAttendance,
-        incomeSquare: advanceTicketSalesDollars ?? DEFAULT_SETTLEMENT_VALUES.incomeSquare,
-        expSquareFees: advanceTicketSalesDollars
-          ? Number((advanceTicketSalesDollars * squareFeeRate).toFixed(2))
-          : DEFAULT_SETTLEMENT_VALUES.expSquareFees,
-      };
+  // Pre-fill the payees from the show's crew (sound_engineer_name is kept in sync
+  // by setShowSoundEngineers) only when no settlement exists yet.
+  const savedValues = isSavedSettlement(settlementRow) ? settlementValuesFromRow(settlementRow) : null;
+  const startingValues = openingSettlementValues(settlementRow, {
+    expSoundEngineer: defaultSoundEngineerFee(show.date),
+    soundEngineerName: show.sound_engineer_name,
+    doorPersonName: show.door_person_name,
+    photographerName: assignedPhotographerName,
+    attendance: doorAttendance,
+  });
+  // Where Square income starts (rules in lib/settlement-square: read-only and
+  // always live from 2027, editable before). Nothing is stored until Save.
+  // The fee moves with it; an unchanged income keeps its saved (maybe edited) fee.
+  const incomeSquare = startingSquareIncome({
+    saved: savedValues?.incomeSquare ?? null,
+    advance: advanceTicketSalesDollars,
+    showDate: show.date,
+    today: getTodayCentral(),
+  });
+  const initialValues =
+    sameMoney(incomeSquare, startingValues.incomeSquare)
+      ? startingValues
+      : { ...startingValues, incomeSquare, expSquareFees: squareFeeFor(incomeSquare) };
 
   // Copy-summary and PDF read the saved record, so only offer them once a
   // settlement has actually been recorded.
   // The rehearsal plug only while /rehearsal is public (it's a 404 until then).
-  const rehearsal = settlementRow ? await getRehearsalSettings() : null;
-  const emailSummary = settlementRow
+  const rehearsal = savedValues ? await getRehearsalSettings() : null;
+  const emailSummary = savedValues
     ? settlementEmailSummary(
         show.title,
         show.date,
-        initialValues,
+        savedValues,
         computeSettlementSummary(
-          initialValues,
+          savedValues,
           payoutBandCount,
           includedBands.map((b) => b.payoutOverride),
           includedBands.map((b) => b.payoutPct)
@@ -187,6 +194,13 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
         bands={bands}
         initialValues={initialValues}
         advanceTicketSalesDollars={advanceTicketSalesDollars}
+        savedSquareIncome={savedValues?.incomeSquare ?? null}
+        squareSales={squareReadOnly ? squareSales : null}
+        squareChanged={squareChangedSinceSave({
+          showDate: show.date,
+          saved: savedValues?.incomeSquare ?? null,
+          recorded: squareSales.total,
+        })}
         doorAttendance={doorAttendance}
         soundEngineerPhotos={soundEngineerPhotos}
         soundEngineers={soundEngineers}

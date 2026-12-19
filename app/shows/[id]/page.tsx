@@ -202,6 +202,8 @@ async function ShowNight({
           ticketsUrl: `/shows/${show.catalogueId}/tickets`,
           tiers,
           maxQty: maxCheckoutQty(availability?.remaining ?? null),
+          // More RSVPs than room (lib/high-demand): the form leans on donating.
+          spotsLeft: availability?.highDemand ? (availability.remaining ?? null) : null,
         }
       : undefined;
 

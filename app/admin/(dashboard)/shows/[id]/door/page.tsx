@@ -18,21 +18,32 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
   if (!Number.isInteger(showId)) notFound();
 
   const [show] = await sql<
-    { id: number; title: string; date: string; ticket_limit: number | null }[]
+    { id: number; title: string; date: string; ticket_limit: number | null; has_ticket_link: boolean }[]
   >`
-    select id, title, date::text as date, ticket_limit
+    select id, title, date::text as date, ticket_limit, (ticket_url is not null and ticket_url <> '') as has_ticket_link
     from shows where id = ${showId}
   `;
   if (!show) notFound();
 
   const rsvpSummary = await getRsvpsForShow(showId);
 
+  // The latest RSVP blast to each audience, for the composer's "last sent".
+  const blasts = await sql<
+    { audience: 'all' | 'not-bought'; subject: string; sentCount: number; sentAt: string }[]
+  >`
+    select distinct on (audience) audience, subject, sent_count as "sentCount",
+      to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "sentAt"
+    from rsvp_blasts
+    where show_id = ${showId}
+    order by audience, created_at desc
+  `;
+  const lastBlasts = Object.fromEntries(blasts.map((b) => [b.audience, b]));
+
   // Lazily mint the kiosk token so the "Door check-in" link resolves the first
   // time the host opens this tab.
   const doorToken = await getOrCreateDoorToken(showId);
 
-  // Match Square donation purchases to this show, then to people by email.
-  // Best-effort: returns empty matches if Square is off or the show was never synced.
+  // Match this show's ticket purchases (refunds left out) to people by email.
   const { purchasesByEmail, unmatchedBuyers } = await getShowPurchaseMatches(
     showId,
     rsvpSummary.rsvps.map((r) => ({ email: r.email, buyerEmail: r.buyer_email })),
@@ -46,6 +57,8 @@ export default async function ShowDoorPage({ params }: { params: Promise<{ id: s
       showTitle={show.title}
       showDate={show.date}
       ticketLimit={show.ticket_limit}
+      hasTicketLink={show.has_ticket_link}
+      lastBlasts={lastBlasts}
       doorToken={doorToken}
       {...rsvpSummary}
       purchasesByEmail={purchasesByEmail}

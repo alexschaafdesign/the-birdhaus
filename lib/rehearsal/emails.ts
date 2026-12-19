@@ -19,12 +19,13 @@ import { bookingUrl } from './bands';
 import { clashesFor } from './availability-data';
 import { bookingsByIds, bookingsByRequest, markEmailed, repeatLabel, type AdminBooking } from './decisions';
 import { linkSecret, signLink } from './signed-links.ts';
-import { venmoMemo, venmoPayUrl } from './venmo.ts';
+import { venmoMemo, venmoPayUrl } from '../venmo.ts';
 import { describeRule, type Freq } from './series.ts';
 import { getLead, leadSummary } from './leads';
 import { FREQUENCY_LABEL } from './lead-rules.ts';
 import { chicagoDate } from './availability.ts';
 import { buildIcs } from './ics-out.ts';
+import { KEYPAD_HOW_TO } from './door.ts';
 import { bandFree } from './free-sessions-data';
 import { owedCents } from './prepay.ts';
 import { dollars, estimateCents, lengthLabel, rateCardLines, usualRateFor, type RateCardInput } from './estimate.ts';
@@ -238,7 +239,7 @@ const TOUR_INTRO =
   "Come by and check out the basement — I'll show you around, you can see the gear and the room, and we can figure out times that'd work if you want to rehearse.";
 
 // How a band gets in, in the confirmation and the day-before reminder, with
-// its own door code under it when it has one. Alex's wording.
+// its own door code and the keypad how-to under it when it has one. Alex's wording.
 const ENTRY =
   "The entrance is the BACK DOOR - if you can go around the left side of the house into the backyard, and then use the back door that'd be great -- just give it a knock, or use your door code and come right in.";
 
@@ -248,7 +249,7 @@ const TOUR_ARRIVAL =
   'House has a red roof, a little free library out front, and a pride flag in the front window. Just come to the front door.';
 
 // Tour approved (or moved by Alex) -> band.
-async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: Date }): Promise<boolean> {
+async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: Date }, message = ''): Promise<boolean> {
   const s = await getRehearsalSettings();
   const band = await bandContact(b.bandId);
   const link = await liveLink(b.bandId);
@@ -259,6 +260,7 @@ async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: 
   const html = bandEmail(`Tour: ${shortLabel(b.startsAt, b.endsAt)}`, [
     emailP(esc(hi)),
     emailP(esc(TOUR_INTRO)),
+    message ? paragraphs(message) : '',
     emailP(`<strong>${esc(when)}</strong>${moved ? `<br>${esc(moved)}` : ''}`),
     s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
     emailP(esc(TOUR_ARRIVAL)),
@@ -271,6 +273,7 @@ async function sendTourApprovedEmail(b: AdminBooking, was?: { start: Date; end: 
       '',
       TOUR_INTRO,
       '',
+      ...(message ? [message, ''] : []),
       when,
       ...(moved ? [moved] : []),
       '',
@@ -455,16 +458,18 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
 // The one email a band gets when Alex confirms: when, where, what it costs and
 // how to pay. The wording is Alex's, so it's hardcoded (lower-case "hey" too).
 // `was`: Alex moved this one booking in place (admin Edit), so there's no
-// replaced booking to read the old time from.
+// replaced booking to read the old time from. `message`: Alex's own note from
+// Approve, shown under the intro line.
 export async function sendApprovedEmail(
   ids: number[],
-  opts: { was?: { start: Date; end: Date } } = {},
+  opts: { was?: { start: Date; end: Date }; message?: string } = {},
 ): Promise<boolean> {
+  const message = (opts.message ?? '').trim();
   const list = (await bookingsByIds(ids)).filter((b) => b.status === 'confirmed');
   if (list.length === 0) return false;
   if (allTours(list)) {
     const sent: boolean[] = [];
-    for (const b of list) sent.push(await sendTourApprovedEmail(b, opts.was));
+    for (const b of list) sent.push(await sendTourApprovedEmail(b, opts.was, message));
     return sent.every(Boolean);
   }
   const movedFrom = (b: AdminBooking) =>
@@ -522,10 +527,11 @@ export async function sendApprovedEmail(
   const html = bandEmail(`${intro} ${when}`, [
     emailP(esc(hi)),
     emailP(esc(intro)),
+    message ? paragraphs(message) : '',
     ...sessions.map(([first, ...rest]) => emailP([`<strong>${esc(first)}</strong>`, ...rest.map(esc)].join('<br>'))),
     where ? emailP(`<strong>Where:</strong> ${esc(where)}`) : '',
     emailP(esc(ENTRY)),
-    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) : '',
+    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) + emailP(esc(KEYPAD_HOW_TO)) : '',
     freeLine ? emailP(esc(freeLine)) : '',
     total
       ? emailP(esc(total)) +
@@ -545,11 +551,12 @@ export async function sendApprovedEmail(
       '',
       intro,
       '',
+      ...(message ? [message, ''] : []),
       ...sessions.flatMap((x) => [...x, '']),
       ...(where ? [`Where: ${where}`, ''] : []),
       ENTRY,
       '',
-      ...(code ? [`Your door code: ${code}`, ''] : []),
+      ...(code ? [`Your door code: ${code}`, '', KEYPAD_HOW_TO, ''] : []),
       ...(freeLine ? [freeLine, ''] : []),
       ...(total
         ? [total, ...(link ? [`Card or Cash App: ${link}#pay`] : []), `Venmo: ${venmo}`, `Cash: ${cash}`, '']
@@ -769,7 +776,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
     sessions.map((x) => x.html).join(''),
     s.address ? emailP(`<strong>Where:</strong> ${esc(s.address).replace(/\n/g, ', ')}`) : '',
     emailP(esc(arrival)),
-    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) : '',
+    code ? emailP(`<strong>Your door code:</strong> ${esc(code)}`) + emailP(esc(KEYPAD_HOW_TO)) : '',
     emailP(link ? `Can't make it? ${emailLink(link, 'Cancel here')} or just let me know.` : "Can't make it? Just let me know."),
   ]);
   const text =
@@ -781,7 +788,7 @@ export async function sendReminderEmail(ids: number[]): Promise<boolean> {
       '',
       ...(s.address ? [`Where: ${s.address.replace(/\n/g, ', ')}`] : []),
       arrival,
-      ...(code ? [`Your door code: ${code}`] : []),
+      ...(code ? [`Your door code: ${code}`, KEYPAD_HOW_TO] : []),
       '',
       link ? `Can't make it? Cancel here: ${link} or just let me know.` : "Can't make it? Just let me know.",
       '',

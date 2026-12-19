@@ -153,6 +153,41 @@ export function owedCents(p: { feeCents: number | null; paidCents: number; bille
   return Math.max((p.feeCents ?? 0) + billed - p.paidCents, 0);
 }
 
+// The client page's schedule. Coming up = Calendar sessions that haven't ended,
+// soonest first. Past = logged sessions (the hours billed), plus ended Calendar
+// sessions on days with nothing logged, newest first. A day that's in both
+// shows once: as logged, or under Coming up until its Calendar time ends.
+// dayOf gives a session's local date.
+export type PastSession = { key: string; day: string; session: Session | null; hours: number; note: string };
+
+export function clientSchedule(
+  sessions: Session[],
+  work: Work[],
+  now: Date,
+  dayOf: (d: Date) => string,
+): { upcoming: Session[]; past: PastSession[] } {
+  const upcoming = sessions.filter((s) => s.end > now).sort((a, b) => a.start.getTime() - b.start.getTime());
+  const upcomingDays = new Set(upcoming.map((s) => dayOf(s.start)));
+  const loggedDays = new Set(work.map((w) => w.workedOn));
+  const past: PastSession[] = [
+    ...sessions
+      .filter((s) => s.end <= now && !loggedDays.has(dayOf(s.start)))
+      .map((s) => ({
+        key: `c${s.id}`,
+        day: dayOf(s.start),
+        session: s,
+        hours: (s.end.getTime() - s.start.getTime()) / 3_600_000,
+        note: s.note,
+      })),
+    ...work
+      .filter((w) => !upcomingDays.has(w.workedOn))
+      .map((w) => ({ key: `w${w.id}`, day: w.workedOn, session: null, hours: w.hours, note: w.note })),
+  ];
+  const at = (p: PastSession) => p.session?.start.getTime() ?? 0;
+  past.sort((a, b) => b.day.localeCompare(a.day) || at(b) - at(a));
+  return { upcoming, past };
+}
+
 // "4 hr", "2.5 hr", "1.25 hr".
 export function hoursLabel(h: number): string {
   return `${Number(h.toFixed(2))} hr`;

@@ -1,10 +1,9 @@
 import { getResendClient } from './email';
 import { emailFrom } from './email-sender';
-import { isOwnTicketsUrl } from './donation-tiers';
 import type { Show } from './shows';
 import { splitName } from './name';
-import { SITE_URL } from './site';
-import { emailDocument, emailP, emailTextFooter } from './email-layout';
+import { emailDocument } from './email-layout';
+import { blastTicketLink, renderRsvpBlast } from './rsvp-blast';
 import { standardBody, STANDARD_SUBJECT, type ConfirmationCopy } from './confirmation-starter';
 import { renderConfirmationBody, renderConfirmationSubject, type ConfirmationVars } from './confirmation-render';
 
@@ -30,14 +29,19 @@ export function renderRsvpConfirmationEmail(
   name: string,
   // The party size RSVP'd, so the donate link opens /tickets at that quantity.
   guests = 1,
-  copy: ConfirmationCopy = {}
+  copy: ConfirmationCopy = {},
+  {
+    ref = null,
+    spotsLeft = null,
+  }: {
+    // Signed RSVP reference (lib/rsvp-ref), carried to checkout from the link.
+    ref?: string | null;
+    // More RSVPs than room (lib/high-demand): the spots still open online.
+    spotsLeft?: number | null;
+  } = {}
 ): { subject: string; html: string; text: string } {
   const formattedDate = formatShowDate(show.date);
-  // Off production lib/shows' guard may have turned a Square link into a
-  // relative /checkout path; an email needs it absolute.
-  const absTicketUrl = show.ticketUrl?.startsWith('/') ? `${SITE_URL}${show.ticketUrl}` : show.ticketUrl;
-  const ticketUrl =
-    absTicketUrl && guests > 1 && isOwnTicketsUrl(absTicketUrl) ? `${absTicketUrl}?qty=${guests}` : absTicketUrl;
+  const ticketUrl = blastTicketLink(show.ticketUrl, guests, ref) ?? undefined;
 
   const vars: ConfirmationVars = {
     text: {
@@ -56,6 +60,7 @@ export function renderRsvpConfirmationEmail(
       note: copy.note,
       hasTimes: Boolean(show.doorsTime && show.showTime),
       hasTickets: Boolean(ticketUrl),
+      spotsLeft,
     });
   const { html, text } = renderConfirmationBody(template, vars);
   return {
@@ -63,28 +68,6 @@ export function renderRsvpConfirmationEmail(
     html: emailDocument({ preheader: `${show.title} · ${formattedDate} · the address and details`, body: html }),
     text,
   };
-}
-
-function escapeHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
-  );
-}
-
-// Renders an admin-authored plain-text blast: `{name}` (any case) becomes the
-// recipient's first name (or "there"); blank lines are paragraphs, single
-// newlines line breaks. Escaping happens after token substitution so a first
-// name with special chars stays safe. Returns the HTML and the
-// personalised plain text.
-export function renderRsvpBlast(name: string, bodyText: string): { html: string; text: string } {
-  const firstName = splitName(name).firstName || 'there';
-  const personalized = bodyText.replace(/\{name\}/gi, firstName);
-  const body = escapeHtml(personalized)
-    .split(/\n{2,}/)
-    .map((paragraph) => emailP(paragraph.replace(/\n/g, '<br>')))
-    .join('');
-  return { html: emailDocument({ body }), text: personalized + emailTextFooter() };
 }
 
 // Sends one custom message to every recipient via Resend's batch API (up to 100
@@ -96,10 +79,14 @@ export async function sendRsvpBlast({
   recipients,
   subject,
   bodyText,
+  button = false,
 }: {
-  recipients: { name: string; email: string }[];
+  // `link`: that person's donate link, for {link} and the button.
+  recipients: { name: string; email: string; link?: string | null }[];
   subject: string;
   bodyText: string;
+  // End each email with a donate button (non-buyers), unless {link} is used.
+  button?: boolean;
 }): Promise<{ sent: number; failed: { email: string; error: string }[] }> {
   const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
@@ -115,7 +102,7 @@ export async function sendRsvpBlast({
       from,
       to: r.email,
       subject,
-      ...renderRsvpBlast(r.name, bodyText),
+      ...renderRsvpBlast(r.name, bodyText, { link: r.link ?? null, button }),
     }));
 
     try {
@@ -141,17 +128,21 @@ export async function sendRsvpConfirmationEmail({
   email,
   guests = 1,
   copy,
+  ref = null,
+  spotsLeft = null,
 }: {
   show: Show;
   name: string;
   email: string;
   guests?: number;
   copy?: ConfirmationCopy;
+  ref?: string | null;
+  spotsLeft?: number | null;
 }): Promise<void> {
   const from = emailFrom();
   if (!from) throw new Error('RESEND_FROM_EMAIL is not set');
 
-  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests, copy);
+  const { subject, html, text } = renderRsvpConfirmationEmail(show, name, guests, copy, { ref, spotsLeft });
   const { error } = await getResendClient('rsvp-confirmation').emails.send({
     from,
     to: email,

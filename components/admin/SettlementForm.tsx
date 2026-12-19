@@ -23,6 +23,7 @@ import {
   type PaidMethod,
   type SettlementValues,
 } from '@/lib/settlements';
+import { squareFeeFor } from '@/lib/settlement-square';
 
 const inputClass =
   'bg-surface-paper text-surface-ink border border-surface-ink rounded-none px-3 py-1.5 text-body-3 placeholder:text-surface-ink/45 focus-visible:outline-accent-red focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-40';
@@ -434,9 +435,19 @@ interface SettlementFormProps {
   showId: number;
   bands: ShowBandPaidStatus[];
   initialValues: SettlementValues | null;
-  // Live advance ticket-sales total (dollars) from Square, or null when there are
-  // none. Used to pre-fill Square income and offer a one-click "apply" re-sync.
+  // Advance ticket sales (dollars, refunds left out), or null when none were ever
+  // sold. The page fills Square income from it until the show; after that the
+  // form offers a one-click "apply".
   advanceTicketSalesDollars?: number | null;
+  // Square income as last saved (null = no settlement yet), to flag when the
+  // form has moved on from what the PDF and Money pages use.
+  savedSquareIncome?: number | null;
+  // Set for shows whose Square income is read-only (lib/settlement-square): what
+  // Square recorded, shown as is and never kept in form state, so it follows
+  // router.refresh(). Null = the older editable field.
+  squareSales?: { advance: number; door: number; total: number } | null;
+  // The live total moved since the settlement was saved.
+  squareChanged?: boolean;
   // The night's door headcount (RSVP check-ins + walk-ins), or null when nobody
   // was checked in. Pre-fills official attendance with the same "apply" hint.
   doorAttendance?: number | null;
@@ -506,6 +517,9 @@ export default function SettlementForm({
   bands: initialBands,
   initialValues,
   advanceTicketSalesDollars = null,
+  savedSquareIncome = null,
+  squareSales = null,
+  squareChanged = false,
   doorAttendance = null,
   soundEngineerPhotos = {},
   soundEngineers = [],
@@ -516,6 +530,14 @@ export default function SettlementForm({
 }: SettlementFormProps) {
   const router = useRouter();
   const [form, setForm] = useState<FormState>(() => toFormState(initialValues ?? DEFAULT_SETTLEMENT_VALUES));
+  // Read-only Square income comes from the server; when it moves (a refresh after
+  // a save), the fee follows, the same as typing a new income used to do.
+  const [feeFor, setFeeFor] = useState(squareSales?.total ?? null);
+  if (squareSales && squareSales.total !== feeFor) {
+    setFeeFor(squareSales.total);
+    setForm((prev) => ({ ...prev, expSquareFees: String(squareFeeFor(squareSales.total)) }));
+  }
+  const squareIncome = squareSales ? squareSales.total : Number(form.incomeSquare) || 0;
   const [bands, setBands] = useState<ShowBandPaidStatus[]>(initialBands);
   // In-progress payout edits, keyed by bandId. A band is only present while its
   // input is being typed into; on blur we commit and drop it, so the input falls
@@ -823,6 +845,7 @@ export default function SettlementForm({
     >;
     const values: SettlementValues = {
       ...numericValues,
+      incomeSquare: squareIncome,
       dealType: form.dealType,
       notes: form.notes,
       attendance: parseAttendance(form.attendance),
@@ -847,7 +870,7 @@ export default function SettlementForm({
     const includedOverrides = includedBands.map((b) => b.payoutOverride);
     const includedPcts = includedBands.map((b) => b.payoutPct);
     return computeSettlementSummary(values, payoutBandCount, includedOverrides, includedPcts);
-  }, [form, payoutBandCount, bands]);
+  }, [form, squareIncome, payoutBandCount, bands]);
 
   // At-a-glance deal terms shown in the collapsed section header.
   const isGuarantee = form.dealType === 'venue_guarantee_then_split';
@@ -884,6 +907,9 @@ export default function SettlementForm({
     for (const key of NUMERIC_FIELDS) {
       payload[key] = Number(form[key]) || 0;
     }
+    // Read-only shows: the server works this out itself; it only tells it which
+    // total the fee above belongs to.
+    payload.incomeSquare = squareIncome;
 
     setSubmitting(true);
     try {
@@ -1021,6 +1047,37 @@ export default function SettlementForm({
       <SectionCard title="Show Income" accent="income" tint>
         <div className="grid gap-2 [grid-template-columns:repeat(auto-fit,minmax(200px,1fr))]">
           {SHOW_INCOME_FIELDS.map(({ key, label }) => {
+            if (key === 'incomeSquare' && squareSales) {
+              return (
+                <div key={key} className="bg-surface-paper-shade p-3">
+                  <div className="flex items-center gap-2 text-body-3 text-surface-ink/80">
+                    <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center">{FIELD_ICON[key]}</span>
+                    {label}
+                  </div>
+                  <p className="mt-2 text-body-2 font-bold tabular-nums">{formatCurrency(squareSales.total)}</p>
+                  <dl className="mt-1 text-data-caption-13 text-surface-ink/60 tabular-nums">
+                    <div className="flex justify-between gap-3">
+                      <dt>Advance</dt>
+                      <dd>{formatCurrency(squareSales.advance)}</dd>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <dt>Door QR</dt>
+                      <dd>{formatCurrency(squareSales.door)}</dd>
+                    </div>
+                  </dl>
+                  {squareChanged && savedSquareIncome !== null && (
+                    <p role="status" className="mt-2 text-data-caption-13 font-bold text-accent-red">
+                      Square total has changed since you saved: was {formatCurrency(savedSquareIncome)}, now{' '}
+                      {formatCurrency(squareSales.total)}. Save to update.
+                    </p>
+                  )}
+                  <p className="mt-2 text-data-caption-13 text-surface-ink/60">
+                    From this show&apos;s link and door sign. Add any other Square sales under
+                    Extra line items, as income.
+                  </p>
+                </div>
+              );
+            }
             const showAdvanceHint = key === 'incomeSquare' && advanceTicketSalesDollars != null;
             const advanceMatches =
               advanceTicketSalesDollars != null &&
@@ -1046,6 +1103,9 @@ export default function SettlementForm({
                         >
                           apply
                         </button>
+                      )}
+                      {savedSquareIncome !== null && Number(form.incomeSquare) !== savedSquareIncome && (
+                        <span className="basis-full">Last saved: {formatCurrency(savedSquareIncome)}</span>
                       )}
                     </p>
                   )
@@ -1481,7 +1541,10 @@ export default function SettlementForm({
             </div>
           ))}
           {form.extraLineItems.length === 0 && (
-            <p className="text-data-caption-13 text-surface-ink/60">No extra items added yet.</p>
+            <p className="text-data-caption-13 text-surface-ink/60">
+              No extra items added yet.
+              {squareSales && ' Square sales made outside this show’s link (the card reader, another QR code) go here as income.'}
+            </p>
           )}
         </div>
       </SectionCard>

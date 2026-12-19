@@ -8,6 +8,7 @@ import { describeRule, occurrenceStarts, type Freq, type SeriesRule } from '@/li
 import { TOUR_MINUTES, planRequest, type BookingKind, type RequestItem } from '@/lib/rehearsal/request-rules';
 import { changeLengths, onGrid, startOptions, subtract } from '@/lib/rehearsal/availability';
 import { dollars, estimateLine, type RateCardInput } from '@/lib/rehearsal/estimate';
+import { KEYPAD_HOW_TO } from '@/lib/rehearsal/door';
 import type { FreeCard } from '@/lib/rehearsal/free-sessions';
 import type { PaymentLabel, PaymentTone } from '@/lib/rehearsal/payment-label';
 import PaySessions, { type PayableView } from './PaySessions';
@@ -69,6 +70,7 @@ export interface PastSession extends ViewSpan {
 export interface BookingViewProps {
   token: string;
   bandName: string;
+  needsPhone: boolean; // no number on file: ask for one with the request
   doorCode: string | null; // shown while they have a confirmed session
   address: string | null; // the space's address, same rule as the door code
   contactEmail: string;
@@ -668,6 +670,27 @@ function PickPanel({
 
 // --- main -------------------------------------------------------------------
 
+// Asked once: after the first request the number is on file.
+function PhoneField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <div>
+      <label htmlFor={id} className={FORM.label}>
+        Phone number
+      </label>
+      <input
+        id={id}
+        type="tel"
+        required
+        autoComplete="tel"
+        maxLength={40}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={FORM.field}
+      />
+    </div>
+  );
+}
+
 export default function BookingView(props: BookingViewProps) {
   const router = useRouter();
   const calendarRef = useRef<HTMLDivElement>(null);
@@ -678,6 +701,7 @@ export default function BookingView(props: BookingViewProps) {
   const [reviewing, setReviewing] = useState(false);
   const [gear, setGear] = useState<string[]>(props.defaultGearNeeded);
   const [gearNotes, setGearNotes] = useState(props.defaultGearNotes);
+  const [phone, setPhone] = useState('');
   const [note, setNote] = useState('');
   const [method, setMethod] = useState<PaymentMethod>(props.paymentMethods[0] ?? 'venmo');
   const [sending, setSending] = useState(false);
@@ -867,7 +891,7 @@ export default function BookingView(props: BookingViewProps) {
       const res = await fetch(`/api/rehearsal/book/${props.token}/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items, note, gearNeeded: gear, gearNotes, paymentMethod: method }),
+        body: JSON.stringify({ items, phone, note, gearNeeded: gear, gearNotes, paymentMethod: method }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -927,7 +951,7 @@ export default function BookingView(props: BookingViewProps) {
       const res = await fetch(`/api/rehearsal/book/${props.token}/request`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'tour', items: [{ start: tourPick, minutes: TOUR_MINUTES }], note: tourNote }),
+        body: JSON.stringify({ kind: 'tour', items: [{ start: tourPick, minutes: TOUR_MINUTES }], phone, note: tourNote }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) {
@@ -1108,11 +1132,7 @@ export default function BookingView(props: BookingViewProps) {
               <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2">
                 <span className="text-data-overline-11 font-bold tracking-[--spacing(0.625)] uppercase">Door code</span>
                 <span className="text-header-1 font-bold tracking-wider break-all">{props.doorCode}</span>
-                <p className="text-body-3 basis-full leading-normal">
-                  Tap the keypad to wake it up, enter your code and then hit the lock icon (you can then lock it from the inside
-                  just by turning the main dial). When leaving, just tap the pad again to wake it up, then hit the lock icon --
-                  Please make sure it actually locks, sometimes its a little finicky.
-                </p>
+                <p className="text-body-3 basis-full leading-normal">{KEYPAD_HOW_TO}</p>
               </div>
             )}
             <span className="text-data-caption-13 opacity-70">For your booked sessions — please keep it to your band.</span>
@@ -1486,6 +1506,7 @@ export default function BookingView(props: BookingViewProps) {
               {dayLabel(tourPick)} · {timeRange(tourPick, endOf(tourPick, TOUR_MINUTES))}
             </p>
             <p className="opacity-70">Alex will show you around the basement: the room, the gear, and what times could work.</p>
+            {props.needsPhone && <PhoneField id="tour-phone" value={phone} onChange={setPhone} />}
             <div>
               <label htmlFor="tour-note" className={FORM.label}>
                 Note to Alex (optional)
@@ -1715,6 +1736,7 @@ export default function BookingView(props: BookingViewProps) {
                 />
               </div>
             )}
+            {props.needsPhone && <PhoneField id="phone" value={phone} onChange={setPhone} />}
             <div>
               <label htmlFor="note" className={FORM.label}>
                 Note to Alex (optional)

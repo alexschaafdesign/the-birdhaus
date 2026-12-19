@@ -93,7 +93,12 @@ export type RequestOutcome =
   | { ok: true; requestKey: string; catalogueIds: string[]; skipped: Skipped[]; later: number; ongoing: boolean }
   | { ok: false; error: string; status: number };
 
-export async function createRequest(bandId: number, req: ParsedRequest, now = new Date()): Promise<RequestOutcome> {
+// phone: the number a band with none on file gave with this request; saved with it.
+export async function createRequest(
+  bandId: number,
+  req: ParsedRequest,
+  { phone = null, now = new Date() }: { phone?: string | null; now?: Date } = {},
+): Promise<RequestOutcome> {
   const settings = await getRehearsalSettings();
   const { availability } = await loadAvailability({ viewerBandId: bandId, now });
   const tour = req.kind === 'tour';
@@ -170,6 +175,10 @@ export async function createRequest(bandId: number, req: ParsedRequest, now = ne
           returning catalogue_id as "catalogueId"
         `;
         ids.push(row.catalogueId);
+      }
+      // Never over a number that's already there.
+      if (phone) {
+        await tx`update rehearsal_bands set phone = ${phone}, updated_at = now() where id = ${bandId} and trim(phone) = ''`;
       }
       // Prefill next time with what they asked for this time (a tour asks for nothing).
       if (!tour) {
