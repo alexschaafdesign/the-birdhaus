@@ -5,7 +5,14 @@ import SettlementForm from '@/components/admin/SettlementForm';
 import ShowTabTodos from '@/components/admin/ShowTabTodos';
 import { buttonClassName } from '@/components/admin/ui';
 import { getShowBandsPaidStatus } from '@/lib/bands';
-import { startingSquareIncome } from '@/lib/settlement-square';
+import {
+  isSquareIncomeReadOnly,
+  sameMoney,
+  squareChangedSinceSave,
+  squareFeeFor,
+  startingSquareIncome,
+} from '@/lib/settlement-square';
+import { getSquareSales } from '@/lib/ticket-sales';
 import { getTodayCentral } from '@/lib/shows';
 import {
   computeSettlementSummary,
@@ -14,7 +21,6 @@ import {
   isSavedSettlement,
   openingSettlementValues,
   defaultSoundEngineerFee,
-  FEE_INCOME_FIELDS,
   type SettlementDbRow,
   SETTLEMENT_COLUMNS,
 } from '@/lib/settlements';
@@ -112,14 +118,11 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
     paymentMethod: row.payment_method,
   }));
 
-  // Advance ticket sales from our own purchase records (written by the Square
-  // webhook): this show's lines only, refunds left out. Same figure as the Shows
-  // list (lib/show-health-data). Null when no ticket was ever sold.
-  const [{ sold_cents }] = await sql<{ sold_cents: number | null }[]>`
-    select (case when count(*) > 0 then coalesce(sum(amount_cents) filter (where status = 'completed'), 0) end)::int as sold_cents
-    from ticket_purchases where show_id = ${showId}
-  `;
-  const advanceTicketSalesDollars = sold_cents === null ? null : sold_cents / 100;
+  // Square sales from our own purchase records: this show's lines only, refunds
+  // left out. Null when no ticket was ever sold.
+  const squareSales = await getSquareSales(showId);
+  const advanceTicketSalesDollars = squareSales.everSold ? squareSales.total : null;
+  const squareReadOnly = isSquareIncomeReadOnly(show.date);
 
   // Pre-fill the payees from the show's crew (sound_engineer_name is kept in sync
   // by setShowSoundEngineers) only when no settlement exists yet.
@@ -131,8 +134,8 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
     photographerName: assignedPhotographerName,
     attendance: doorAttendance,
   });
-  // Square income follows advance sales until the show, even over a saved number
-  // (rules in lib/settlement-square). Form only: nothing is stored until Save.
+  // Where Square income starts (rules in lib/settlement-square: read-only and
+  // always live from 2027, editable before). Nothing is stored until Save.
   // The fee moves with it; an unchanged income keeps its saved (maybe edited) fee.
   const incomeSquare = startingSquareIncome({
     saved: savedValues?.incomeSquare ?? null,
@@ -140,11 +143,10 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
     showDate: show.date,
     today: getTodayCentral(),
   });
-  const squareFeeRate = FEE_INCOME_FIELDS.find((f) => f.incomeKeys.includes('incomeSquare'))?.rate ?? 0;
   const initialValues =
-    incomeSquare === startingValues.incomeSquare
+    sameMoney(incomeSquare, startingValues.incomeSquare)
       ? startingValues
-      : { ...startingValues, incomeSquare, expSquareFees: Number((incomeSquare * squareFeeRate).toFixed(2)) };
+      : { ...startingValues, incomeSquare, expSquareFees: squareFeeFor(incomeSquare) };
 
   // Copy-summary and PDF read the saved record, so only offer them once a
   // settlement has actually been recorded.
@@ -193,6 +195,12 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
         initialValues={initialValues}
         advanceTicketSalesDollars={advanceTicketSalesDollars}
         savedSquareIncome={savedValues?.incomeSquare ?? null}
+        squareSales={squareReadOnly ? squareSales : null}
+        squareChanged={squareChangedSinceSave({
+          showDate: show.date,
+          saved: savedValues?.incomeSquare ?? null,
+          recorded: squareSales.total,
+        })}
         doorAttendance={doorAttendance}
         soundEngineerPhotos={soundEngineerPhotos}
         soundEngineers={soundEngineers}

@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
 import { DEFAULT_SETTLEMENT_VALUES, SETTLEMENT_COLUMNS, isPaidMethod, type PaidMethod } from '@/lib/settlements';
+import { squareOnSave } from '@/lib/settlement-square';
+import { getSquareSales } from '@/lib/ticket-sales';
 import { requireAdmin } from '@/lib/admin-session';
 
 const DEAL_TYPES = ['straight_split', 'venue_guarantee_then_split'];
@@ -151,6 +153,21 @@ export async function PUT(request: Request, { params }: { params: Promise<{ show
     const raw = body[toCamel(column)];
     values[column] = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
   }
+
+  // Square income isn't the client's to set on shows from the cutoff on
+  // (lib/settlement-square): it's what Square recorded for the show.
+  const [show] = await sql<{ date: string }[]>`select date::text as date from shows where id = ${showId}`;
+  if (!show) {
+    return NextResponse.json({ error: 'Show not found' }, { status: 404 });
+  }
+  const square = squareOnSave({
+    showDate: show.date,
+    recorded: (await getSquareSales(showId)).total,
+    sentIncome: values.income_square,
+    sentFee: values.exp_square_fees,
+  });
+  values.income_square = square.incomeSquare;
+  values.exp_square_fees = square.expSquareFees;
 
   const extraLineItems = isValidExtraLineItems(body.extraLineItems) ? body.extraLineItems : [];
   const notes = typeof body.notes === 'string' ? body.notes.trim() || null : null;
