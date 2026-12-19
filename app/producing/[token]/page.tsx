@@ -53,6 +53,8 @@ const ROW = 'text-body-3 flex flex-wrap items-baseline gap-x-6 gap-y-1 py-3';
 const WHEN = 'font-bold sm:min-w-56';
 const NOTE = 'order-last w-full sm:order-none sm:w-auto';
 const AMOUNT = 'ml-auto font-bold tabular-nums';
+// The VHS green, darkened so small text reads on paper.
+const PAID = 'text-[color-mix(in_srgb,var(--vhs-green)_75%,black)]';
 const SUBHEAD = 'text-data-overline-11 font-bold tracking-[--spacing(0.625)] uppercase';
 
 function EmailAlex() {
@@ -170,7 +172,10 @@ export default async function ProducingClientPage({ params }: { params: Promise<
                       {dayLabel(w.workedOn, today)} · {hoursLabel(w.hours)}
                     </span>
                     {w.note && <span className={NOTE}>{w.note}</span>}
-                    <span className={AMOUNT}>{w.amountCents === 0 ? 'No charge' : money(w.amountCents)}</span>
+                    <span className={`${AMOUNT} ${w.paymentId !== null ? PAID : ''}`}>
+                      {w.paymentId !== null && <span className="text-data-overline-11 mr-3 tracking-[--spacing(0.625)] uppercase">✓ Paid</span>}
+                      {w.amountCents === 0 ? 'No charge' : money(w.amountCents)}
+                    </span>
                   </li>
                 ))}
               </ul>
