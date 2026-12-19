@@ -372,7 +372,7 @@ export const SETTLEMENT_COLUMNS = [
   'beverage_income_venmo', 'beverage_income_cash', 'extra_line_items', 'notes', 'created_at',
   'updated_at', 'photographer_name', 'sound_engineer_name', 'venue_redirect_pct', 'sound_paid',
   'photographer_paid', 'sound_paid_method', 'photographer_paid_method', 'attendance',
-  'door_person_name', 'door_paid', 'door_paid_method',
+  'door_person_name', 'door_paid', 'door_paid_method', 'paid_flags_only',
 ];
 
 // Shape of a settlements row (SETTLEMENT_COLUMNS) — numeric columns come back as
@@ -408,6 +408,8 @@ export interface SettlementDbRow {
   sound_paid_method: string | null;
   photographer_paid_method: string | null;
   door_paid_method: string | null;
+  // Only holds paid flags; never saved through the Settlement tab.
+  paid_flags_only: boolean;
 }
 
 export function settlementValuesFromRow(row: SettlementDbRow): SettlementValues {
@@ -442,5 +444,43 @@ export function settlementValuesFromRow(row: SettlementDbRow): SettlementValues 
     soundPaidMethod: isPaidMethod(row.sound_paid_method) ? row.sound_paid_method : null,
     photographerPaidMethod: isPaidMethod(row.photographer_paid_method) ? row.photographer_paid_method : null,
     doorPaidMethod: isPaidMethod(row.door_paid_method) ? row.door_paid_method : null,
+  };
+}
+
+// A settlement someone has actually saved. A row made only to hold paid flags
+// (ticked from the Shows list first) counts as no settlement yet.
+export function isSavedSettlement<T extends Pick<SettlementDbRow, 'paid_flags_only'>>(
+  row: T | null | undefined,
+): row is T {
+  return Boolean(row) && !row!.paid_flags_only;
+}
+
+// What the Settlement form opens with: the saved settlement, else the standard
+// values plus the show's prefill (crew, fee, attendance), keeping any paid flags
+// already ticked.
+export function openingSettlementValues(
+  row: SettlementDbRow | null | undefined,
+  prefill: Partial<SettlementValues>,
+): SettlementValues {
+  if (isSavedSettlement(row)) return settlementValuesFromRow(row);
+  const fresh = { ...DEFAULT_SETTLEMENT_VALUES, ...prefill };
+  if (!row) return fresh;
+  const { soundPaid, photographerPaid, doorPaid, soundPaidMethod, photographerPaidMethod, doorPaidMethod } =
+    settlementValuesFromRow(row);
+  return { ...fresh, soundPaid, photographerPaid, doorPaid, soundPaidMethod, photographerPaidMethod, doorPaidMethod };
+}
+
+// The deal in force for a show: the saved one, else the standard deal.
+export function dealForShow(
+  row: Pick<SettlementDbRow, 'paid_flags_only' | 'deal_type' | 'deal_threshold' | 'artist_split_pct'> | null | undefined,
+): Pick<SettlementValues, 'dealType' | 'dealThreshold' | 'artistSplitPct'> {
+  if (!isSavedSettlement(row)) {
+    const { dealType, dealThreshold, artistSplitPct } = DEFAULT_SETTLEMENT_VALUES;
+    return { dealType, dealThreshold, artistSplitPct };
+  }
+  return {
+    dealType: row.deal_type as DealType,
+    dealThreshold: Number(row.deal_threshold),
+    artistSplitPct: Number(row.artist_split_pct),
   };
 }

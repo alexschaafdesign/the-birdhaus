@@ -11,7 +11,8 @@ import {
   computeSettlementSummary,
   settlementEmailSummary,
   settlementValuesFromRow,
-  DEFAULT_SETTLEMENT_VALUES,
+  isSavedSettlement,
+  openingSettlementValues,
   defaultSoundEngineerFee,
   FEE_INCOME_FIELDS,
   type SettlementDbRow,
@@ -122,15 +123,14 @@ export default async function SettlementPage({ params }: { params: Promise<{ id:
 
   // Pre-fill the payees from the show's crew (sound_engineer_name is kept in sync
   // by setShowSoundEngineers) only when no settlement exists yet.
-  const savedValues = settlementRow ? settlementValuesFromRow(settlementRow) : null;
-  const startingValues = savedValues ?? {
-    ...DEFAULT_SETTLEMENT_VALUES,
+  const savedValues = isSavedSettlement(settlementRow) ? settlementValuesFromRow(settlementRow) : null;
+  const startingValues = openingSettlementValues(settlementRow, {
     expSoundEngineer: defaultSoundEngineerFee(show.date),
     soundEngineerName: show.sound_engineer_name,
     doorPersonName: show.door_person_name,
     photographerName: assignedPhotographerName,
     attendance: doorAttendance,
-  };
+  });
   // Square income follows advance sales until the show, even over a saved number
   // (rules in lib/settlement-square). Form only: nothing is stored until Save.
   // The fee moves with it; an unchanged income keeps its saved (maybe edited) fee.

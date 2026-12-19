@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sql } from '@/lib/db';
-import { SETTLEMENT_COLUMNS, isPaidMethod, type PaidMethod } from '@/lib/settlements';
+import { DEFAULT_SETTLEMENT_VALUES, SETTLEMENT_COLUMNS, isPaidMethod, type PaidMethod } from '@/lib/settlements';
 import { requireAdmin } from '@/lib/admin-session';
 
 const DEAL_TYPES = ['straight_split', 'venue_guarantee_then_split'];
@@ -62,8 +62,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ show
 
 // Partial update for the post-show paid flags (sound engineer / photographer),
 // so the Shows-list tags can be toggled without loading the whole settlement.
-// Upserts a bare settlement row if none exists yet — every other column has a
-// default, so show_id + the flag is enough. An optional paid-method (cash/venmo)
+// Upserts a bare settlement row if none exists yet: the standard deal (the
+// column defaults are an old straight split) and paid_flags_only, so everything
+// else still treats the show as having no settlement. An optional paid-method (cash/venmo)
 // rides along with each flag; unmarking always clears it.
 export async function PATCH(request: Request, { params }: { params: Promise<{ showId: string }> }) {
   const denied = await requireAdmin();
@@ -95,16 +96,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sh
   try {
     if (hasSound) {
       await sql`
-        insert into settlements (show_id, sound_paid, sound_paid_method)
-        values (${showId}, ${body.soundPaid}, ${soundMethod})
+        insert into settlements (
+          show_id, sound_paid, sound_paid_method, paid_flags_only, deal_type, deal_threshold, artist_split_pct
+        ) values (
+          ${showId}, ${body.soundPaid}, ${soundMethod}, true,
+          ${DEFAULT_SETTLEMENT_VALUES.dealType}, ${DEFAULT_SETTLEMENT_VALUES.dealThreshold}, ${DEFAULT_SETTLEMENT_VALUES.artistSplitPct}
+        )
         on conflict (show_id) do update set
           sound_paid = ${body.soundPaid}, sound_paid_method = ${soundMethod}, updated_at = now()
       `;
     }
     if (hasPhotographer) {
       await sql`
-        insert into settlements (show_id, photographer_paid, photographer_paid_method)
-        values (${showId}, ${body.photographerPaid}, ${photographerMethod})
+        insert into settlements (
+          show_id, photographer_paid, photographer_paid_method, paid_flags_only, deal_type, deal_threshold, artist_split_pct
+        ) values (
+          ${showId}, ${body.photographerPaid}, ${photographerMethod}, true,
+          ${DEFAULT_SETTLEMENT_VALUES.dealType}, ${DEFAULT_SETTLEMENT_VALUES.dealThreshold}, ${DEFAULT_SETTLEMENT_VALUES.artistSplitPct}
+        )
         on conflict (show_id) do update set
           photographer_paid = ${body.photographerPaid}, photographer_paid_method = ${photographerMethod}, updated_at = now()
       `;
@@ -215,6 +224,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ show
         sound_paid_method = excluded.sound_paid_method,
         photographer_paid_method = excluded.photographer_paid_method,
         door_paid_method = excluded.door_paid_method,
+        paid_flags_only = false,
         updated_at = now()
       returning ${sql(SETTLEMENT_COLUMNS)}
     `;
