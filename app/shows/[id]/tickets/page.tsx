@@ -10,6 +10,7 @@ import { Panel, StatusNotice } from '@/components/night/NightParts';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { FORM } from '@/components/night/form';
 import { TierCheckoutForm } from '@/components/night/TierCheckoutForm';
+import { doorTierOrder, isDoorMode } from '@/lib/door-mode';
 import { rsvpRefSecret, verifyRsvpRef } from '@/lib/rsvp-ref';
 import { getDonationTiers, maxCheckoutQty } from '@/lib/donation-tiers';
 
@@ -17,7 +18,9 @@ import { getDonationTiers, maxCheckoutQty } from '@/lib/donation-tiers';
 // that tier's Square checkout. Kept dynamic so it always reflects the current
 // Square links. States, top to bottom: cancelled / postponed (StatusNotice in
 // place of everything), checkout disabled (off production), checkout error,
-// only-N-left, sold out, no tiers yet, the tiers.
+// only-N-left, sold out, no tiers yet, the tiers. ?door=1 on the night itself
+// (the door sign's QR code, lib/door-mode) is its own short version: no cap, no
+// advance copy, $20 first.
 export const dynamic = 'force-dynamic';
 
 export async function generateMetadata({
@@ -36,7 +39,7 @@ export default async function TicketsPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ checkout_error?: string; sold_out?: string; left?: string; checkout?: string; qty?: string; r?: string }>;
+  searchParams: Promise<{ checkout_error?: string; sold_out?: string; left?: string; checkout?: string; qty?: string; r?: string; door?: string }>;
 }) {
   // The segment is a catalogue id or an old slug (Phase 3 turns slugs into
   // 308s to the id); the ticket code below still keys on the slug.
@@ -99,7 +102,8 @@ export default async function TicketsPage({
   // than remain; the sold-out state itself is derived from live availability below.
   // `checkout=disabled` is where /checkout sends everyone off production
   // (lib/staging.ts); ignored on production, where checkout runs.
-  const { checkout_error: checkoutError, left: leftParam, checkout, qty: qtyParam, r: refParam } = await searchParams;
+  const { checkout_error: checkoutError, left: leftParam, checkout, qty: qtyParam, r: refParam, door: doorParam } =
+    await searchParams;
   // A signed RSVP reference from an emailed donate link (lib/rsvp-ref): passed
   // on to checkout only if it's genuine and for this show.
   const refSecret = rsvpRefSecret();
@@ -111,6 +115,61 @@ export default async function TicketsPage({
   const defaultQty = Number.isInteger(partySize) && partySize > 0 ? partySize : 1;
   const host = (await headers()).get('host');
   const checkoutDisabled = checkout === 'disabled' && !outboundAllowed(host);
+
+  const disabledNotice = checkoutDisabled && (
+    <div role="status" className={`${FORM.notice} flex max-w-2xl flex-col gap-1`}>
+      <p className="font-bold uppercase">Online donations disabled on {isStaging(host) ? 'staging' : 'this deploy'}</p>
+      <p>Donating online only works on thebirdhaus.org. Nothing was charged and Square wasn&apos;t contacted.</p>
+    </div>
+  );
+
+  // Someone standing at the door with their phone. Checkout re-checks the time
+  // window itself.
+  if (isDoorMode(doorParam, show.date)) {
+    const doorTiers = doorTierOrder(await getDonationTiers(show.id));
+    return (
+      <SiteFrame stats={null} navPath="/shows">
+        <section className="flex flex-col gap-2">
+          <p className="text-data-overline-11 text-accent-red font-bold tracking-[--spacing(0.625)] uppercase">
+            Tonight at the door
+          </p>
+          <h1 className="text-header-3 max-w-3xl leading-[1.1] font-bold break-words uppercase">{show.title}</h1>
+        </section>
+        {disabledNotice}
+        {checkoutError && (
+          <div role="alert" className={`${FORM.error} flex max-w-2xl flex-col gap-1`}>
+            <p className="font-bold">Sorry, that didn&apos;t go through to Square.</p>
+            <p>Nothing was charged. Please try again, or use Venmo or cash.</p>
+          </div>
+        )}
+        <section className="flex max-w-2xl flex-col gap-2">
+          {doorTiers.length === 0 ? (
+            <p className="text-body-3 leading-normal">
+              Card donations aren&apos;t set up for tonight. Venmo and cash both work.
+            </p>
+          ) : (
+            <>
+              <p className="text-body-3 leading-normal">Pay what you can. Suggested donation is $20.</p>
+              <ul className="border-surface-ink/20 flex flex-col border-t">
+                {doorTiers.map((tier) => (
+                  <li key={tier.amountCents} className="border-surface-ink/20 border-b">
+                    <TierCheckoutForm
+                      action={`/shows/${show.slug}/checkout`}
+                      name={tier.name}
+                      amountCents={tier.amountCents}
+                      maxQty={maxCheckoutQty(null)}
+                      defaultQty={1}
+                      door
+                    />
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      </SiteFrame>
+    );
+  }
 
   // Online ticket cap (null when the show is uncapped).
   const availability = await getTicketAvailability(show.id, show.ticketLimit ?? null);
@@ -128,12 +187,7 @@ export default async function TicketsPage({
     <SiteFrame stats={null} navPath="/shows">
       {head}
 
-      {checkoutDisabled && (
-        <div role="status" className={`${FORM.notice} flex max-w-2xl flex-col gap-1`}>
-          <p className="font-bold uppercase">Online donations disabled on {isStaging(host) ? 'staging' : 'this deploy'}</p>
-          <p>Donating online only works on thebirdhaus.org. Nothing was charged and Square wasn&apos;t contacted.</p>
-        </div>
-      )}
+      {disabledNotice}
 
       {checkoutError && (
         <div role="alert" className={`${FORM.error} flex max-w-2xl flex-col gap-1`}>

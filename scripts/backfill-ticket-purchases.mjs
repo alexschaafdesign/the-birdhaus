@@ -23,6 +23,7 @@
 import path from 'path';
 import postgres from 'postgres';
 import { sslOptionFor } from './ssl-option.mjs';
+import { channelFromOrderReference } from '../lib/door-mode.ts';
 
 try {
   process.loadEnvFile(path.join(process.cwd(), '.env.local'));
@@ -80,7 +81,7 @@ async function listCompletedPayments(since, until) {
   return payments;
 }
 
-// order id → first matching line item { variationId, quantity } (for `wanted` variation ids).
+// order id → first matching line item { variationId, quantity, channel } (for `wanted` variation ids).
 async function matchOrders(orderIds, wanted) {
   const matched = new Map();
   for (let i = 0; i < orderIds.length; i += 100) {
@@ -97,6 +98,7 @@ async function matchOrders(orderIds, wanted) {
           matched.set(o.id, {
             variationId: li.catalog_object_id,
             quantity: Math.max(1, Math.trunc(Number(li.quantity)) || 1),
+            channel: channelFromOrderReference(o.reference_id),
           });
           break;
         }
@@ -157,11 +159,11 @@ try {
         insert into ticket_purchases (
           show_id, square_payment_id, square_order_id, square_variation_id,
           amount_cents, quantity, buyer_email, payment_created_at,
-          source, confirmation_email_sent_at
+          source, channel, confirmation_email_sent_at
         ) values (
           ${show.id}, ${p.paymentId}, ${p.orderId}, ${line.variationId},
           ${p.amountCents}, ${line.quantity}, ${p.email}, ${p.createdAt},
-          'backfill', now()
+          'backfill', ${line.channel}, now()
         )
         on conflict (square_payment_id, square_variation_id) do nothing
         returning id

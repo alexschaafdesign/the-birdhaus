@@ -77,7 +77,7 @@ export async function getShowHealthFacts(showId?: number): Promise<ShowHealthFac
       -- Advance ticket sales recorded by the Square webhook / backfill.
       select show_id, sum(quantity) as tickets_sold, sum(amount_cents) as revenue_cents
       from ticket_purchases
-      where status = 'completed' and show_id is not null
+      where status = 'completed' and channel = 'advance' and show_id is not null
       group by show_id
     ) tp on tp.show_id = s.id
     left join (
@@ -89,7 +89,7 @@ export async function getShowHealthFacts(showId?: number): Promise<ShowHealthFac
       left join lateral (
         select sum(tp2.quantity) as bought
         from ticket_purchases tp2
-        where tp2.show_id = r.show_id and tp2.status = 'completed'
+        where tp2.show_id = r.show_id and tp2.status = 'completed' and tp2.channel = 'advance'
           and (
             lower(tp2.buyer_email) = lower(r.email)
             or (r.buyer_email is not null and lower(tp2.buyer_email) = r.buyer_email)

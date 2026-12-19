@@ -11,6 +11,7 @@
 //   SQUARE_SYNC_ENABLED     - "true" to actually call Square; anything else = skip
 
 import { sql } from './db';
+import type { PurchaseChannel } from './door-mode';
 import { parseLocalTime, wallTimeToUtc } from './local-time';
 import { logBlocked, outboundAllowed } from './staging';
 
@@ -287,9 +288,10 @@ export type FreshPaymentLink = { url: string; paymentLinkId: string; orderId: st
 export async function createTierPaymentLink(
   variationId: string,
   quantity = 1,
-  // From the RSVP this checkout came from (lib/rsvp-ref): Square's email field
-  // starts filled in, and the order is tagged so the webhook can link it.
-  rsvp?: { buyerEmail?: string | null; referenceId?: string | null },
+  // From an RSVP (lib/rsvp-ref): Square's email field starts filled in, and the
+  // order is tagged so the webhook can link it. From the door sign
+  // (lib/door-mode): tagged 'door', with Cash App Pay on, as the sign says.
+  from?: { buyerEmail?: string | null; referenceId?: string | null; cashApp?: boolean },
 ): Promise<FreshPaymentLink | undefined> {
   if (!isSquareSyncEnabled()) return;
   const token = requireEnv('SQUARE_ACCESS_TOKEN');
@@ -298,24 +300,45 @@ export async function createTierPaymentLink(
   // count is baked into the order here (chosen on our /tickets page). Clamp to a
   // sane 1..10 — quantity doesn't affect the webhook's matching, which goes by variation.
   const qty = Math.min(Math.max(Math.trunc(quantity) || 1, 1), 10);
-  const res = await squareFetch<PaymentLinkResponse>(
-    '/v2/online-checkout/payment-links',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        // Unique per click → a distinct order, i.e. a genuinely fresh link each
-        // time (a stable key would just return the same single-use link again).
-        idempotency_key: crypto.randomUUID(),
-        order: {
-          location_id: locationId,
-          line_items: [{ catalog_object_id: variationId, quantity: String(qty) }],
-          ...(rsvp?.referenceId ? { reference_id: rsvp.referenceId.slice(0, 40) } : {}),
-        },
-        ...(rsvp?.buyerEmail ? { pre_populated_data: { buyer_email: rsvp.buyerEmail.slice(0, 256) } } : {}),
-      }),
-    },
-    token,
-  );
+  const create = (cashApp: boolean) =>
+    squareFetch<PaymentLinkResponse>(
+      '/v2/online-checkout/payment-links',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          // Unique per click → a distinct order, i.e. a genuinely fresh link each
+          // time (a stable key would just return the same single-use link again).
+          idempotency_key: crypto.randomUUID(),
+          order: {
+            location_id: locationId,
+            line_items: [{ catalog_object_id: variationId, quantity: String(qty) }],
+            ...(from?.referenceId ? { reference_id: from.referenceId.slice(0, 40) } : {}),
+          },
+          // Square leaves Cash App Pay off unless it's asked for.
+          ...(cashApp
+            ? {
+                checkout_options: {
+                  accepted_payment_methods: { apple_pay: true, google_pay: true, cash_app_pay: true, afterpay_clearpay: false },
+                },
+              }
+            : {}),
+          ...(from?.buyerEmail ? { pre_populated_data: { buyer_email: from.buyerEmail.slice(0, 256) } } : {}),
+        }),
+      },
+      token,
+    );
+  let res: PaymentLinkResponse;
+  if (from?.cashApp) {
+    try {
+      res = await create(true);
+    } catch (e) {
+      // If Cash App Pay is what Square objects to, they can still pay by card.
+      console.warn('[square] door checkout with Cash App Pay failed, trying without', e);
+      res = await create(false);
+    }
+  } else {
+    res = await create(false);
+  }
   const link = res.payment_link;
   if (!link?.url) throw new Error('[square] on-demand payment-link create returned no url');
   return { url: link.url, paymentLinkId: link.id, orderId: link.order_id ?? null };
@@ -483,7 +506,7 @@ export type ShowPurchaseMatches = {
   // Keyed by the RSVP's lowercased email; only includes RSVPs with a matching
   // purchase (by their own email or their manually-linked buyer_email).
   purchasesByEmail: Record<string, { totalCents: number; count: number; quantity: number }>;
-  // Buyers whose email didn't match any RSVP (typo or different address).
+  // Advance buyers whose email didn't match any RSVP (typo or different address).
   unmatchedBuyers: { email: string; amountCents: number; quantity: number; purchasedAt: string }[];
   // Lowercased emails of RSVPs that have at least one matching purchase.
   paidEmails: Set<string>;
@@ -500,9 +523,9 @@ export async function getShowPurchaseMatches(
   rsvps: RsvpMatchInput[],
 ): Promise<ShowPurchaseMatches> {
   const purchases = await sql<
-    { email: string | null; amountCents: number; quantity: number; purchasedAt: string }[]
+    { email: string | null; amountCents: number; quantity: number; purchasedAt: string; channel: PurchaseChannel }[]
   >`
-    select buyer_email as email, amount_cents as "amountCents", quantity,
+    select buyer_email as email, amount_cents as "amountCents", quantity, channel,
       to_char(coalesce(payment_created_at, created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "purchasedAt"
     from ticket_purchases
     where show_id = ${showId} and status = 'completed'
@@ -533,7 +556,8 @@ export async function getShowPurchaseMatches(
         quantity: cur.quantity + p.quantity,
       };
       paidEmails.add(canonical);
-    } else {
+    } else if (p.channel !== 'door') {
+      // A door donor was never expected to have an RSVP, so nothing to match.
       unmatchedBuyers.push({
         email: p.email ?? '(no email)',
         amountCents: p.amountCents,

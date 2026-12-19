@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache';
 import { sql } from '@/lib/db';
 import { recordPayment, recordRefund } from '@/lib/rehearsal/payments';
 import { retrieveOrder } from '@/lib/square';
+import { channelFromOrderReference } from '@/lib/door-mode';
 import { rsvpIdFromOrderReference } from '@/lib/rsvp-ref';
 import { sendTicketConfirmationEmail } from '@/lib/ticket-email';
 import { SITE_URL } from '@/lib/site';
@@ -135,7 +136,8 @@ export async function POST(request: Request) {
   // used to skew both shows' settlements. A transient retrieve failure gets a
   // 500 so Square redelivers and we pick the rows up on a later attempt.
   let matches: { showId: number; variationId: string; quantity: number; amountCents: number }[] = [];
-  // `rsvp:<id>` when checkout came from an RSVP (lib/rsvp-ref).
+  // `rsvp:<id>` when checkout came from an RSVP (lib/rsvp-ref), `door` from the
+  // door sign's QR code (lib/door-mode).
   let orderReference: string | null = null;
   try {
     const order = await retrieveOrder(payment.order_id);
@@ -183,16 +185,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, ignored: true });
   }
 
+  const channel = channelFromOrderReference(orderReference);
   for (const match of matches) {
     await sql`
       insert into ticket_purchases (
         show_id, square_payment_id, square_order_id, square_variation_id,
-        amount_cents, quantity, buyer_email, payment_created_at, raw, source
+        amount_cents, quantity, buyer_email, payment_created_at, raw, source, channel
       ) values (
         ${match.showId}, ${payment.id}, ${payment.order_id}, ${match.variationId},
         ${match.amountCents}, ${match.quantity},
         ${payment.buyer_email_address ?? null},
-        ${payment.created_at ?? null}, cast(${JSON.stringify(payment)} as jsonb), 'webhook'
+        ${payment.created_at ?? null}, cast(${JSON.stringify(payment)} as jsonb), 'webhook', ${channel}
       )
       on conflict (square_payment_id, square_variation_id) do nothing
     `;
@@ -227,6 +230,7 @@ export async function POST(request: Request) {
   // so a webhook redelivery can never double-email. Backfilled rows are excluded
   // (source + pre-stamped sent_at), as are payments without a buyer email. A
   // multi-show payment claims one row per show → one confirmation per show.
+  // Door donations get none: the email is about an advance spot, and they're in.
   const claimed = await sql<
     { showId: number; buyerEmail: string; quantity: number; amountCents: number }[]
   >`
@@ -234,6 +238,7 @@ export async function POST(request: Request) {
     where square_payment_id = ${payment.id}
       and confirmation_email_sent_at is null
       and source = 'webhook'
+      and channel = 'advance'
       and buyer_email is not null
       and show_id is not null
     returning show_id as "showId", buyer_email as "buyerEmail",

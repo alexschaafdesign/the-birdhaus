@@ -102,15 +102,15 @@ export async function GET(request: Request) {
          where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}) as bands
   `;
 
-  // Square ticket sales. Rows are unique per (payment, variation) since migration
+  // Advance (online) ticket sales; door QR money is in the settlements. Rows are unique per (payment, variation) since migration
   // 081, so SUM all completed rows — never dedupe by payment id.
   const [tix] = await sql<
     { qty: number; cents: string; orders: number }[]
   >`
     select
-      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed'), 0)::int    as qty,
-      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed'), 0)::bigint as cents,
-      count(distinct tp.square_payment_id) filter (where tp.status = 'completed')::int as orders
+      coalesce(sum(tp.quantity)     filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::int    as qty,
+      coalesce(sum(tp.amount_cents) filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::bigint as cents,
+      count(distinct tp.square_payment_id) filter (where tp.status = 'completed' and tp.channel = 'advance')::int as orders
     from ticket_purchases tp
     join shows sh on sh.id = tp.show_id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
@@ -139,7 +139,7 @@ export async function GET(request: Request) {
 
   const tixByShowRows = await sql<{ show_id: string; qty: number }[]>`
     select tp.show_id,
-      coalesce(sum(tp.quantity) filter (where tp.status = 'completed'), 0)::int as qty
+      coalesce(sum(tp.quantity) filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::int as qty
     from ticket_purchases tp join shows sh on sh.id = tp.show_id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
     group by tp.show_id
@@ -255,7 +255,7 @@ export async function GET(request: Request) {
   }
   const ticketsByMonthRows = await sql<{ month: string; qty: number }[]>`
     select to_char(sh.date, 'YYYY-MM') as month,
-      coalesce(sum(tp.quantity) filter (where tp.status = 'completed'), 0)::int as qty
+      coalesce(sum(tp.quantity) filter (where tp.status = 'completed' and tp.channel = 'advance'), 0)::int as qty
     from shows sh
     left join ticket_purchases tp on tp.show_id = sh.id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}

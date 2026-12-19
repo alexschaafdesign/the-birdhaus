@@ -163,9 +163,9 @@ async function rowToShow(row: ShowRow, renderContent = false): Promise<Show> {
   };
 }
 
-// Online ticket availability for a show. `sold` is the sum of completed
+// Online ticket availability for a show. `sold` is the sum of completed advance
 // ticket_purchases quantities (the same source as the admin "tickets sold"
-// pill); door/cash sales aren't tracked here so they don't count. `credited` is
+// pill); door QR, cash and Venmo don't count. `credited` is
 // the extra heads from per-RSVP manual credits — for each RSVP the admin marked
 // with credited_tickets, max(0, credited − what that RSVP actually bought) —
 // covering people who RSVP'd for a bigger party than they bought tickets for.
@@ -194,7 +194,7 @@ export async function getTicketAvailability(
       coalesce((select sum(guests) from rsvps where show_id = ${showId}), 0)::int as "rsvpGuests",
       coalesce((
         select sum(quantity) from ticket_purchases
-        where show_id = ${showId} and status = 'completed'
+        where show_id = ${showId} and status = 'completed' and channel = 'advance'
       ), 0)::int as sold,
       coalesce((
         select sum(greatest(0, r.credited_tickets - coalesce(b.bought, 0)))
@@ -202,7 +202,7 @@ export async function getTicketAvailability(
         left join lateral (
           select sum(tp.quantity) as bought
           from ticket_purchases tp
-          where tp.show_id = ${showId} and tp.status = 'completed'
+          where tp.show_id = ${showId} and tp.status = 'completed' and tp.channel = 'advance'
             and (
               lower(tp.buyer_email) = lower(r.email)
               or (r.buyer_email is not null and lower(tp.buyer_email) = r.buyer_email)

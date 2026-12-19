@@ -4,6 +4,7 @@ import { sql } from '@/lib/db';
 import { claimAlertSlot, sendAdminAlertEmail } from '@/lib/alerts';
 import { createTierPaymentLink, isSquareSyncEnabled } from '@/lib/square';
 import { getTicketAvailability, slugForShowParam } from '@/lib/shows';
+import { DOOR_ORDER_REFERENCE, isDoorMode } from '@/lib/door-mode';
 import { logBlocked, outboundAllowed } from '@/lib/staging';
 import {
   RSVP_REF_COOKIE_MAX_AGE,
@@ -30,10 +31,9 @@ export const dynamic = 'force-dynamic';
 // back to the tickets page, which shows a "checkout disabled" banner.
 function checkoutDisabled(request: Request, id: string): NextResponse {
   logBlocked('checkout', { show: id });
-  return NextResponse.redirect(
-    new URL(`/shows/${encodeURIComponent(id)}/tickets?checkout=disabled`, request.url),
-    302,
-  );
+  const back = new URL(`/shows/${encodeURIComponent(id)}/tickets?checkout=disabled`, request.url);
+  if (new URL(request.url).searchParams.get('door') === '1') back.searchParams.set('door', '1');
+  return NextResponse.redirect(back, 302);
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -51,12 +51,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // Guard, in front of the ticket logic below: a cancelled or postponed show
   // sells nothing. Back to its page, which carries the notice (and, when
   // postponed, the link to the new date's tickets).
-  const [gate] = await sql<{ catalogueId: string; status: string }[]>`
-    select catalogue_id as "catalogueId", status from shows where slug = ${slug} limit 1
+  const [gate] = await sql<{ catalogueId: string; status: string; date: string }[]>`
+    select catalogue_id as "catalogueId", status, date::text as date from shows where slug = ${slug} limit 1
   `;
   if (gate && gate.status !== 'scheduled') {
     return NextResponse.redirect(new URL(`/shows/${gate.catalogueId}?tickets=closed`, request.url), 302);
   }
+
+  // From the door sign's QR code, on the night (lib/door-mode): no online cap,
+  // no RSVP link, and the order is tagged as a door donation.
+  const door = gate ? isDoorMode(searchParams.get('door'), gate.date) : false;
 
   // Optional party size chosen on /tickets. Square's checkout page has no quantity
   // field, so we bake it into the order. Clamp to 1..10 (createTierPaymentLink also
@@ -83,7 +87,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // link, so a sold-out show never sends anyone to a checkout page. Best-effort
   // soft cap: Square's hosted checkout completes the sale later, so simultaneous
   // buyers can still slip past a near-full cap — acceptable at this scale.
-  if (typeof row.ticketLimit === 'number') {
+  if (!door && typeof row.ticketLimit === 'number') {
     const { remaining } = await getTicketAvailability(row.showId, row.ticketLimit);
     if (remaining !== null && remaining < quantity) {
       const back = new URL(`/shows/${slug}/tickets`, request.url);
@@ -95,17 +99,22 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }
   }
 
-  // Dev / Square disabled: there's no live API to mint a link, so fall back to
-  // the (possibly single-use) stored link if we have one.
-  if (!isSquareSyncEnabled()) {
-    if (row.url) return NextResponse.redirect(row.url, 302);
-    return NextResponse.json({ error: 'Checkout unavailable' }, { status: 503 });
-  }
-
   // Buyer-facing failures land back on the tickets page with a friendly banner
   // (never raw JSON — a real person clicked this).
   const errorRedirect = () =>
-    NextResponse.redirect(new URL(`/shows/${slug}/tickets?checkout_error=1`, request.url), 302);
+    NextResponse.redirect(
+      new URL(`/shows/${slug}/tickets?checkout_error=1${door ? '&door=1' : ''}`, request.url),
+      302,
+    );
+
+  // Dev / Square disabled: there's no live API to mint a link, so fall back to
+  // the (possibly single-use) stored link if we have one. Never at the door: a
+  // used link shows the second person someone else's receipt.
+  if (!isSquareSyncEnabled()) {
+    if (door) return errorRedirect();
+    if (row.url) return NextResponse.redirect(row.url, 302);
+    return NextResponse.json({ error: 'Checkout unavailable' }, { status: 503 });
+  }
 
   if (!row.variationId) {
     return errorRedirect();
@@ -115,7 +124,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   // link, else this browser's cookie from when it RSVP'd. Either must be
   // genuine and for this show. Prefills Square's email and tags the order so
   // the webhook ties the payment to the RSVP whatever email it's made under.
-  const secret = rsvpRefSecret();
+  // Not at the door: that order is tagged 'door' instead.
+  const secret = door ? null : rsvpRefSecret();
   // ids come back from Postgres as strings (bigint); refs carry numbers.
   const showId = Number(row.showId);
   const cookieName = rsvpRefCookieName(showId);
@@ -133,7 +143,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   }
 
   try {
-    const link = await createTierPaymentLink(row.variationId, quantity, rsvp);
+    const link = await createTierPaymentLink(
+      row.variationId,
+      quantity,
+      door ? { referenceId: DOOR_ORDER_REFERENCE, cashApp: true } : rsvp,
+    );
     if (!link) {
       return errorRedirect();
     }
@@ -159,7 +173,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if (await claimAlertSlot('checkout-mint-failure')) {
         await sendAdminAlertEmail(`Checkout is failing: could not mint Square link (${slug})`, [
           `Show: ${slug}`,
-          `Tier: ${amount}¢ · qty ${quantity}`,
+          `Tier: ${amount}¢ · qty ${quantity}${door ? ' · at the door' : ''}`,
           `Error: ${String(err)}`,
           '',
           'A buyer just hit this. Check Square status and SQUARE_ACCESS_TOKEN.',
