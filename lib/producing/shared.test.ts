@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  clientSchedule,
   hoursLabel,
   kindsLabel,
   owedCents,
@@ -78,4 +79,22 @@ test('hours', () => {
   assert.equal(parseHours('3h'), null);
   assert.equal(hoursLabel(4), '4 hr');
   assert.equal(hoursLabel(1.25), '1.25 hr');
+});
+
+test('client schedule: in-progress is upcoming, past merges logged days the calendar lacks', () => {
+  const at = (iso: string) => new Date(iso);
+  const block = (id: number, start: string, end: string) => ({ id, start: at(start), end: at(end), note: '' });
+  const log = (id: number, workedOn: string) => ({ id, projectId: 1, workedOn, hours: 4, amountCents: 100, note: '', paymentId: null, paidOn: null });
+  const { upcoming, past } = clientSchedule(
+    [
+      block(3, '2026-12-28T18:00:00Z', '2026-12-28T20:00:00Z'),
+      block(2, '2026-12-19T17:00:00Z', '2026-12-19T20:00:00Z'),
+      block(1, '2026-12-10T17:00:00Z', '2026-12-10T20:00:00Z'),
+    ],
+    [log(8, '2026-12-03'), log(9, '2026-12-10'), log(10, '2026-12-12')],
+    at('2026-12-19T18:00:00Z'),
+    (d) => d.toISOString().slice(0, 10),
+  );
+  assert.deepEqual(upcoming.map((s) => s.id), [2, 3]);
+  assert.deepEqual(past.map((p) => p.key), ['w10', 'c1', 'w8']);
 });

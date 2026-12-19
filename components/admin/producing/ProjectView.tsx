@@ -2,9 +2,10 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { chicagoDate } from '@/lib/rehearsal/availability';
 import { sessionLabel } from '@/lib/rehearsal/format';
-import { getProject, listPayments, listSessions, listWork } from '@/lib/producing/data';
+import { getProject, getShareToken, listPayments, listSessions, listWork, shareUrl } from '@/lib/producing/data';
 import { STREAM_INFO, kindsLabel, money, owedCents, projectLabel, type Stream } from '@/lib/producing/shared';
 import ProjectForm from '@/components/admin/producing/ProjectForm';
+import ClientLink from '@/components/admin/producing/ClientLink';
 import Payments from '@/components/admin/producing/Payments';
 import WorkLog from '@/components/admin/producing/WorkLog';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
@@ -18,7 +19,12 @@ export default async function ProjectView({ stream, id }: { stream: Stream; id: 
   const project = /^\d+$/.test(id) ? await getProject(Number(id)) : null;
   if (!project || project.stream !== stream) notFound();
   const now = new Date();
-  const [payments, sessions, work] = await Promise.all([listPayments(project.id), listSessions(project.id), listWork(project.id)]);
+  const [payments, sessions, work, shareToken] = await Promise.all([
+    listPayments(project.id),
+    listSessions(project.id),
+    listWork(project.id),
+    getShareToken(project.id),
+  ]);
   const paidCents = payments.reduce((t, p) => t + p.amountCents, 0);
   const billedCents = work.reduce((t, w) => t + w.amountCents, 0);
   const owed = owedCents({ feeCents: project.feeCents, paidCents, billedCents });
@@ -74,6 +80,13 @@ export default async function ProjectView({ stream, id }: { stream: Stream; id: 
           {owed === null && <p className={ADMIN_TYPE.meta}>Nothing billed yet</p>}
         </div>
       </section>
+
+      {stream === 'producing' && (
+        <section className="space-y-3">
+          <h2 className={ADMIN_TYPE.heading}>Client link</h2>
+          <ClientLink projectId={project.id} artist={project.artist} url={shareToken ? shareUrl(shareToken) : null} />
+        </section>
+      )}
 
       <section className="space-y-3">
         <h2 className={ADMIN_TYPE.heading}>Sessions</h2>
