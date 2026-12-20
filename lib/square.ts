@@ -290,8 +290,8 @@ export async function createTierPaymentLink(
   quantity = 1,
   // From an RSVP (lib/rsvp-ref): Square's email field starts filled in, and the
   // order is tagged so the webhook can link it. From the door sign
-  // (lib/door-mode): tagged 'door', with Cash App Pay on, as the sign says.
-  from?: { buyerEmail?: string | null; referenceId?: string | null; cashApp?: boolean },
+  // (lib/door-mode): tagged 'door'.
+  from?: { buyerEmail?: string | null; referenceId?: string | null },
 ): Promise<FreshPaymentLink | undefined> {
   if (!isSquareSyncEnabled()) return;
   const token = requireEnv('SQUARE_ACCESS_TOKEN');
@@ -328,15 +328,11 @@ export async function createTierPaymentLink(
       token,
     );
   let res: PaymentLinkResponse;
-  if (from?.cashApp) {
-    try {
-      res = await create(true);
-    } catch (e) {
-      // If Cash App Pay is what Square objects to, they can still pay by card.
-      console.warn('[square] door checkout with Cash App Pay failed, trying without', e);
-      res = await create(false);
-    }
-  } else {
+  try {
+    res = await create(true);
+  } catch (e) {
+    // If Cash App Pay is what Square objects to, they can still pay by card.
+    console.warn('[square] checkout with Cash App Pay failed, trying without', e);
     res = await create(false);
   }
   const link = res.payment_link;

@@ -146,7 +146,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const link = await createTierPaymentLink(
       row.variationId,
       quantity,
-      door ? { referenceId: DOOR_ORDER_REFERENCE, cashApp: true } : rsvp,
+      door ? { referenceId: DOOR_ORDER_REFERENCE } : rsvp,
     );
     if (!link) {
       return errorRedirect();
