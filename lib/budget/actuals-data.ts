@@ -1,12 +1,12 @@
 import { sql } from '../db';
-import { computeSettlementSummary, settlementValuesFromRow, SETTLEMENT_COLUMNS, type SettlementDbRow } from '../settlements';
+import { SETTLEMENT_COLUMNS } from '../settlements';
 import { getRehearsalSettings } from '../rehearsal/settings';
 import { incomeSessions } from '../rehearsal/income-data';
 import { sessionCents } from '../rehearsal/income';
 import { paymentsByMonth } from '../producing/data';
 import { songhausByMonth } from '../songhaus/data';
 import { privateEventsByMonth } from '../private-events/data';
-import { actualsByMonth, isSettled, showLines, type MonthActuals, type RehearsalActual, type SettledShow } from './actuals';
+import { actualsByMonth, collectShows, type MonthActuals, type RehearsalActual, type SettlementWithShow } from './actuals';
 
 // Loads Money → Budget's actuals (lib/budget/actuals.ts) for one year: every
 // settlement on a show dated in the year, and the year's rehearsal sessions.
@@ -24,17 +24,12 @@ export interface YearActuals {
   unsettled: UnsettledShow[];
 }
 
-interface Row extends SettlementDbRow {
-  show_id: number;
-  show_date: string;
-}
-
 export async function loadYearActuals(year: number, today: string, now: Date): Promise<YearActuals> {
   const start = `${year}-01-01`;
   const end = `${year}-12-31`;
 
   const [settRows, bandRows, pastShows, settings, sessions, producing, songhaus, design, privateEvents] = await Promise.all([
-    sql<Row[]>`
+    sql<SettlementWithShow[]>`
       select ${sql(SETTLEMENT_COLUMNS.map((c) => `s.${c}`))}, sh.date::text as show_date
       from settlements s
       join shows sh on sh.id = s.show_id
@@ -71,20 +66,7 @@ export async function loadYearActuals(year: number, today: string, now: Date): P
     pcts.set(id, [...(pcts.get(id) ?? []), b.payout_pct === null ? null : Number(b.payout_pct)]);
   }
 
-  const shows: SettledShow[] = [];
-  const settledIds = new Set<number>();
-  for (const row of settRows) {
-    const id = Number(row.show_id);
-    const values = settlementValuesFromRow(row);
-    const o = overrides.get(id) ?? [];
-    const summary = computeSettlementSummary(values, o.length, o, pcts.get(id) ?? []);
-    const show: SettledShow = { date: row.show_date, values, summary };
-    const settled = isSettled(showLines(show));
-    if (settled) settledIds.add(id);
-    // A future show's settlement may already hold the default sound fee; it
-    // isn't an actual until the show is played.
-    if (settled || row.show_date < today) shows.push(show);
-  }
+  const { shows, settledIds } = collectShows(settRows, overrides, pcts, today);
 
   const rehearsals: RehearsalActual[] = sessions
     .filter((s) => s.status === 'confirmed')

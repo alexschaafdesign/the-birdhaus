@@ -12,7 +12,8 @@
 //      settlements.photographer_paid = true   for past shows that have a settlement
 //   3. a bare settlement row (sound_paid = true) is created for any past show
 //      that names a sound engineer but has no settlement yet — otherwise its
-//      "Sound engineer unpaid" tag (the name lives on the shows table) can't clear
+//      "Sound engineer unpaid" tag (the name lives on the shows table) can't clear.
+//      It carries the standard deal and paid_flags_only, so it still counts as no settlement
 //
 // Usage:
 //   node scripts/backfill-past-shows-paid.mjs            (dry run — prints what it WOULD do)
@@ -22,6 +23,7 @@
 import path from 'path';
 import postgres from 'postgres';
 import { sslOptionFor } from './ssl-option.mjs';
+import { DEFAULT_SETTLEMENT_VALUES as STANDARD } from '../lib/settlements.ts';
 
 try {
   process.loadEnvFile(path.join(process.cwd(), '.env.local'));
@@ -96,8 +98,9 @@ try {
       where st.show_id = s.id and s.date < ${today} and (st.sound_paid = false or st.photographer_paid = false)
     `;
     const created = await tx`
-      insert into settlements (show_id, sound_paid)
-      select s.id, true
+      insert into settlements (show_id, sound_paid, paid_flags_only, deal_type, deal_threshold, artist_split_pct)
+      select s.id, true, true,
+        ${STANDARD.dealType}::text, ${STANDARD.dealThreshold}::numeric, ${STANDARD.artistSplitPct}::numeric
       from shows s
       where s.date < ${today}
         and coalesce(trim(s.sound_engineer_name), '') <> ''

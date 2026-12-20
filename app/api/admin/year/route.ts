@@ -147,12 +147,14 @@ export async function GET(request: Request) {
   const tixByShow = new Map(tixByShowRows.map((r) => [Number(r.show_id), r.qty]));
 
   // Settlements for the year, plus every show's shape for the monthly show/set
-  // counts (a show with no settlement still counts toward activity).
+  // counts (a show with no settlement still counts toward activity; a row
+  // holding only paid flags is no settlement yet).
   const settRows = await sql<YearSettlementRow[]>`
     select ${sql(SETTLEMENT_COLUMNS.map((c) => `s.${c}`))}, sh.title as show_title, sh.date::text as show_date
     from settlements s
     join shows sh on sh.id = s.show_id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
+      and not s.paid_flags_only
     order by sh.date asc
   `;
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actualsByMonth, net, showLines, sumMonths, totalExpenses, totalIncome, type SettledShow } from './actuals.ts';
+import { actualsByMonth, collectShows, net, showLines, sumMonths, totalExpenses, totalIncome, type SettledShow, type SettlementWithShow } from './actuals.ts';
 
 const values = {
   expSquareFees: 2.6,
@@ -106,4 +106,39 @@ test('rehearsals: played or prepaid sessions count; owed is played and unpaid; c
   assert.equal(months[0].owedCents, 5000);
   assert.equal(months[1].lines.rehearsal, 5000);
   assert.equal(months[1].sessions, 1);
+});
+
+// A settlement row as postgres.js returns it, with nothing entered.
+const row = (show_id: number, over: Partial<SettlementWithShow> = {}): SettlementWithShow => ({
+  show_id, show_date: '2027-01-08',
+  deal_type: 'venue_guarantee_then_split', deal_threshold: '100', artist_split_pct: '75', venue_redirect_pct: '0',
+  income_square: '0', income_venmo: '0', income_cash: '0', exp_square_fees: '0', exp_venmo_fees: '0',
+  exp_sound_engineer: '0', exp_photos: '0', exp_door_person: '0', exp_ad_print: '0', exp_ad_online: '0',
+  exp_snacks: '0', exp_beer: '0', beverage_income_venmo: '0', beverage_income_cash: '0',
+  extra_line_items: [], notes: null, attendance: null, photographer_name: null, sound_engineer_name: null,
+  door_person_name: null, sound_paid: true, photographer_paid: true, door_paid: false,
+  sound_paid_method: null, photographer_paid_method: null, door_paid_method: null, paid_flags_only: false,
+  ...over,
+});
+
+test('a row holding only paid flags leaves its show unsettled, even with a fixed band payout', () => {
+  const overrides = new Map<number, (number | null)[]>([[1, [50]], [2, [50]]]);
+  const { shows, settledIds } = collectShows(
+    [row(1, { paid_flags_only: true }), row(2, { income_cash: '400' }), row(3, { paid_flags_only: true })],
+    overrides,
+    new Map(),
+    '2027-02-01',
+  );
+  assert.deepEqual([...settledIds], [2]);
+  assert.equal(shows.length, 1);
+  const jan = actualsByMonth(2027, shows, [])[0];
+  assert.equal(jan.shows, 1);
+  assert.equal(jan.lines.door, 40000);
+  assert.equal(jan.lines.payouts, 5000);
+});
+
+test('a saved settlement with nothing in it is still passed through once played', () => {
+  const { shows, settledIds } = collectShows([row(1), row(2, { show_date: '2027-03-01' })], new Map(), new Map(), '2027-02-01');
+  assert.equal(shows.length, 1);
+  assert.equal(settledIds.size, 0);
 });
