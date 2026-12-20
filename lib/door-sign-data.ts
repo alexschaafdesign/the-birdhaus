@@ -34,7 +34,7 @@ export async function getDoorSign(showId: number): Promise<DoorSign | null> {
     title: show.title,
     date: show.date,
     dealSentence: dealSentence(dealForShow(settlement)),
-    venmoUrl: doorVenmoUrl(show.catalogueId, show.title),
+    venmoUrl: doorVenmoUrl(show.date),
     ticketsUrl: show.hasTiers ? doorTicketsUrl(SITE_URL, show.catalogueId) : null,
   };
 }

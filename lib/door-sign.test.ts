@@ -39,17 +39,13 @@ test('everything to one side', () => {
   );
 });
 
-test('Venmo QR: note filled in, no amount, spaces as %20', () => {
+test('Venmo QR: note with the show date, no amount, spaces that Venmo won\'t turn into +', () => {
+  const url = doorVenmoUrl('2027-01-07');
   assert.equal(
-    doorVenmoUrl('BH-270108', 'Winter Shindig'),
-    'https://venmo.com/thebirdhaus?txn=pay&note=BH-270108%20%C2%B7%20Winter%20Shindig',
+    url,
+    'https://venmo.com/thebirdhaus?txn=pay&note=Birdhaus%C2%A0Show%C2%A0Entry%C2%A0-%C2%A0Jan%C2%A007%C2%A02027',
   );
-});
-
-test('a very long title is cut in the Venmo note, the id never', () => {
-  const note = new URL(doorVenmoUrl('BH-270108', 'x'.repeat(200))).searchParams.get('note') ?? '';
-  assert.equal(note.length, 60);
-  assert.ok(note.startsWith('BH-270108 · xxx') && note.endsWith('…'));
+  assert.equal(new URL(url).searchParams.get('note')?.replace(/\u00a0/g, ' '), 'Birdhaus Show Entry - Jan 07 2027');
 });
 
 test('the show line keeps the date and id whatever the title', () => {
