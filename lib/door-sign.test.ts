@@ -43,9 +43,9 @@ test('Venmo QR: note with the show date, no amount, spaces that Venmo won\'t tur
   const url = doorVenmoUrl('2027-01-07');
   assert.equal(
     url,
-    'https://venmo.com/thebirdhaus?txn=pay&note=Birdhaus%C2%A0Show%C2%A0Entry%C2%A0-%C2%A0Jan%C2%A007%C2%A02027',
+    'https://venmo.com/thebirdhaus?txn=pay&note=Birdhaus%C2%A0show%C2%A0donation%C2%A0-%C2%A0Jan%C2%A007%C2%A02027',
   );
-  assert.equal(new URL(url).searchParams.get('note')?.replace(/\u00a0/g, ' '), 'Birdhaus Show Entry - Jan 07 2027');
+  assert.equal(new URL(url).searchParams.get('note')?.replace(/\u00a0/g, ' '), 'Birdhaus show donation - Jan 07 2027');
 });
 
 test('the show line keeps the date and id whatever the title', () => {

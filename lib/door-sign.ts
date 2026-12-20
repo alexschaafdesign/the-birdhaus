@@ -36,13 +36,13 @@ export function dealSentence({ dealType, dealThreshold, artistSplitPct }: Deal):
 }
 
 // The note is the same wording for every show, with its date:
-// "Birdhaus Show Entry - Jan 07 2027".
+// "Birdhaus show donation - Jan 07 2027".
 // Non-breaking spaces: Venmo's redirect into its app turns ordinary ones into
 // "+", and the app shows those as typed.
 export function doorVenmoUrl(date: string): string {
   const [year, , day] = date.split('-');
   const name = new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
-  const memo = `Birdhaus Show Entry - ${name} ${day} ${year}`.replace(/ /g, '\u00a0');
+  const memo = `Birdhaus show donation - ${name} ${day} ${year}`.replace(/ /g, '\u00a0');
   return venmoPayUrl(DOOR_VENMO_HANDLE, null, memo);
 }
 
