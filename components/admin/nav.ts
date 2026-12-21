@@ -25,6 +25,11 @@ export const REHEARSAL_TABS: AdminNavLink[] = [
   { href: '/admin/rehearsal/settings', label: 'Settings' },
 ];
 
+export const BANDS_TABS: AdminNavLink[] = [
+  { href: '/admin/bands', label: 'Bands' },
+  { href: '/admin/alumni', label: 'Alumni' },
+];
+
 export const CREW_TABS: AdminNavLink[] = [
   { href: '/admin/crew', label: 'Logins' },
   { href: '/admin/sound-engineers', label: 'Sound' },
@@ -77,7 +82,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   },
   {
     label: 'People',
-    links: [{ href: '/admin/bands', label: 'Bands' }, section('Crew', CREW_TABS)],
+    links: [section('Bands', BANDS_TABS), section('Crew', CREW_TABS)],
   },
   {
     label: 'Public',
