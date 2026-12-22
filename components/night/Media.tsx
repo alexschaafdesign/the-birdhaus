@@ -12,6 +12,10 @@ const FOCUS =
 // A 16:9 YouTube embed. Inside a closed <details> it isn't rendered, so the
 // lazy iframe doesn't load until its set is opened. Without a youtube id
 // (?sample fixtures) it's a still panel with the play mark.
+// The referrer policy is explicit because YouTube refuses to play without a
+// referrer (error 153), and the private pages' `no-referrer` (/producing,
+// /rehearsal/book, /rehearsal/review) sticks to the tab after an in-app
+// navigation. YouTube only gets the site's origin, never the page's URL.
 export function VideoPlayer({ video, label }: { video: Video; label: string }) {
   if (!video.youtube) {
     return (
@@ -31,6 +35,7 @@ export function VideoPlayer({ video, label }: { video: Video; label: string }) {
       loading="lazy"
       allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen"
       allowFullScreen
+      referrerPolicy="strict-origin-when-cross-origin"
       className="aspect-video w-full border-0"
     />
   );
