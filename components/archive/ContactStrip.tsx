@@ -1,5 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
+import { PhotoCredits } from '@/components/night/NightParts';
 import { SeriesTick } from '@/components/ui/SeriesTick';
 import { archiveHref, ledgerDate, lineup, spread, tickOf } from '@/lib/archive';
 import type { MediaFilter, Night, Photo } from '@/lib/archive';
@@ -113,27 +114,34 @@ export function ContactStrip({
 
   return (
     <article className="flex flex-col gap-3">
-      <Link
-        href={href}
-        className={`group flex flex-wrap items-baseline gap-x-6 gap-y-1 px-4 py-1 sm:px-8 ${FOCUS}`}
-      >
-        <span className="text-data-caption-13-bold text-accent-brick flex items-center gap-2.5 leading-[1.4] font-bold tracking-[--spacing(0.375)]">
-          <SeriesTick series={tickOf(night)} />
-          {night.id}
-        </span>
-        <h3 className="text-header-4 text-text-inverse leading-[1.3] uppercase underline-offset-4 group-hover:underline">
-          {ledgerDate(night)} {night.date.slice(0, 4)}
-        </h3>
-        {/* Bands without a still have no caption of their own below. */}
-        {videos.length < night.sets.length && (
-          <span className="text-ui-nav-item-14 min-w-0 leading-[1.3] tracking-[--spacing(0.25)] uppercase">
-            {lineup(night)}
+      <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 px-4 py-1 sm:px-8">
+        <Link href={href} className={`group flex min-w-0 flex-wrap items-baseline gap-x-6 gap-y-1 ${FOCUS}`}>
+          <span className="text-data-caption-13-bold text-accent-brick flex items-center gap-2.5 leading-[1.4] font-bold tracking-[--spacing(0.375)]">
+            <SeriesTick series={tickOf(night)} />
+            {night.id}
           </span>
-        )}
-        <span className="text-data-spec-12 text-text-meta ml-auto leading-[1.45] tracking-[--spacing(0.25)]">
-          {summary} →
-        </span>
-      </Link>
+          <h3 className="text-header-4 text-text-inverse leading-[1.3] uppercase underline-offset-4 group-hover:underline">
+            {ledgerDate(night)} {night.date.slice(0, 4)}
+          </h3>
+          {/* Bands without a still have no caption of their own below. */}
+          {videos.length < night.sets.length && (
+            <span className="text-ui-nav-item-14 min-w-0 leading-[1.3] tracking-[--spacing(0.25)] uppercase">
+              {lineup(night)}
+            </span>
+          )}
+        </Link>
+        <div className="text-data-spec-12 text-text-meta flex flex-wrap items-baseline gap-x-3 max-sm:w-full sm:ml-auto sm:gap-x-6 sm:justify-end gap-y-1 leading-[1.45] tracking-[--spacing(0.25)]">
+          {/* Where the photos lead the strip, so does who took them. */}
+          {leading && picked.length > 0 && night.credits.photos && (
+            <p className="text-text-inverse">
+              Photos by <PhotoCredits names={night.credits.photos} links={night.credits.photoLinks} ground="ink" />
+            </p>
+          )}
+          <Link href={href} className={`hover:text-text-inverse ml-auto ${FOCUS}`}>
+            {summary} →
+          </Link>
+        </div>
+      </div>
 
       {videos.length > 0 && (
         <ul className={`grid gap-1 ${STILL_COLS[videos.length] ?? 'sm:grid-cols-3'}`}>
