@@ -101,6 +101,28 @@ async function bandContact(bandId: number) {
   return row;
 }
 
+// Alex's private notes on a band (the Notes box in admin). Kept out of
+// bandContact, which the band's own emails use: only the two request emails
+// to Alex may call this.
+async function privateNotes(bandId: number): Promise<string> {
+  const [row] = await sql<{ notes: string }[]>`select notes from rehearsal_bands where id = ${bandId}`;
+  return row?.notes.trim() ?? '';
+}
+
+// A reply quotes the whole email, so with private notes in it Reply goes to
+// Alex instead of the band.
+const NOTES_LABEL = 'Your private notes';
+const notesReplyWarning = (email: string) =>
+  `Only you see these. Because they're in here, Reply goes to you, not the band: write to ${email} in a new email.`;
+
+function notesHtml(notes: string, email: string): string {
+  return notes ? emailOverline(NOTES_LABEL) + paragraphs(notes) + emailSmall(esc(notesReplyWarning(email))) : '';
+}
+
+function notesText(notes: string, email: string): string[] {
+  return notes ? ['', `${NOTES_LABEL}:`, notes, `(${notesReplyWarning(email)})`] : [];
+}
+
 function gearLine(b: Pick<AdminBooking, 'gearNeeded' | 'gearNotes'>): string {
   return [b.gearNeeded.join(', '), b.gearNotes].filter(Boolean).join(' — ');
 }
@@ -176,6 +198,7 @@ const shortLabel = (start: Date, end: Date) => `${shortDay(start)}, ${timeRange(
 // New tour request -> Alex. Always one session.
 async function sendTourRequestEmail(b: AdminBooking): Promise<boolean> {
   const band = await bandContact(b.bandId);
+  const notes = await privateNotes(b.bandId);
   const { reasons, calendarChecked } = await clashesFor([b]);
   const clash = reasons.get(b.id);
   const when = shortLabel(b.startsAt, b.endsAt);
@@ -202,6 +225,7 @@ async function sendTourRequestEmail(b: AdminBooking): Promise<boolean> {
       (headsUp ? red(headsUp) : '') +
       (unchecked ? red(unchecked) : '') +
       (b.note ? emailOverline('Their note') + paragraphs(b.note) : '') +
+      notesHtml(notes, band.email) +
       emailDetails(details.map(([k, v]): [string, string] => [k, esc(v)])) +
       emailButton(approve, 'Approve') +
       emailP(emailLink(decline, 'Decline')) +
@@ -215,6 +239,7 @@ async function sendTourRequestEmail(b: AdminBooking): Promise<boolean> {
       ...(headsUp ? [headsUp] : []),
       ...(unchecked ? [unchecked] : []),
       ...(b.note ? ['', 'Their note:', b.note] : []),
+      ...notesText(notes, band.email),
       '',
       ...details.map(([k, v]) => `${k}: ${v}`),
       '',
@@ -229,7 +254,7 @@ async function sendTourRequestEmail(b: AdminBooking): Promise<boolean> {
     subject: `Tour request: ${band.name} · ${when}`,
     html,
     text,
-    replyTo: band.email,
+    replyTo: notes ? REPLY_TO : band.email,
   });
   if (ok) await markEmailed([b.id], 'admin');
   return ok;
@@ -318,6 +343,7 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
   if (list.length === 0) return false;
   if (allTours(list)) return sendTourRequestEmail(list[0]);
   const band = await bandContact(list[0].bandId);
+  const notes = await privateNotes(list[0].bandId);
   const { reasons, calendarChecked } = await clashesFor(list);
   const settings = await getRehearsalSettings();
   const { paymentsEnabled } = settings;
@@ -408,6 +434,7 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
           )
         : '') +
       (list[0].note ? emailOverline('Their note') + paragraphs(list[0].note) : '') +
+      notesHtml(notes, band.email) +
       emailDetails(details) +
       emailButton(approveAll, repeats ? `Approve the series (${n})` : n === 1 ? 'Approve' : `Approve all ${n}`) +
       emailP(emailLink(declineAll, n === 1 ? 'Decline' : `Decline all ${n}`)) +
@@ -432,6 +459,7 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
       }),
       ...(calendarUnchecked ? ['', "COULDN'T CHECK YOUR CALENDAR — a feed didn't load. Check before approving."] : []),
       ...(list[0].note ? ['', 'Their note:', list[0].note] : []),
+      ...notesText(notes, band.email),
       '',
       ...details.map(([k, v]) => `${k}: ${v.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')}`),
       '',
@@ -447,7 +475,7 @@ export async function sendRequestEmail(requestKey: string): Promise<boolean> {
     subject: was ? `Rehearsal change: ${band.name} · ${was} → ${what}` : `Rehearsal request: ${band.name} · ${what}`,
     html,
     text,
-    replyTo: band.email,
+    replyTo: notes ? REPLY_TO : band.email,
   });
   if (ok) await markEmailed(list.map((b) => b.id), 'admin');
   return ok;

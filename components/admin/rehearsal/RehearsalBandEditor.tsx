@@ -170,7 +170,7 @@ export default function RehearsalBandEditor({ band }: { band: Band }) {
           </span>
         </label>
         <label className="space-y-1.5 sm:col-span-2">
-          <span className={label}>Notes (only you see these)</span>
+          <span className={label}>Notes (only you see these; included in your email when they request a slot)</span>
           <textarea
             rows={4}
             value={form.notes}
