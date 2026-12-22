@@ -1,6 +1,6 @@
 import { SAMPLE_NIGHTS } from './fixtures';
 import { getLiveNights } from './live';
-import type { ArchiveSet, Night, SeriesFilter } from './types';
+import type { ArchiveSet, Night, Photo, SeriesFilter } from './types';
 
 export type * from './types';
 
@@ -43,27 +43,21 @@ export function photoCount(night: Night): number {
   );
 }
 
-function hasVideo(night: Night): boolean {
+// The night's own photos, set by set in running order, then the untagged ones.
+// A Cloudinary folder's photos aren't here (see ./folder-photos).
+export function photosOf(night: Night): Photo[] {
+  return [...night.sets.flatMap((s) => s.media.photos ?? []), ...(night.media.photos ?? [])];
+}
+
+// `count` items spread evenly across the list, in order, so a strip shows the
+// whole night rather than its first few frames.
+export function spread<T>(items: T[], count: number): T[] {
+  if (items.length <= count) return items;
+  return Array.from({ length: count }, (_, i) => items[Math.floor((i * items.length) / count)]);
+}
+
+export function hasVideo(night: Night): boolean {
   return !!night.media.videos?.length || night.sets.some((s) => s.media.video);
-}
-
-function hasAudio(night: Night): boolean {
-  return !!night.media.audio?.length || night.sets.some((s) => s.media.audio);
-}
-
-function hasPhotos(night: Night): boolean {
-  return photoCount(night) > 0 || !!night.media.photoFolder;
-}
-
-// The index's quiet "what exists" column: "3 sets · video · photos".
-export function nightSummary(night: Night): string {
-  const parts: string[] = [];
-  if (night.sets.length) parts.push(`${night.sets.length} ${night.sets.length === 1 ? 'set' : 'sets'}`);
-  if (hasVideo(night)) parts.push('video');
-  if (hasAudio(night)) parts.push('audio');
-  if (hasPhotos(night)) parts.push('photos');
-  if (night.sets.some((s) => s.notes)) parts.push('notes');
-  return parts.join(' · ');
 }
 
 // What a single set carries, for its one-line collapsed form: "photos only",
@@ -110,27 +104,9 @@ export function otherSets(nights: Night[], night: Night, set: ArchiveSet): Array
     .flatMap((n) => n.sets.filter(same).map((s) => ({ night: n, set: s })));
 }
 
-// Group nights by month, keeping newest-first order. Key is "YYYY-MM".
-export function byMonth(nights: Night[]): Array<{ key: string; nights: Night[] }> {
-  const groups: Array<{ key: string; nights: Night[] }> = [];
-  for (const night of nights) {
-    const key = night.date.slice(0, 7);
-    const last = groups[groups.length - 1];
-    if (last?.key === key) last.nights.push(night);
-    else groups.push({ key, nights: [night] });
-  }
-  return groups;
-}
-
 // ---- formatting (positional, never TZ-dependent, like lib/catalogue) ----
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-
-// "SEP 2026" for a "YYYY-MM" key.
-export function monthLabel(key: string): string {
-  const [y, m] = key.split('-').map(Number);
-  return `${MONTHS[m - 1]} ${y}`;
-}
 
 // The ledger date: "FRI 4 SEP".
 export function ledgerDate(night: Night): string {
