@@ -109,42 +109,44 @@ export default async function ArchiveIndexPage({
   return (
     <SiteFrame stats={nights.length ? archiveTotals(nights) : null}>
       <h1 className="sr-only">Birdhaus archive</h1>
-      {screenings.length > 0 && <ScreeningRoom key={freshCuts ? 'fc' : 'all'} sets={screenings} />}
+      {screenings.length > 0 && <ScreeningRoom key={freshCuts ? 'fc' : 'all'} sets={screenings} nights={matching.length} />}
 
-      <section className="flex flex-col gap-6">
-        <SectionHeader label="Past shows" count={matching.length} rule="none" />
-        <p className="text-body-3 max-w-3xl leading-normal">
+      <section id="past-shows" className="flex scroll-mt-4 flex-col gap-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-8 gap-y-2">
+          <SectionHeader label="Past shows" count={matching.length} rule="none" className="sm:w-auto" />
+          {/* Song-a-day editions (SAD-###) are minted and listed by Songhaus.
+              /bands has no nav item, so the archive is where it's linked. */}
+          <p className="text-body-3 flex flex-wrap gap-x-6 gap-y-1">
+            {freshCuts && (
+              <Link href="/series/fresh-cuts" className="hover:text-accent-brick underline underline-offset-4">
+                About Fresh Cuts →
+              </Link>
+            )}
+            <Link href="/bands" className="hover:text-accent-brick underline underline-offset-4">
+              All bands →
+            </Link>
+            <a
+              href={SONGHAUS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="hover:text-accent-brick underline underline-offset-4"
+            >
+              Song-a-day editions live on Songhaus →
+            </a>
+          </p>
+        </div>
+        <p className="text-body-3 leading-normal">
           We record every set we can — 18 channels and more than one camera — and staff
           photographers shoot select nights. Choose a night to see whatever survives from it:
           video, audio, photos, notes.
         </p>
         {nights.length > 0 && <Filters years={years} view={view} />}
-        {/* Song-a-day editions (SAD-###) are minted and listed by Songhaus.
-            /bands has no nav item, so the archive is where it's linked. */}
-        <p className="text-body-3 flex flex-wrap gap-x-6 gap-y-1">
-          {freshCuts && (
-            <Link href="/series/fresh-cuts" className="hover:text-accent-brick underline underline-offset-4">
-              About Fresh Cuts →
-            </Link>
-          )}
-          <Link href="/bands" className="hover:text-accent-brick underline underline-offset-4">
-            All bands →
-          </Link>
-          <a
-            href={SONGHAUS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-accent-brick underline underline-offset-4"
-          >
-            Song-a-day editions live on Songhaus →
-          </a>
-        </p>
         {strips.length === 0 ? (
           <p className="text-body-1">
             {nights.length === 0 ? 'Nothing in the archive yet.' : 'No nights match those filters.'}
           </p>
         ) : (
-          <div className="bg-surface-ink text-text-secondary -mx-4 flex flex-col gap-10 py-8 sm:-mx-8 sm:py-10">
+          <div className="bg-surface-ink text-text-secondary -mx-4 flex flex-col gap-10 py-6 sm:-mx-8">
             {strips.map(({ night, photos }) => (
               <ContactStrip key={night.id} night={night} photos={photos} media={media} sample={sample} />
             ))}
