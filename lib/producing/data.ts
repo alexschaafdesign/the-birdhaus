@@ -201,6 +201,28 @@ export async function addPayment(v: PaymentInput): Promise<void> {
   await sql`update producing_projects set updated_at = now() where id = ${v.projectId}`;
 }
 
+// Fix a payment's date, amount, method or note. One that covers logged sessions
+// keeps its amount: it's those sessions' total.
+export async function updatePayment(id: number, v: Omit<PaymentInput, 'projectId'>): Promise<'saved' | 'amount-locked' | 'missing'> {
+  return sql.begin(async (tx) => {
+    const [row] = await tx<{ project_id: number; amount_cents: number }[]>`
+      select project_id::int as project_id, amount_cents from producing_payments where id = ${id} for update
+    `;
+    if (!row) return 'missing' as const;
+    if (row.amount_cents !== v.amountCents) {
+      const [{ n }] = await tx<{ n: number }[]>`select count(*)::int as n from producing_work where payment_id = ${id}`;
+      if (n > 0) return 'amount-locked' as const;
+    }
+    await tx`
+      update producing_payments
+      set received_on = ${v.receivedOn}, amount_cents = ${v.amountCents}, method = ${v.method}, note = ${v.note}
+      where id = ${id}
+    `;
+    await tx`update producing_projects set updated_at = now() where id = ${row.project_id}`;
+    return 'saved' as const;
+  });
+}
+
 export async function deletePayment(id: number): Promise<boolean> {
   const rows = await sql`delete from producing_payments where id = ${id} returning id`;
   return rows.length > 0;
