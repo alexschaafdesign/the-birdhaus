@@ -241,14 +241,27 @@ function Credit({ label, value }: { label: string; value?: ReactNode }) {
 }
 
 // Photographer names, each linked to their /photos page when they have one.
-function PhotoCredits({ names, links }: { names: string[]; links?: Record<string, string> }) {
+// On an ink band the hover red is accent-brick, the one that reads there.
+export function PhotoCredits({
+  names,
+  links,
+  ground = 'paper',
+}: {
+  names: string[];
+  links?: Record<string, string>;
+  ground?: 'paper' | 'ink';
+}) {
+  const accent =
+    ground === 'ink'
+      ? 'ui-hover:text-accent-brick focus-visible:outline-accent-brick'
+      : 'ui-hover:text-accent-red focus-visible:outline-accent-red';
   return names.map((name, i) => (
     <span key={name}>
       {i > 0 && ', '}
       {links?.[name] ? (
         <Link
           href={links[name]}
-          className="ui-hover:text-accent-red focus-visible:outline-accent-red underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2"
+          className={`${accent} underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2`}
         >
           {name}
         </Link>
