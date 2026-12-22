@@ -46,11 +46,13 @@ export async function GET(request: Request) {
     rangeEnd = `${year}-12-31`;
   }
 
+  // Rows holding only paid flags are no settlement yet (isSavedSettlement).
   const rows = await sql<SettlementSummaryRow[]>`
     select ${sql(SETTLEMENT_COLUMNS.map((c) => `s.${c}`))}, sh.title as show_title, sh.date::text as show_date
     from settlements s
     join shows sh on sh.id = s.show_id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
+      and not s.paid_flags_only
     order by sh.date asc
   `;
 
@@ -58,6 +60,7 @@ export async function GET(request: Request) {
     select distinct extract(year from sh.date)::int as year
     from settlements s
     join shows sh on sh.id = s.show_id
+    where not s.paid_flags_only
     order by year desc
   `;
 

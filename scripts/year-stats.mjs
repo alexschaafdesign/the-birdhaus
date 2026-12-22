@@ -79,6 +79,7 @@ try {
     from settlements s
     join shows sh on sh.id = s.show_id
     where sh.date >= ${rangeStart} and sh.date <= ${rangeEnd}
+      and not s.paid_flags_only
     order by sh.date asc
   `;
 

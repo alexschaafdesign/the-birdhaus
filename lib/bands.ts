@@ -1,6 +1,6 @@
 import postgres from 'postgres';
 import { sql } from './db';
-import { normalizePhotosInput, type Show, type ShowPhoto } from './shows';
+import { getNightDateCentral, normalizePhotosInput, type Show, type ShowPhoto } from './shows';
 import { isPaidMethod, type PaidMethod } from './settlements';
 import { cleanBandcampUrl, splitGenres, type TwinSceneBand } from './twinscene';
 
@@ -123,6 +123,28 @@ export async function getAllBandsWithPlayCount(): Promise<Array<Band & { playCou
     order by b.name asc
   `;
   return rows.map((row) => ({ ...rowToBand(row), playCount: row.play_count }));
+}
+
+export interface Alum {
+  id: number;
+  name: string;
+  plays: number;
+}
+
+// Every band that has played here and how many times, most first. Past nights
+// only, by the same rule as the archive: tonight doesn't count until it's over,
+// and a cancelled or postponed night never happened.
+export async function getAlumni(): Promise<Alum[]> {
+  const rows = await sql<Alum[]>`
+    select b.id, b.name, count(*)::int as plays
+    from show_bands sb
+    join bands b on b.id = sb.band_id
+    join shows s on s.id = sb.show_id
+    where s.date < ${getNightDateCentral()}::date and s.status = 'scheduled'
+    group by b.id, b.name
+    order by plays desc, lower(b.name), b.id
+  `;
+  return rows.map((r) => ({ ...r, id: Number(r.id) }));
 }
 
 export async function getBandBySlug(slug: string): Promise<Band | null> {

@@ -2,7 +2,7 @@
 // Drawn by components/admin/DoorSignPdfDocument; summed up on the Day of tab.
 
 import { formatPct, type SettlementValues } from './settlements.ts';
-import { venmoMemo, venmoPayUrl } from './venmo.ts';
+import { venmoPayUrl } from './venmo.ts';
 
 export const DOOR_VENMO_HANDLE = '@thebirdhaus';
 
@@ -35,12 +35,15 @@ export function dealSentence({ dealType, dealThreshold, artistSplitPct }: Deal):
     : `${split}. The venue's share goes ${COSTS}`;
 }
 
-// Every character makes the printed code denser and harder to scan, so a very
-// long title is cut short. The catalogue id, which names the night, comes first.
-const DOOR_MEMO_MAX = 60;
-
-export function doorVenmoUrl(catalogueId: string, title: string): string {
-  return venmoPayUrl(DOOR_VENMO_HANDLE, null, venmoMemo(catalogueId, title, DOOR_MEMO_MAX));
+// The note is the same wording for every show, with its date:
+// "Birdhaus show donation - Jan 07 2027".
+// Non-breaking spaces: Venmo's redirect into its app turns ordinary ones into
+// "+", and the app shows those as typed.
+export function doorVenmoUrl(date: string): string {
+  const [year, , day] = date.split('-');
+  const name = new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+  const memo = `Birdhaus show donation - ${name} ${day} ${year}`.replace(/ /g, '\u00a0');
+  return venmoPayUrl(DOOR_VENMO_HANDLE, null, memo);
 }
 
 // Our own page, not a Square link: those are single-use. It makes a fresh

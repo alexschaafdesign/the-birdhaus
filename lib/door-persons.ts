@@ -61,7 +61,8 @@ export async function getShowsForDoorPerson(name: string): Promise<DoorPersonSho
     select s.id, s.slug, s.title, s.date::text as date
     from settlements st
     join shows s on s.id = st.show_id
-    where lower(trim(st.door_person_name)) = lower(trim(${name}))
+    where not st.paid_flags_only
+      and lower(trim(st.door_person_name)) = lower(trim(${name}))
     order by s.date desc
   `;
   return rows.map((r) => ({ id: Number(r.id), slug: r.slug, title: r.title, date: r.date }));

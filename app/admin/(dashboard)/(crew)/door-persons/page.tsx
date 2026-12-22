@@ -7,7 +7,8 @@ async function getDoorPersons(): Promise<DoorPersonListItem[]> {
   const rows = await sql<DoorPersonListItem[]>`
     select p.id, p.name, p.photo, p.instagram, p.contact_email,
       (select count(*)::int from settlements st
-        where lower(trim(st.door_person_name)) = lower(trim(p.name))) as show_count
+        where not st.paid_flags_only
+          and lower(trim(st.door_person_name)) = lower(trim(p.name))) as show_count
     from door_persons p
     order by p.name asc
   `;

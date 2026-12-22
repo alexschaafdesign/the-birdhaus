@@ -2,6 +2,7 @@ import Image from 'next/image';
 import { imageSource } from '@/lib/image-source';
 import type { Audio, Photo, Video } from '@/lib/archive';
 import { timecode } from '@/lib/archive';
+import { YouTubeFrame } from './YouTubeFrame';
 
 // Media pieces for the ink night band. Only rendered when the media exists —
 // callers never pass an empty player.
@@ -24,16 +25,7 @@ export function VideoPlayer({ video, label }: { video: Video; label: string }) {
       </div>
     );
   }
-  return (
-    <iframe
-      src={`https://www.youtube-nocookie.com/embed/${video.youtube}`}
-      title={video.title || label}
-      loading="lazy"
-      allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-      allowFullScreen
-      className="aspect-video w-full border-0"
-    />
-  );
+  return <YouTubeFrame youtube={video.youtube} title={video.title || label} />;
 }
 
 const STRIP = 6;

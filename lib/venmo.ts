@@ -7,9 +7,9 @@
 
 const MAX_MEMO = 140;
 
-export function venmoMemo(catalogueId: string, name: string, max = MAX_MEMO): string {
+export function venmoMemo(catalogueId: string, name: string): string {
   const memo = `${catalogueId} · ${name.replace(/\s+/g, ' ').trim()}`;
-  return memo.length > max ? `${memo.slice(0, max - 1).trimEnd()}…` : memo;
+  return memo.length > MAX_MEMO ? `${memo.slice(0, MAX_MEMO - 1).trimEnd()}…` : memo;
 }
 
 export function venmoAmount(cents: number): string {

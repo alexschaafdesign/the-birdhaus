@@ -17,6 +17,9 @@ export type NightKind = 'bh';
 // filters separately from plain BH nights.
 export type SeriesFilter = 'bh' | 'fc';
 
+// The index's "what survives" filter: nights with video, or with photos.
+export type MediaFilter = 'video' | 'photos';
+
 export type Video = {
   /** YouTube id. Absent on ?sample fixtures, which render a still panel. */
   youtube?: string;

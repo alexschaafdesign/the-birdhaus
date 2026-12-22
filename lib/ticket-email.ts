@@ -1,7 +1,7 @@
 // Buyer confirmation for a Square ticket purchase, sent by the Square payment
 // webhook. Same lazy Resend client pattern as lib/rsvp-email.ts (missing key
-// must never break `next build`), same voice as the RSVP confirmation. BCCs the
-// house inbox, which doubles as a passive per-sale heads-up.
+// must never break `next build`), same voice as the RSVP confirmation. The
+// house hears about sales in the twice-daily digest (lib/activity-digest.ts).
 
 import { getResendClient } from './email';
 import { emailFrom } from './email-sender';
@@ -9,8 +9,6 @@ import { SITE_URL } from './site';
 import { emailDocument } from './email-layout';
 import { standardBody, STANDARD_SUBJECT, type ConfirmationCopy } from './confirmation-starter';
 import { renderConfirmationBody, renderConfirmationSubject, type ConfirmationVars } from './confirmation-render';
-
-const BCC_EMAIL = 'alex@thebirdhaus.org';
 
 // e.g. "Saturday, August 15" — matches the RSVP confirmation's date format.
 function formatShowDate(isoDate: string): string {
@@ -68,7 +66,6 @@ export async function sendTicketConfirmationEmail(opts: DonationEmailInput & { t
   const { error } = await getResendClient('ticket-confirmation').emails.send({
     from,
     to: opts.to,
-    bcc: BCC_EMAIL,
     subject,
     html,
     text,

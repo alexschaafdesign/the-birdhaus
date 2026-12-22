@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { adminLinkActive, type AdminNavLink } from './nav';
 
-// A section's tab bar (Money, Booking, Rehearsals, Crew), above every page in
+// A section's tab bar (Money, Booking, Rehearsals, Bands, Crew), above every page in
 // it. Rendered by that section's layout; the lists are in ./nav. Same rail as
 // ShowTabs: accent-red on the active tab.
 const CLS = {

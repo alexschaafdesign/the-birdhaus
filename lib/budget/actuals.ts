@@ -24,6 +24,13 @@
 // Songhaus (Money → Songhaus) the donations recorded in each month, and Private
 // events (Money → Private events) the income of each month's events.
 
+import {
+  computeSettlementSummary,
+  isSavedSettlement,
+  settlementValuesFromRow,
+  type SettlementDbRow,
+} from '../settlements.ts';
+
 export type LineKey = 'door' | 'cooler' | 'rehearsal' | 'producing' | 'design' | 'songhaus' | 'privateEvents' | 'payouts' | 'sound' | 'supplies' | 'fees' | 'redirect';
 
 export const INCOME_LINES: { key: LineKey; label: string }[] = [
@@ -137,6 +144,39 @@ function addInto(into: Lines, from: Lines) {
 // A settlement with nothing entered yet is a show that hasn't been settled.
 export function isSettled(l: Lines): boolean {
   return l.door > 0 || l.cooler > 0 || l.payouts > 0;
+}
+
+export interface SettlementWithShow extends SettlementDbRow {
+  show_id: number;
+  show_date: string; // YYYY-MM-DD
+}
+
+// The year's settlement rows as the shows actualsByMonth counts, plus which
+// shows are settled. A row holding only paid flags is no settlement yet: without
+// this a fixed band payout alone would make its show look settled. `overrides`
+// and `pcts` are the per-band payout state by show id, index-aligned.
+export function collectShows(
+  rows: SettlementWithShow[],
+  overrides: Map<number, (number | null)[]>,
+  pcts: Map<number, (number | null)[]>,
+  today: string,
+): { shows: SettledShow[]; settledIds: Set<number> } {
+  const shows: SettledShow[] = [];
+  const settledIds = new Set<number>();
+  for (const row of rows) {
+    if (!isSavedSettlement(row)) continue;
+    const id = Number(row.show_id);
+    const values = settlementValuesFromRow(row);
+    const o = overrides.get(id) ?? [];
+    const summary = computeSettlementSummary(values, o.length, o, pcts.get(id) ?? []);
+    const show: SettledShow = { date: row.show_date, values, summary };
+    const settled = isSettled(showLines(show));
+    if (settled) settledIds.add(id);
+    // A future show's settlement may already hold the default sound fee; it
+    // isn't an actual until the show is played.
+    if (settled || row.show_date < today) shows.push(show);
+  }
+  return { shows, settledIds };
 }
 
 // One row per month of `year`, January to December. Every show passed in adds
