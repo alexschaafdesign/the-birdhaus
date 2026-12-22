@@ -7,8 +7,6 @@ import { blastTicketLink, renderRsvpBlast } from './rsvp-blast';
 import { standardBody, STANDARD_SUBJECT, type ConfirmationCopy } from './confirmation-starter';
 import { renderConfirmationBody, renderConfirmationSubject, type ConfirmationVars } from './confirmation-render';
 
-const BCC_EMAIL = 'alex@thebirdhaus.org';
-
 // Matches the old Apps Script's `Utilities.formatDate(dateObj, tz, 'EEEE, MMMM d')` —
 // weekday + month + day, no year, no ordinal suffix (e.g. "Saturday, August 15").
 function formatShowDate(isoDate: string): string {
@@ -73,8 +71,7 @@ export function renderRsvpConfirmationEmail(
 // Sends one custom message to every recipient via Resend's batch API (up to 100
 // per request, so we chunk). Each message is personalized, so the batch carries
 // distinct html per recipient. Returns a per-recipient failure list; a whole
-// chunk is marked failed if its batch request errors. No BCC here (unlike the
-// confirmation email) — bcc'ing every message would flood the house inbox.
+// chunk is marked failed if its batch request errors.
 export async function sendRsvpBlast({
   recipients,
   subject,
@@ -146,7 +143,6 @@ export async function sendRsvpConfirmationEmail({
   const { error } = await getResendClient('rsvp-confirmation').emails.send({
     from,
     to: email,
-    bcc: BCC_EMAIL,
     subject,
     html,
     text,

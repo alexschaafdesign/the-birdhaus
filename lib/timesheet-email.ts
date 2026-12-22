@@ -10,7 +10,7 @@ import { SITE_URL } from './site';
 import type { TimesheetEntry } from './timesheet-shared';
 
 // Where the owner wants these notifications. Falls back to the org address
-// already used as the RSVP/advance BCC.
+// the other admin notices use.
 function notifyTo(): string {
   return process.env.ADMIN_NOTIFY_EMAIL || 'alex@thebirdhaus.org';
 }
