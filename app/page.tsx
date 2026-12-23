@@ -186,7 +186,7 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
   const next = upcoming[0] ?? null;
 
   const past = shows
-    .filter((s) => s.date < today)
+    .filter((s) => s.date < today && s.announced === true)
     .sort((a, b) => b.date.localeCompare(a.date));
 
   // The hero. When something else is featured, the next show is still

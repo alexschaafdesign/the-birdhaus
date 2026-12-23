@@ -242,6 +242,17 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     updates.push({ column: 'announced', value: Boolean(body.announced) });
   }
 
+  // A private show is never announced (156's check): marking one private
+  // unannounces it, and announcing one clears private.
+  if (body.isPrivate === true) {
+    const announced = updates.find((u) => u.column === 'announced');
+    if (announced) announced.value = false;
+    else updates.push({ column: 'announced', value: false });
+    updates.push({ column: 'is_private', value: true });
+  } else if ('isPrivate' in body || body.announced) {
+    updates.push({ column: 'is_private', value: false });
+  }
+
   if ('advanceSent' in body) {
     updates.push({ column: 'advance_sent', value: Boolean(body.advanceSent) });
   }

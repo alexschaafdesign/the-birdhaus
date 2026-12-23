@@ -1,6 +1,7 @@
 import { sql } from '@/lib/db';
 import { getAllShows, getNightDateCentral, type Show } from '@/lib/shows';
 import { getAllBandSlugs } from '@/lib/bands';
+import { isPrivateBooking } from '@/lib/nights';
 import { getPhotographerCredits, getPublicPhotographers, photographerSlug } from '@/lib/photographers';
 import { showNaming, to12h } from '@/lib/catalogue';
 import type { ArchiveSet, Night, Photo, Release } from './types';
@@ -129,9 +130,10 @@ function setsFor(
 export async function getLiveNights(): Promise<Night[]> {
   const [shows, bandSlugs] = await Promise.all([getAllShows(), getAllBandSlugs()]);
   // Past by the 5am-after cutoff, same as the show page. Cancelled and
-  // postponed nights never happened, so they aren't archive nights.
+  // postponed nights never happened, so they aren't archive nights; drafts
+  // (never announced) were private and stay that way.
   const nightDate = getNightDateCentral();
-  const past = shows.filter((s) => s.date < nightDate && s.status === 'scheduled');
+  const past = shows.filter((s) => s.date < nightDate && s.status === 'scheduled' && !isPrivateBooking(s));
 
   const [credits, extras, publicPhotographers] = await Promise.all([
     getPhotographerCredits(

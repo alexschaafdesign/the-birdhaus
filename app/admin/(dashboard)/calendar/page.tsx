@@ -96,8 +96,8 @@ export default async function MasterCalendarPage({
   const spanEnd = startOfChicagoDay(addDays(last, 1));
 
   const [shows, plans, available, blackouts, rehearsals, holds, feedToken, projects] = await Promise.all([
-    sql<{ id: number; date: string; title: string; announced: boolean }[]>`
-      select id::int as id, date::text as date, title, announced from shows
+    sql<{ id: number; date: string; title: string; announced: boolean; is_private: boolean }[]>`
+      select id::int as id, date::text as date, title, announced, is_private from shows
       where status = 'scheduled' and date between ${first}::date and ${last}::date
       order by date, id
     `,
@@ -151,7 +151,9 @@ export default async function MasterCalendarPage({
     const allDaySession = blocks.find((b) => b.allDay && b.stream);
     let verdict: Verdict | null = null;
     if (dayShows.some((s) => s.announced)) verdict = { kind: 'show', label: 'Show' };
-    else if (dayShows.length) verdict = { kind: 'draft', label: 'Draft show' };
+    else if (dayShows.length) {
+      verdict = { kind: 'draft', label: dayShows.every((s) => s.is_private) ? 'Private show' : 'Draft show' };
+    }
     else if (blocks.some((b) => b.allDay && !b.stream)) verdict = { kind: 'blocked', label: 'Blocked' };
     else if (allDaySession?.stream) verdict = { kind: 'blocked', label: STREAM_INFO[allDaySession.stream].label };
     else if (availableSet.has(d)) verdict = { kind: 'open', label: 'Open for a show' };
@@ -266,7 +268,7 @@ export default async function MasterCalendarPage({
                 {on('shows') &&
                   d.shows.map((s) => (
                     <p key={s.id} className={`truncate font-bold ${s.announced ? 'text-spectrum-violet' : 'text-surface-ink/70'}`} title={s.title}>
-                      {s.announced ? '' : 'Draft: '}{s.title}
+                      {s.announced ? '' : s.is_private ? 'Private: ' : 'Draft: '}{s.title}
                     </p>
                   ))}
                 {on('booking') && d.plan?.title && (
@@ -344,7 +346,7 @@ export default async function MasterCalendarPage({
                   {drawer.shows.map((s) => (
                     <li key={s.id}>
                       <Link href={`/admin/shows/${s.id}`} className={ADMIN_TYPE.link}>
-                        {s.announced ? '' : 'Draft: '}{s.title}
+                        {s.announced ? '' : s.is_private ? 'Private: ' : 'Draft: '}{s.title}
                       </Link>
                     </li>
                   ))}

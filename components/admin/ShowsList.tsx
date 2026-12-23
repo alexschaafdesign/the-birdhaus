@@ -386,9 +386,9 @@ function ShowGroup({
   );
 }
 
-// Announced / Draft. Past shows only mark drafts: "Announced" is a pre-show state.
+// Announced / Draft / Private. Past shows only mark the hidden ones: "Announced" is a pre-show state.
 function ShowStatus({ show, today }: { show: ShowListItem; today: string }) {
-  const label = show.announced ? (show.date >= today ? 'Announced' : '') : 'Draft';
+  const label = show.announced ? (show.date >= today ? 'Announced' : '') : show.is_private ? 'Private' : 'Draft';
   return (
     <span className="w-20 shrink-0 text-right sm:text-left">
       {label && (

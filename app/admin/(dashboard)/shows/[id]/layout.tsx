@@ -36,8 +36,8 @@ export default async function ShowLayout({
   const showId = Number(id);
   if (!Number.isInteger(showId)) notFound();
 
-  const [show] = await sql<{ id: number; title: string; date: string | null; announced: boolean; status: string }[]>`
-    select id, title, date::text as date, announced, status from shows where id = ${showId}
+  const [show] = await sql<{ id: number; title: string; date: string | null; announced: boolean; is_private: boolean; status: string }[]>`
+    select id, title, date::text as date, announced, is_private, status from shows where id = ${showId}
   `;
   if (!show) notFound();
 
@@ -106,7 +106,7 @@ export default async function ShowLayout({
             {(featurable || hero.featured || hero.inRotation) && (
               <FeatureOnHomeButton kind="show" id={showId} featured={hero.featured} inRotation={hero.inRotation} replacing={hero.replacing} />
             )}
-            <AnnounceButton showId={showId} announced={show.announced} />
+            <AnnounceButton showId={showId} announced={show.announced} isPrivate={show.is_private} />
           </div>
         </div>
         {facts && <ShowTodoLine showId={showId} facts={facts} today={today} />}

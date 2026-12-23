@@ -46,12 +46,13 @@ export function nightState(show: Pick<Show, 'date' | 'status'>, nightDate = getN
   return 'archived';
 }
 
-// An unannounced show that hasn't happened yet is a private booking: 404 for
-// everyone but admins (bands get details through the hub share token). Past
-// shows stay public whatever the flag says — older nights were imported
-// before `announced` existed and many still read false.
-export function isPrivateBooking(show: Pick<Show, 'date' | 'announced'>, nightDate = getNightDateCentral()): boolean {
-  return !show.announced && show.date >= nightDate;
+// An unannounced show ("Draft" or "Private" in admin) is a private booking: 404 for
+// everyone but admins (bands get details through the hub share token), and
+// left out of every public list. That holds after the night too: a private
+// show never turns public by passing its date. (Older nights imported before
+// `announced` existed were all marked announced in migration 098.)
+export function isPrivateBooking(show: Pick<Show, 'announced'>): boolean {
+  return !show.announced;
 }
 
 // Re-serialises the incoming query so a redirect keeps it (utm tags etc).

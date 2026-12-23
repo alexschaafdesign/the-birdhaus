@@ -375,6 +375,7 @@ export interface BandVideo {
   title: string;
 }
 
+// For the public band page, so unannounced (draft) shows' videos are left out.
 export async function getVideosForBand(bandId: number): Promise<BandVideo[]> {
   return sql<BandVideo[]>`
     select s.slug as "showSlug", s.catalogue_id as "showCatalogueId", s.title as "showTitle", v.youtube, v.title
@@ -382,7 +383,7 @@ export async function getVideosForBand(bandId: number): Promise<BandVideo[]> {
     join videos v on v.id = bv.video_id
     join show_videos sv on sv.video_id = v.id
     join shows s on s.id = sv.show_id
-    where bv.band_id = ${bandId}
+    where bv.band_id = ${bandId} and s.announced
     order by s.date desc
   `;
 }

@@ -147,14 +147,14 @@ export default async function NightPage({ params, searchParams }: { params: Para
   if (!show) notFound();
   const isAdmin = await isAdminSession();
   const nightDate = getNightDateCentral();
-  if (isPrivateBooking(show, nightDate) && !isAdmin) notFound();
+  if (isPrivateBooking(show) && !isAdmin) notFound();
 
   const state = nightState(show, nightDate);
   if (state === 'archived') {
     const nights = await getNights(false);
     const night = nights.find((n) => n.id === show.catalogueId);
     if (night) return <ArchivedNight nights={nights} night={night} show={show} isAdmin={isAdmin} />;
-    // Not an archive night (getLiveNights missed it): fall through to the
+    // Not an archive night (a draft, seen by an admin): fall through to the
     // plain page, without tickets.
   }
 
@@ -163,7 +163,7 @@ export default async function NightPage({ params, searchParams }: { params: Para
       show={show}
       state={state}
       isAdmin={isAdmin}
-      flag={isPrivateBooking(show, nightDate) ? 'UNANNOUNCED' : null}
+      flag={isPrivateBooking(show) ? 'UNANNOUNCED' : null}
       ticketsClosed={query.tickets === 'closed'}
     />
   );
@@ -192,7 +192,7 @@ async function ShowNight({
     ahead ? getTicketAvailability(show.id, show.ticketLimit ?? null) : null,
     state === 'postponed' && show.rescheduledTo ? getShowById(show.rescheduledTo) : null,
     sellsInForm ? getDonationTiers(show.id) : ([] as DonationTier[]),
-    Promise.all(show.series.map((m) => getSeriesContext(show.id, m, getNightDateCentral()))),
+    Promise.all(show.series.map((m) => getSeriesContext(show.id, m))),
     ahead ? getSavedScheduleRows(show.id) : [],
   ]);
   const donation: RsvpDonation | undefined =
@@ -374,7 +374,7 @@ async function ArchivedNight({
   const [gallery, folderPhotos, series] = await Promise.all([
     show ? showPhotoGallery(show) : Promise.resolve({ photos: [] as GalleryPhoto[], credit: null as PhotoCredit | null }),
     night.media.photoFolder ? getPhotosFromFolder(night.media.photoFolder) : Promise.resolve([] as CloudinaryPhoto[]),
-    show ? Promise.all(show.series.map((m) => getSeriesContext(show.id, m, getNightDateCentral()))) : Promise.resolve([]),
+    show ? Promise.all(show.series.map((m) => getSeriesContext(show.id, m))) : Promise.resolve([]),
   ]);
   const hasGallery = gallery.photos.length > 0 || folderPhotos.length > 0;
 

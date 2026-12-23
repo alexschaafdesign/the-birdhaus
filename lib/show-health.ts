@@ -9,6 +9,8 @@ export interface ShowHealthFacts {
   title: string;
   date: string;
   announced: boolean;
+  // Never meant for the public site (156). Never true with `announced`.
+  is_private?: boolean;
   flyer?: string | null;
   sound_engineer_name?: string | null;
   // Opt-in (119): only flagged shows count a missing engineer as a gap.
