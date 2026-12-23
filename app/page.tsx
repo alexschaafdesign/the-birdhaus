@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ComponentProps } from 'react';
-import { getAllShows, getNightDateCentral } from '@/lib/shows';
+import { getAllShows, getNightDateCentral, getSoldOutShowIds } from '@/lib/shows';
 import { getOpenDates } from '@/lib/available-dates';
 import { isAdminSession } from '@/lib/admin-session';
 import { isStaging } from '@/lib/staging';
@@ -113,21 +113,21 @@ const seriesLabel = (show: Show) =>
     .map((m) => [m.name.toUpperCase(), m.nightNumber != null ? `NIGHT ${m.nightNumber}` : null].filter(Boolean).join(' · '))
     .join(' / ') || undefined;
 
-function showCard(show: Show): ComponentProps<typeof NextShow> {
+function showCard(show: Show, soldOut: boolean): ComponentProps<typeof NextShow> {
   return {
     date: broadcastDate(show.date),
     dateTime: show.date,
     catalogueId: show.catalogueId,
     title: namedTitle(show),
     acts: actsFor(show),
-    details: details(to12h(show.doorsTime) ?? '7PM'),
+    details: (soldOut ? 'SOLD OUT · ' : '') + details(to12h(show.doorsTime) ?? '7PM'),
     spec: seriesLabel(show),
-    action: { href: `/shows/${show.catalogueId}`, label: 'RSVP' },
+    action: { href: `/shows/${show.catalogueId}`, label: soldOut ? 'Details' : 'RSVP' },
     flyer: show.flyer ? { src: show.flyer, alt: `${show.title} flyer` } : null,
   };
 }
 
-function showRow(show: Show): ComponentProps<typeof ShowRow> {
+function showRow(show: Show, soldOut: boolean): ComponentProps<typeof ShowRow> {
   return {
     href: `/shows/${show.catalogueId}`,
     catalogueId: show.catalogueId,
@@ -136,6 +136,7 @@ function showRow(show: Show): ComponentProps<typeof ShowRow> {
     series: isFreshCuts(show) ? 'fc' : 'bh',
     meta: seriesLabel(show),
     thumb: show.flyer ?? null,
+    soldOut,
   };
 }
 
@@ -184,6 +185,11 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
     .filter((s) => s.date >= today && s.announced === true)
     .sort((a, b) => a.date.localeCompare(b.date));
   const next = upcoming[0] ?? null;
+  // A cancelled or postponed show isn't "sold out", whatever it had sold.
+  const soldOutIds = await getSoldOutShowIds(
+    upcoming.filter((s) => s.status === 'scheduled').map((s) => Number(s.id))
+  );
+  const isSoldOut = (s: Show) => soldOutIds.has(Number(s.id));
 
   const past = shows
     .filter((s) => s.date < today && s.announced === true)
@@ -200,13 +206,13 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
     hero = { kind: 'series', label: pick.label ?? 'Featured series', card: seriesCard(pick, next, today) };
     nextInHero = next != null && pick.nights.some(({ show }) => Number(show.id) === Number(next.id));
   } else if (pick.kind === 'show') {
-    hero = { kind: 'show', label: pick.label ?? 'Featured show', card: showCard(pick.show) };
+    hero = { kind: 'show', label: pick.label ?? 'Featured show', card: showCard(pick.show, isSoldOut(pick.show)) };
     nextInHero = next != null && Number(pick.show.id) === Number(next.id);
   } else {
-    hero = { kind: 'next', label: 'Next show', card: next && showCard(next) };
+    hero = { kind: 'next', label: 'Next show', card: next && showCard(next, isSoldOut(next)) };
     nextInHero = true;
   }
-  const nextRow = next && !nextInHero ? showRow(next) : null;
+  const nextRow = next && !nextInHero ? showRow(next, isSoldOut(next)) : null;
 
   return {
     stats: past.length
@@ -217,7 +223,7 @@ async function liveModel(wantPreview: boolean): Promise<Model> {
       : null,
     hero,
     nextRow,
-    rows: upcoming.map((show) => ({ ...showRow(show), key: String(show.id) })),
+    rows: upcoming.map((show) => ({ ...showRow(show, isSoldOut(show)), key: String(show.id) })),
     recordings: past
       .flatMap((show) => show.videos.map((video) => ({ show, video })))
       .slice(0, RECORDING_COUNT)

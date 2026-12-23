@@ -229,6 +229,36 @@ export async function getTicketAvailability(
   };
 }
 
+// Which of these shows are sold out, in one query for lists. Same rule as
+// getTicketAvailability().soldOut: keep the two in step.
+export async function getSoldOutShowIds(showIds: number[]): Promise<Set<number>> {
+  if (showIds.length === 0) return new Set();
+  const rows = await sql<{ id: number }[]>`
+    select s.id::int as id
+    from shows s
+    where s.id in ${sql(showIds)}
+      and s.ticket_limit is not null
+      and s.ticket_limit <= coalesce((
+        select sum(quantity) from ticket_purchases
+        where show_id = s.id and status = 'completed' and channel = 'advance'
+      ), 0) + coalesce((
+        select sum(greatest(0, r.credited_tickets - coalesce(b.bought, 0)))
+        from rsvps r
+        left join lateral (
+          select sum(tp.quantity) as bought
+          from ticket_purchases tp
+          where tp.show_id = s.id and tp.status = 'completed' and tp.channel = 'advance'
+            and (
+              lower(tp.buyer_email) = lower(r.email)
+              or (r.buyer_email is not null and lower(tp.buyer_email) = r.buyer_email)
+            )
+        ) b on true
+        where r.show_id = s.id and r.credited_tickets is not null
+      ), 0)
+  `;
+  return new Set(rows.map((r) => r.id));
+}
+
 // Aggregates show_bands -> bands into the same shape the bands JSONB column
 // used to hold, so this join is a drop-in replacement wherever shows.bands
 // was read. json_strip_nulls drops absent optional fields (instagram/bio/photo)

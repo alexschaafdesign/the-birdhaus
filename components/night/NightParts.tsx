@@ -167,6 +167,19 @@ export function Panel({ label, children }: { label: string; children: ReactNode 
   );
 }
 
+// At the ticket cap: takes the place of the RSVP form and the donation tiers.
+export function SoldOutPanel() {
+  return (
+    <section className="border-surface-ink flex flex-col gap-3 border-2 p-4 sm:p-6">
+      <h2 className="text-display-2 text-accent-red leading-none font-bold uppercase">Sold out</h2>
+      <p className="text-body-1 leading-normal">
+        We are at capacity for this event - if you didn&apos;t already get an advance ticket then we are
+        unfortunately full. Thanks!
+      </p>
+    </section>
+  );
+}
+
 // Cancelled / postponed: takes the place of tickets and RSVP.
 export function StatusNotice({
   status,

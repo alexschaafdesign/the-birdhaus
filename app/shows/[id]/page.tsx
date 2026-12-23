@@ -55,6 +55,7 @@ import {
   Panel,
   PrevNext,
   SeriesStrip,
+  SoldOutPanel,
   StatusNotice,
   type LineupAct,
 } from '@/components/night/NightParts';
@@ -303,15 +304,7 @@ async function ShowNight({
 // RSVP / tickets, as on the old show page: sold out replaces the form at the
 // ticket cap; a promoter's ticket link stands in when there's no RSVP form.
 function TicketPanel({ show, soldOut, donation }: { show: Show; soldOut: boolean; donation?: RsvpDonation }) {
-  if (soldOut) {
-    return (
-      <Panel label="Online spots full">
-        <p className="text-body-3 leading-normal">
-          Enough people have donated online in advance (not just a free RSVP) that we&apos;re at capacity. Thanks!
-        </p>
-      </Panel>
-    );
-  }
+  if (soldOut) return <SoldOutPanel />;
   if (show.rsvpForm) return <RSVPForm showId={show.id} ticketUrl={show.ticketUrl} donation={donation} />;
   if (show.externalTicketUrl) {
     return (

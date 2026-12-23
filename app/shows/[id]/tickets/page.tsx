@@ -6,7 +6,7 @@ import type { Metadata } from 'next';
 import { broadcastDate } from '@/lib/catalogue';
 import { isStaging, outboundAllowed } from '@/lib/staging';
 import { SiteFrame } from '@/components/night/SiteFrame';
-import { Panel, StatusNotice } from '@/components/night/NightParts';
+import { SoldOutPanel, StatusNotice } from '@/components/night/NightParts';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { FORM } from '@/components/night/form';
 import { TierCheckoutForm } from '@/components/night/TierCheckoutForm';
@@ -210,12 +210,9 @@ export default async function TicketsPage({
       )}
 
       {soldOut ? (
-        <Panel label="Online spots full">
-          <p className="text-body-3 max-w-2xl leading-normal">
-            Online spots are full for this show. You can still pay what you can at the door — cash, Venmo, and
-            card all work. Come early; entry is first come, first served.
-          </p>
-        </Panel>
+        <div className="max-w-2xl">
+          <SoldOutPanel />
+        </div>
       ) : (
         <section className="flex max-w-2xl flex-col gap-4">
           <SectionHeader label="Choose your donation" rule="none" />
