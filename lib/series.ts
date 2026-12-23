@@ -197,16 +197,15 @@ export interface SeriesNight {
   nightNumber: number | null;
 }
 
-// A series' nights the public may see, in date order: past nights and
-// announced upcoming ones (lib/nights isPrivateBooking is the same rule).
-// `nightDate` is today's night (getNightDateCentral).
-async function getPublicSeriesNights(seriesId: number, nightDate: string): Promise<SeriesNight[]> {
+// A series' nights the public may see, in date order: announced
+// ones, past or upcoming (lib/nights isPrivateBooking is the same rule).
+async function getPublicSeriesNights(seriesId: number): Promise<SeriesNight[]> {
   const rows = await sql<Array<{ id: string; catalogue_id: string; date: string; night_number: number | null }>>`
     select sh.id, sh.catalogue_id, sh.date::text as date, ss.night_number
     from show_series ss
     join shows sh on sh.id = ss.show_id
     where ss.series_id = ${seriesId}
-      and (sh.announced or sh.date < ${nightDate})
+      and sh.announced
     order by sh.date asc, ss.night_number asc nulls last, sh.id asc
   `;
   return rows.map((r) => ({
@@ -231,10 +230,9 @@ export interface SeriesContext {
 // The "Part of WINTER SHINDIG · Night 2 of 4" line for one of the show's series.
 export async function getSeriesContext(
   showId: number,
-  membership: ShowSeries,
-  nightDate: string
+  membership: ShowSeries
 ): Promise<SeriesContext> {
-  const nights = await getPublicSeriesNights(membership.seriesId, nightDate);
+  const nights = await getPublicSeriesNights(membership.seriesId);
   const numbered = nights.map((n, i) => ({ ...n, number: n.nightNumber ?? i + 1 }));
   // Show.id is typed number but bigint ids arrive as strings at runtime.
   const i = numbered.findIndex((n) => n.id === Number(showId));
@@ -251,13 +249,13 @@ export async function getSeriesContext(
 }
 
 // Series with at least one public night, for the sitemap.
-export async function getPublicSeriesSlugs(nightDate: string): Promise<string[]> {
+export async function getPublicSeriesSlugs(): Promise<string[]> {
   const rows = await sql<Array<{ slug: string }>>`
     select s.slug from series s
     where exists (
       select 1 from show_series ss
       join shows sh on sh.id = ss.show_id
-      where ss.series_id = s.id and (sh.announced or sh.date < ${nightDate})
+      where ss.series_id = s.id and sh.announced
     )
     order by s.slug
   `;

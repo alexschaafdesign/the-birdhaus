@@ -276,12 +276,14 @@ export async function getPublicPhotographers(): Promise<Array<{ id: number; name
       from shows s, jsonb_array_elements(s.photos) elem
       where jsonb_typeof(s.photos) = 'array'
         and elem->>'photographerId' is not null
+        and s.announced
     )
     or exists (
       select 1 from shows s
       where lower(s.photographer->>'name') = lower(p.name)
         and jsonb_typeof(s.photos) = 'array'
         and jsonb_array_length(s.photos) > 0
+        and s.announced
     )
     order by p.name asc
   `;
@@ -295,6 +297,7 @@ export async function getPublicPhotographers(): Promise<Array<{ id: number; name
 //      photographer name matches (the whole gallery is theirs).
 // So older shows credited only via the show-level photographer field still
 // appear on the profile automatically, without re-crediting each photo.
+// The profile is public, so unannounced (draft) shows are left out.
 export async function getPhotographerGalleries(
   photographerId: number,
   name: string
@@ -304,8 +307,9 @@ export async function getPhotographerGalleries(
   >`
     select slug, catalogue_id, title, date::text as date, photos, photographer
     from shows
-    where photos @> ${sql.json([{ photographerId }])}
-       or lower(photographer->>'name') = lower(${name})
+    where announced
+      and (photos @> ${sql.json([{ photographerId }])}
+        or lower(photographer->>'name') = lower(${name}))
     order by date desc
   `;
   const galleries: PhotographerGallery[] = [];

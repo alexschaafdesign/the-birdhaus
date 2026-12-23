@@ -86,7 +86,7 @@ export async function getHomeBlocks(): Promise<HomeBlock[]> {
 
 // An upcoming night the public can see and that's going ahead.
 function isLiveUpcoming(show: Show, nightDate: string): boolean {
-  return show.date >= nightDate && show.status === 'scheduled' && !isPrivateBooking(show, nightDate);
+  return show.date >= nightDate && show.status === 'scheduled' && !isPrivateBooking(show);
 }
 
 type ShowPick = { kind: 'show'; label: string | null; show: Show };
@@ -110,7 +110,7 @@ function pickShow(showId: number, label: string | null, shows: Show[], nightDate
 function seriesNights(seriesId: number, shows: Show[], nightDate: string): SeriesPick['nights'] | null {
   const numberIn = (s: Show) => s.series.find((m) => m.seriesId === seriesId)?.nightNumber;
   const members = shows
-    .filter((s) => s.series.some((m) => m.seriesId === seriesId) && !isPrivateBooking(s, nightDate))
+    .filter((s) => s.series.some((m) => m.seriesId === seriesId) && !isPrivateBooking(s))
     .sort((a, b) => a.date.localeCompare(b.date) || (numberIn(a) ?? 1e9) - (numberIn(b) ?? 1e9));
   if (!members.some((s) => isLiveUpcoming(s, nightDate))) return null;
   // Same numbering as the series page: the stored night number, else the

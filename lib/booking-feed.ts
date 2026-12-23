@@ -106,6 +106,7 @@ interface FeedShow {
   title: string;
   date: string;
   announced: boolean;
+  is_private: boolean;
   doors_time: string | null;
   show_time: string | null;
 }
@@ -128,7 +129,7 @@ interface FeedRehearsal {
 
 function showEvent(show: FeedShow, stamp: string): string[] {
   const local = parseLocalTime(show.doors_time) ?? parseLocalTime(show.show_time);
-  const summary = show.announced ? show.title : `Draft: ${show.title}`;
+  const summary = show.announced ? show.title : `${show.is_private ? 'Private' : 'Draft'}: ${show.title}`;
   const times = [show.doors_time && `Doors ${show.doors_time}`, show.show_time && `Show ${show.show_time}`]
     .filter(Boolean)
     .join(' · ');
@@ -245,7 +246,7 @@ export async function buildBookingFeed(today: string): Promise<string> {
   const now = new Date();
   const [shows, days, open, rehearsals, blocks, holds] = await Promise.all([
     sql<FeedShow[]>`
-      select id, title, date::text as date, announced, doors_time, show_time
+      select id, title, date::text as date, announced, is_private, doors_time, show_time
       from shows
       where status = 'scheduled' and date >= ${since}
       order by date asc

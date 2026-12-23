@@ -1,5 +1,5 @@
 import type { MetadataRoute } from 'next';
-import { getAllShows, getNightDateCentral, getTodayCentral } from '@/lib/shows';
+import { getAllShows } from '@/lib/shows';
 import { getAllBands } from '@/lib/bands';
 import { getPublicPhotographers, photographerSlug } from '@/lib/photographers';
 import { SITE_URL } from '@/lib/site';
@@ -20,12 +20,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: path === '' ? 1 : 0.7,
   }));
 
-  const today = getTodayCentral();
   const [shows, bands, photographers, seriesSlugs] = await Promise.all([
     getAllShows(),
     getAllBands(),
     getPublicPhotographers(),
-    getPublicSeriesSlugs(getNightDateCentral()),
+    getPublicSeriesSlugs(),
   ]);
 
   const seriesEntries: MetadataRoute.Sitemap = seriesSlugs.map((slug) => ({
@@ -34,11 +33,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.6,
   }));
 
-  // Only public show pages: past shows (already happened) and announced
-  // upcoming, at their one URL per night (/shows/BH-…; old slug URLs 308
+  // Only public show pages: announced ones, past or upcoming,
+  // at their one URL per night (/shows/BH-…; old slug URLs 308
   // there). Cancelled / postponed nights are noindex, so they're left out.
   const showEntries: MetadataRoute.Sitemap = shows
-    .filter((show) => (show.date < today || show.announced) && show.status === 'scheduled')
+    .filter((show) => show.announced && show.status === 'scheduled')
     .map((show) => ({
       url: `${SITE_URL}/shows/${show.catalogueId}`,
       changeFrequency: 'monthly',

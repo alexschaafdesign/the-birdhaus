@@ -57,8 +57,9 @@ function showQuery() {
 function statusOf(show: Row, nightDate: string): ScriptStatus {
   const state = nightState(show, nightDate);
   if (state === 'cancelled' || state === 'postponed') return 'cancelled';
-  if (isPrivateBooking(show, nightDate)) return 'draft';
-  return state === 'archived' ? 'past' : 'upcoming';
+  // A private show that has happened is still 'past' to the scripts.
+  if (state === 'archived') return 'past';
+  return isPrivateBooking(show) ? 'draft' : 'upcoming';
 }
 
 function toOutput(row: Row, bandSlugs: Map<number, string>, setStarts?: Array<string | null | undefined>): ScriptShow {

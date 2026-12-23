@@ -60,13 +60,13 @@ export default async function SeriesPage({ params }: { params: Params }) {
   const nightDate = getNightDateCentral();
   const nightNumber = (s: Show) => s.series.find((m) => m.seriesId === series.id)?.nightNumber;
   const nights = shows
-    .filter((s) => s.series.some((m) => m.seriesId === series.id) && (isAdmin || !isPrivateBooking(s, nightDate)))
+    .filter((s) => s.series.some((m) => m.seriesId === series.id) && (isAdmin || !isPrivateBooking(s)))
     .sort((a, b) => a.date.localeCompare(b.date) || (nightNumber(a) ?? 1e9) - (nightNumber(b) ?? 1e9));
   if (nights.length === 0 && !isAdmin) notFound();
 
   // Night numbers count public nights only, so an admin's view of a hidden
   // night doesn't shift everyone else's numbering.
-  const publicIds = nights.filter((s) => !isPrivateBooking(s, nightDate)).map((s) => s.id);
+  const publicIds = nights.filter((s) => !isPrivateBooking(s)).map((s) => s.id);
   const numberOf = (s: Show) => nightNumber(s) ?? publicIds.indexOf(s.id) + 1;
 
   const upcoming = nights.filter((s) => s.date >= nightDate);
@@ -74,7 +74,7 @@ export default async function SeriesPage({ params }: { params: Params }) {
   const html = series.description ? await renderMarkdown(series.description) : '';
 
   const row = (s: Show) => {
-    const isPrivate = isPrivateBooking(s, nightDate);
+    const isPrivate = isPrivateBooking(s);
     return (
       <ShowRow
         key={s.id}

@@ -13,7 +13,7 @@ import { notifySoundEngineerNeeded } from '@/lib/sound-queue';
 // it. The old page then says "moved to …" and links the new date.
 //
 // Copied to the new show: what describes the night (title, times, flyer,
-// description, write-up, confirmation email note, announced, RSVP form, promoter link, ticket cap,
+// description, write-up, confirmation email note, announced, private, RSVP form, promoter link, ticket cap,
 // assigned photographer, door person) and the lineup with set times. Not
 // copied: anything tied to the old date's money or people — Square item and
 // payment links (set them up again on the new show; refunds for the old one
@@ -58,13 +58,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const [row] = await tx<Array<{ id: string; catalogue_id: string; needs_sound_engineer: boolean }>>`
       insert into shows (
         slug, title, date, doors_time, show_time, flyer, bands, description, rsvp_form,
-        external_ticket_url, content_markdown, announced, target_band_count, door_person_name,
+        external_ticket_url, content_markdown, announced, is_private, target_band_count, door_person_name,
         ticket_limit, photographer_id, needs_sound_engineer, confirmation_note, title_in_lists,
         rsvp_email_subject, rsvp_email_body, donation_email_subject, donation_email_body
       )
       select
         ${slug}, title, ${date}, doors_time, show_time, flyer, bands, description, rsvp_form,
-        external_ticket_url, content_markdown, announced, target_band_count, door_person_name,
+        external_ticket_url, content_markdown, announced, is_private, target_band_count, door_person_name,
         ticket_limit, photographer_id, needs_sound_engineer, confirmation_note, title_in_lists,
         rsvp_email_subject, rsvp_email_body, donation_email_subject, donation_email_body
       from shows where id = ${showId}

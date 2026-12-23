@@ -9,7 +9,7 @@ export async function getShowHealthFacts(showId?: number): Promise<ShowHealthFac
   const where = showId === undefined ? sql`` : sql`where s.id = ${showId}`;
   const rows = await sql<(ShowHealthFacts & { billed_names: string[] | null; band_names: string[] | null })[]>`
     select
-      s.id, s.slug, s.title, s.date::text as date, s.announced, s.flyer,
+      s.id, s.slug, s.title, s.date::text as date, s.announced, s.is_private, s.flyer,
       s.sound_engineer_name, s.rsvp_form, s.ticket_url, s.external_ticket_url, s.target_band_count, s.ignored_health_checks, s.advance_sent,
       s.needs_sound_engineer,
       coalesce(b.band_count, 0)::int as band_count,
