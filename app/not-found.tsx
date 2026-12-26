@@ -7,7 +7,7 @@ import { ButtonArrow, buttonClassName } from '@/components/ui/Button';
 export default function NotFound() {
   return (
     <SiteFrame stats={null}>
-      <section className="flex max-w-2xl flex-col gap-4 py-6">
+      <section data-not-found className="flex max-w-2xl flex-col gap-4 py-6">
         <p className="text-data-overline-11 text-accent-red font-bold tracking-[--spacing(0.625)] uppercase">404</p>
         <h1 className="text-header-1 leading-none font-bold uppercase">Nothing here</h1>
         <p className="text-body-3 leading-normal">

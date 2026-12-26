@@ -49,6 +49,11 @@ export const MONEY_TABS: AdminNavLink[] = [
   { href: '/admin/expenses', label: 'Expenses' },
 ];
 
+export const WEBSITE_TABS: AdminNavLink[] = [
+  { href: '/admin/home', label: 'Home page' },
+  { href: '/admin/visitors', label: 'Analytics' },
+];
+
 // One sidebar link standing for a whole tabbed section.
 function section(label: string, tabs: AdminNavLink[]): AdminNavLink {
   return { href: tabs[0].href, label, match: tabs.map((t) => t.href) };
@@ -87,7 +92,7 @@ export const ADMIN_NAV: AdminNavGroup[] = [
   {
     label: 'Public',
     links: [
-      { href: '/admin/home', label: 'Home Page' },
+      section('Website', WEBSITE_TABS),
       { href: '/admin/tv', label: 'TV Screen' },
     ],
   },

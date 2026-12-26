@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Instrument_Sans, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
+import { VisitTracker } from "@/components/analytics/VisitTracker";
 import { SITE_URL, SITE_NAME, SITE_DESCRIPTION } from "@/lib/site";
 
 const instrumentSans = Instrument_Sans({
@@ -76,6 +77,7 @@ export default function RootLayout({
     <html lang="en" style={{ backgroundColor: "#F0EDE4", color: "#16150F" }}>
       <body className={`${instrumentSans.variable} ${plexMono.variable}`} style={{ color: "#16150F" }}>
         {children}
+        <VisitTracker />
       </body>
     </html>
   );
