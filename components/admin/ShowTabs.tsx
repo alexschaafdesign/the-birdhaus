@@ -6,7 +6,7 @@ import { showTabHref, type ShowTabKey } from '@/lib/show-health';
 
 // The tabs are a small rail: accent-red on the active tab, as the public RailNav.
 const CLS = {
-  nav: 'flex gap-5 overflow-x-auto text-body-3 border-b-2 border-surface-ink',
+  nav: 'flex gap-5 overflow-x-auto overflow-y-hidden text-body-3 border-b-2 border-surface-ink',
   active: 'pb-2 -mb-0.5 border-b-4 border-accent-red text-accent-red font-bold flex shrink-0 items-center',
   idle: 'pb-2 -mb-0.5 border-b-4 border-transparent hover:text-accent-red flex shrink-0 items-center',
 };
