@@ -2,6 +2,8 @@
 
 import { useState, type DragEvent, type KeyboardEvent } from 'react';
 import BandNameInput, { type BandMatch, type TwinSceneBandOption } from './BandNameInput';
+import BandEmailsField from './BandEmailsField';
+import { splitBandEmails } from '@/lib/band-emails';
 import { FORM } from '@/components/night/form';
 
 const inputClass = FORM.field;
@@ -14,6 +16,7 @@ export interface LineupBand {
   // This show's billing, when it isn't the band's name ('' = its name).
   billedAs: string;
   photo: string;
+  // One or more addresses, comma-separated (lib/band-emails).
   email: string;
   payout: string;
 }
@@ -94,7 +97,7 @@ export default function LineupEditor({
         const linked = band.bandId != null;
         const open = openIndex === index && filled;
         const missing = [
-          showContacts && !band.email.trim() && 'email',
+          showContacts && splitBandEmails(band.email).length === 0 && 'email',
           showContacts && !band.payout.trim() && 'venmo',
           linked && !band.photo.trim() && 'photo',
         ].filter(Boolean) as string[];
@@ -231,14 +234,12 @@ export default function LineupEditor({
                   </span>
                 </label>
                 {showContacts && (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    <input
-                      type="email"
+                  <div className="grid items-start gap-2 sm:grid-cols-2">
+                    <BandEmailsField
                       placeholder="Contact email (gets the advance email)"
                       value={band.email}
-                      onChange={(e) => onContactChange(index, 'email', e.target.value)}
-                      className={`${inputClass} w-full`}
-                      aria-label={`${band.name} contact email`}
+                      onChange={(value) => onContactChange(index, 'email', value)}
+                      label={`${band.name} contact email`}
                     />
                     <input
                       placeholder="Venmo handle (private)"

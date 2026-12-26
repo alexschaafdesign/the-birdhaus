@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { sql } from '@/lib/db';
 import { BAND_COLUMNS, slugify } from '@/lib/bands';
+import { parseBandEmailsInput } from '@/lib/band-emails';
 import { requireAdmin } from '@/lib/admin-session';
 
 function nullableTrim(value: unknown): string | null {
@@ -52,6 +53,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Could not derive a slug from name' }, { status: 400 });
   }
 
+  const emails = parseBandEmailsInput(body.contactEmail);
+  if ('invalid' in emails) {
+    return NextResponse.json({ error: `Not an email address: ${emails.invalid}` }, { status: 400 });
+  }
+
   const isTouring = Boolean(body.isTouring);
   // Only meaningful when touring — never store a stale hometown on a local band.
   const hometown = isTouring ? nullableTrim(body.hometown) : null;
@@ -63,7 +69,7 @@ export async function POST(request: Request) {
       )
       values (
         ${slug}, ${name}, ${nullableTrim(body.instagram)}, ${nullableTrim(body.bio)}, ${nullableTrim(body.photo)},
-        ${isTouring}, ${hometown}, ${nullableTrim(body.contactEmail)}, ${nullableTrim(body.paymentMethod)},
+        ${isTouring}, ${hometown}, ${emails.value}, ${nullableTrim(body.paymentMethod)},
         ${nullableTrim(body.twinsceneSlug)}
       )
       returning ${sql(BAND_COLUMNS)}

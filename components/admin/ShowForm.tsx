@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { type BandMatch, type TwinSceneBandOption } from './BandNameInput';
+import { joinBandEmails, splitBandEmails } from '@/lib/band-emails';
 import LineupEditor from './LineupEditor';
 import AddBandModal from './AddBandModal';
 import EmailPreviewModal from './EmailPreviewModal';
@@ -859,7 +860,8 @@ export default function ShowForm({
       const bandId = Number(resolvedBands[i]?.bandId ?? b.bandId);
       if (!Number.isInteger(bandId) || bandId <= 0) continue;
       const patch: { contactEmail?: string; paymentMethod?: string } = {};
-      if (b.email.trim() !== b.savedEmail) patch.contactEmail = b.email.trim();
+      const email = joinBandEmails(splitBandEmails(b.email));
+      if (email !== b.savedEmail) patch.contactEmail = email;
       if (b.payout.trim() !== b.savedPayout) patch.paymentMethod = b.payout.trim();
       if (Object.keys(patch).length === 0) continue;
       const res = await fetch(`/api/admin/bands/${bandId}`, {

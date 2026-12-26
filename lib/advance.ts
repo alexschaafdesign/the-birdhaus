@@ -1,4 +1,5 @@
 import { sql } from './db';
+import { joinBandEmails, splitBandEmails } from './band-emails';
 import { uploadFileToR2, ADVANCE_ATTACHMENTS_FOLDER } from './r2';
 import { getConfirmedSoundEngineer } from './sound-engineers';
 import { getOrCreateShareToken } from './share-token';
@@ -181,7 +182,8 @@ export async function getSavedScheduleRows(showId: number): Promise<ScheduleRow[
 export interface AdvanceRecipient {
   bandId: number;
   name: string;
-  email: string | null;
+  // Every contact address the band gave; empty when there are none.
+  emails: string[];
   // Private payout handle (Venmo, etc.), editable inline on the Advance tab so
   // it's on hand at settlement. Admin-only — never leaves the Birdhaus admin.
   paymentMethod: string | null;
@@ -283,7 +285,7 @@ async function loadRecipients(showId: number): Promise<AdvanceRecipient[]> {
   return rows.map((r) => ({
     bandId: Number(r.band_id),
     name: r.name,
-    email: r.contact_email?.trim() || null,
+    emails: splitBandEmails(r.contact_email),
     paymentMethod: r.payment_method?.trim() || null,
   }));
 }
@@ -568,8 +570,8 @@ export async function sendShowAdvance(
   const recipients = await loadRecipients(showId);
   const existing = await loadSavedAdvance(showId);
 
-  const withEmail = recipients.filter((r) => r.email);
-  const skipped = recipients.filter((r) => !r.email).map((r) => r.name);
+  const withEmail = recipients.filter((r) => r.emails.length > 0);
+  const skipped = recipients.filter((r) => r.emails.length === 0).map((r) => r.name);
   // undefined = keep what's saved (same partial-update semantics as the draft
   // save) — the hub's invite button sends with no body at all.
   const extraEmails =
@@ -581,7 +583,7 @@ export async function sendShowAdvance(
   const toEmails: string[] = [];
   const seen = new Set<string>();
   for (const email of [
-    ...withEmail.map((r) => r.email as string),
+    ...withEmail.flatMap((r) => r.emails),
     ...(engineer?.email ? [engineer.email] : []),
     ...extraEmails,
   ]) {
@@ -620,7 +622,7 @@ export async function sendShowAdvance(
   for (const r of withEmail) {
     await sql`
       insert into advance_recipients (show_id, band_id, email)
-      values (${showId}, ${r.bandId}, ${r.email})
+      values (${showId}, ${r.bandId}, ${joinBandEmails(r.emails)})
       on conflict (show_id, band_id) do update set email = excluded.email
     `;
   }
@@ -739,9 +741,10 @@ export async function recordInboundReply(input: {
   }
 
   const sender = extractEmailAddress(input.fromEmail);
+  // email holds every address the band had when the advance went out.
   const [recip] = await sql<Array<{ band_id: number }>>`
     select band_id from advance_recipients
-    where show_id = ${showId} and lower(email) = ${sender}
+    where show_id = ${showId} and ${sender} = any(regexp_split_to_array(lower(email), '\\s*,\\s*'))
     limit 1
   `;
   const bandId = recip ? Number(recip.band_id) : null;
@@ -819,7 +822,7 @@ export async function sendShowMessage(
   const engineer = await getConfirmedSoundEngineer(showId);
   const toEmails = Array.from(
     new Set([
-      ...recipients.map((r) => r.email).filter((e): e is string => !!e),
+      ...recipients.flatMap((r) => r.emails),
       ...(engineer?.email ? [engineer.email] : []),
       ...normalizeExtraEmails(advance.extra_emails),
     ])

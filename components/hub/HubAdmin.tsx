@@ -342,7 +342,7 @@ export function HubAdminRecipients({ state }: { state: ShowAdvanceState }) {
           place, the show's Crew tab (they save to each person's profile). */}
       <ul className="space-y-2 text-body-3">
         {state.recipients.map((r) => (
-          <ContactLine key={r.bandId} name={r.name} email={r.email} payout={r.paymentMethod} />
+          <ContactLine key={r.bandId} name={r.name} email={r.emails.join(', ') || null} payout={r.paymentMethod} />
         ))}
         {state.recipients.length === 0 && (
           <li className="text-surface-ink/60">No bands on this show yet.</li>

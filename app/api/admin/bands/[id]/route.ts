@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { sql } from '@/lib/db';
 import { BAND_COLUMNS, slugify } from '@/lib/bands';
+import { parseBandEmailsInput } from '@/lib/band-emails';
 import { requireAdmin } from '@/lib/admin-session';
 
 const TEXT_FIELD_MAP: Record<string, string> = {
@@ -9,8 +10,6 @@ const TEXT_FIELD_MAP: Record<string, string> = {
   instagram: 'instagram',
   bio: 'bio',
   photo: 'photo',
-  // Band contact email, reused for advance emails. Private, admin-only.
-  contactEmail: 'contact_email',
   // Private payment handle (Venmo, etc.) for paying the band out. Admin-only.
   paymentMethod: 'payment_method',
   // Twin Scene page slug, set by "Prefill from Twin Scene" — only used to link
@@ -67,6 +66,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: 'Name cannot be empty' }, { status: 400 });
     }
     assignments.push(sql`${sql(column)} = ${trimmed}`);
+  }
+
+  // Band contact email(s), reused for advance emails. Private, admin-only.
+  if ('contactEmail' in body) {
+    const emails = parseBandEmailsInput(body.contactEmail);
+    if ('invalid' in emails) {
+      return NextResponse.json({ error: `Not an email address: ${emails.invalid}` }, { status: 400 });
+    }
+    assignments.push(sql`contact_email = ${emails.value}`);
   }
 
   if ('slug' in body) {
