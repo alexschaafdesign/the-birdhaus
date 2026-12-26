@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import type { BandShow } from '@/lib/bands';
+import BandEmailsField from './BandEmailsField';
 import ImageUploadField from './ImageUploadField';
 import { prefillFromTwinScene } from './twinScenePrefill';
 import { FORM } from '@/components/night/form';
@@ -196,17 +197,11 @@ export default function BandForm({
 
         <div>
           <label className={FORM.label}>
-            Contact email
+            Contact emails
           </label>
-          <input
-            type="email"
-            value={contactEmail}
-            onChange={(e) => setContactEmail(e.target.value)}
-            placeholder="band@example.com"
-            className={`${inputClass} w-full`}
-          />
+          <BandEmailsField value={contactEmail} onChange={setContactEmail} />
           <p className={`${ADMIN_TYPE.meta} mt-1`}>
-            Saved with the band and reused for show advance emails.
+            Saved with the band. Every address here gets the show advance emails.
           </p>
         </div>
 

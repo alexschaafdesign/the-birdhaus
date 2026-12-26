@@ -3,6 +3,7 @@
 import { FORM } from '@/components/night/form';
 import { ADMIN_TYPE, buttonClassName } from './ui';
 import { useEffect, useState } from 'react';
+import BandEmailsField from './BandEmailsField';
 import ImageUploadField from './ImageUploadField';
 import { prefillFromTwinScene } from './twinScenePrefill';
 import type { BandMatch } from './BandNameInput';
@@ -197,14 +198,8 @@ export default function AddBandModal({
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className={labelClass}>Contact email</label>
-                <input
-                  type="email"
-                  value={contactEmail}
-                  onChange={(e) => setContactEmail(e.target.value)}
-                  placeholder="band@example.com"
-                  className={`${inputClass} w-full`}
-                />
+                <label className={labelClass}>Contact emails</label>
+                <BandEmailsField value={contactEmail} onChange={setContactEmail} />
               </div>
               <div>
                 <label className={labelClass}>Payout handle (Venmo)</label>
