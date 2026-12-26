@@ -3,10 +3,27 @@
 import { useState } from 'react';
 import { buttonClassName } from '@/components/admin/ui';
 
-// Subscribe-in-Apple-Calendar control for the master Calendar feed, on both
-// the Calendar and Booking pages (same feed, same link). The URL is a secret
-// (see lib/booking-feed.ts), so it stays tucked behind a toggle.
-export default function CalendarSubscribe({ initialUrl }: { initialUrl: string }) {
+// Subscribe-in-Apple-Calendar control. By default the master Calendar feed, on
+// both the Calendar and Booking pages (same feed, same link); with
+// feed="shows", the public shows feed, which has its own link. The URLs are
+// secrets (see lib/booking-feed.ts), so they stay tucked behind a toggle.
+const FEEDS = {
+  master: {
+    button: '📅 Subscribe',
+    blurb:
+      'Everything on the master Calendar — shows, booking notes and open dates, rehearsals, blocks — refreshed hourly. Anyone with this link can see it, so keep it private.',
+    resetPath: '/api/admin/booking/calendar-feed',
+  },
+  shows: {
+    button: '📅 Public shows only',
+    blurb:
+      'Announced shows only, doors to 11pm, refreshed hourly. No drafts, private shows, rehearsals or blocks. A show with no doors time is left out. This link is separate from the master Calendar’s.',
+    resetPath: '/api/admin/calendar/shows-feed',
+  },
+};
+
+export default function CalendarSubscribe({ initialUrl, feed = 'master' }: { initialUrl: string; feed?: keyof typeof FEEDS }) {
+  const { button, blurb, resetPath } = FEEDS[feed];
   const [url, setUrl] = useState(initialUrl);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -31,28 +48,27 @@ export default function CalendarSubscribe({ initialUrl }: { initialUrl: string }
     }
     setResetting(true);
     setError(null);
-    const res = await fetch('/api/admin/booking/calendar-feed', { method: 'POST' }).catch(() => null);
+    const res = await fetch(resetPath, { method: 'POST' }).catch(() => null);
     if (res?.ok) setUrl((await res.json()).url);
     else setError('Failed to reset the link.');
     setResetting(false);
   }
 
   return (
-    <div className="relative ml-auto">
+    // The shows button sits left of the master one, so on a phone its panel
+    // hangs off their shared (relative) wrapper instead, to stay on screen.
+    <div className={`${feed === 'shows' ? 'sm:relative' : 'relative'} ml-auto`}>
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         className={buttonClassName(open ? 'primary' : 'secondary', 's')}
       >
-        📅 Subscribe
+        {button}
       </button>
       {open && (
         <div className="absolute right-0 z-30 mt-2 w-[min(22rem,calc(100vw-2rem))] space-y-3  border border-surface-ink bg-surface-paper p-4 text-body-3 ">
-          <p className="text-surface-ink/80">
-            Everything on the master Calendar — shows, booking notes and open dates, rehearsals, blocks — refreshed
-            hourly. Anyone with this link can see it, so keep it private.
-          </p>
+          <p className="text-surface-ink/80">{blurb}</p>
           <a
             href={webcalUrl}
             className="block  border border-surface-ink px-3 py-2 text-center text-surface-ink hover:bg-surface-paper-shade"

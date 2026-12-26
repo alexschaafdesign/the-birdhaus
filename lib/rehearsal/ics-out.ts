@@ -44,15 +44,19 @@ export function foldLine(line: string): string {
   return out.map((l, i) => (i === 0 ? l : ` ${l}`)).join('\r\n');
 }
 
-export function buildIcs(events: IcsEvent[], opts: { name?: string; now?: Date; method?: 'PUBLISH' } = {}): string {
+export function buildIcs(
+  events: IcsEvent[],
+  opts: { name?: string; now?: Date; method?: 'PUBLISH'; product?: string; refreshHourly?: boolean } = {},
+): string {
   const stamp = utc(opts.now ?? new Date());
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//the BIRDHAUS//Rehearsal//EN',
+    `PRODID:-//the BIRDHAUS//${opts.product ?? 'Rehearsal'}//EN`,
     'CALSCALE:GREGORIAN',
     `METHOD:${opts.method ?? 'PUBLISH'}`,
     ...(opts.name ? [`X-WR-CALNAME:${escapeIcsText(opts.name)}`] : []),
+    ...(opts.refreshHourly ? ['REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'] : []),
   ];
   for (const e of events) {
     lines.push(

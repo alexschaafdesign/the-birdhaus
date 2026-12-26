@@ -13,6 +13,7 @@ import BlockEditor from '@/components/admin/calendar/BlockEditor';
 import TourBadge from '@/components/admin/rehearsal/TourBadge';
 import CalendarSubscribe from '@/components/admin/booking/CalendarSubscribe';
 import { feedUrl, getOrCreateFeedToken } from '@/lib/booking-feed';
+import { getOrCreatePublicShowsFeedToken, publicShowsFeedUrl } from '@/lib/public-shows-feed';
 
 export const dynamic = 'force-dynamic';
 
@@ -95,7 +96,7 @@ export default async function MasterCalendarPage({
   const spanStart = startOfChicagoDay(first);
   const spanEnd = startOfChicagoDay(addDays(last, 1));
 
-  const [shows, plans, available, blackouts, rehearsals, holds, feedToken, projects] = await Promise.all([
+  const [shows, plans, available, blackouts, rehearsals, holds, feedToken, showsFeedToken, projects] = await Promise.all([
     sql<{ id: number; date: string; title: string; announced: boolean; is_private: boolean }[]>`
       select id::int as id, date::text as date, title, announced, is_private from shows
       where status = 'scheduled' and date between ${first}::date and ${last}::date
@@ -113,6 +114,7 @@ export default async function MasterCalendarPage({
     bookingsBetween(spanStart, spanEnd),
     listHolds(spanStart, spanEnd),
     getOrCreateFeedToken(),
+    getOrCreatePublicShowsFeedToken(),
     activeProjects(),
   ]);
 
@@ -221,7 +223,10 @@ export default async function MasterCalendarPage({
             {LAYER_LABELS[l]}
           </Link>
         ))}
-        <CalendarSubscribe initialUrl={feedUrl(feedToken)} />
+        <div className="relative ml-auto flex flex-wrap gap-2">
+          <CalendarSubscribe feed="shows" initialUrl={publicShowsFeedUrl(showsFeedToken)} />
+          <CalendarSubscribe initialUrl={feedUrl(feedToken)} />
+        </div>
       </div>
 
       <ul className="text-data-caption-13 flex flex-wrap items-center gap-x-5 gap-y-2">
