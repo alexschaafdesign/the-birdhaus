@@ -7,6 +7,12 @@ export const TIMES = Array.from({ length: 48 }, (_, i) => `${pad(Math.floor(i / 
 // End choices: 12:30am … 11:30pm, then midnight ('00:00').
 export const END_TIMES = [...TIMES.slice(1), '00:00'];
 
+// The current time stays pickable even when it isn't on the half hour.
+export const withCurrent = (list: string[], cur: string) => (list.includes(cur) ? list : [...list, cur].sort());
+
+// End choices for a form whose saved end is `cur`; midnight stays last.
+export const endTimesWith = (cur: string) => (END_TIMES.includes(cur) ? END_TIMES : [...withCurrent(TIMES.slice(1), cur), '00:00']);
+
 export function clock(hhmm: string): string {
   const [h, m] = hhmm.split(':').map(Number);
   const suffix = h < 12 ? 'am' : 'pm';

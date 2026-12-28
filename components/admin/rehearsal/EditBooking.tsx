@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ADMIN_TYPE, FIELD_INLINE, buttonClassName } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
-import { END_TIMES, TIMES, clock, endClock } from './times';
+import { TIMES, clock, endClock, endTimesWith, withCurrent } from './times';
 
 // "Edit" on a confirmed rehearsal in admin: change the day, the times or the
 // note. The booking is changed in place (same ID, payment, gear, series). A
@@ -13,9 +13,6 @@ import { END_TIMES, TIMES, clock, endClock } from './times';
 
 const todayInChicago = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-
-// The current time stays pickable even when it isn't on the half hour.
-const withCurrent = (list: string[], cur: string) => (list.includes(cur) ? list : [...list, cur].sort());
 
 export default function EditBooking({
   id,
@@ -103,7 +100,7 @@ export default function EditBooking({
         </select>
         <span className="text-body-3">to</span>
         <select aria-label="End" value={to} onChange={(e) => setTo(e.target.value)} className={FIELD_INLINE}>
-          {(END_TIMES.includes(to0) ? END_TIMES : [...withCurrent(TIMES.slice(1), to0), '00:00']).map((t) => (
+          {endTimesWith(to0).map((t) => (
             <option key={t} value={t}>
               {endClock(t)}
             </option>

@@ -17,6 +17,69 @@ function dateLabel(d: string) {
 
 const LINK_RED = 'text-data-caption-13 text-accent-red cursor-pointer underline underline-offset-4 hover:no-underline';
 
+// Edit one logged session, in place of its row. A paid one shows its amount but
+// doesn't change it: it's part of its payment's total.
+function EditWork({ work, onClose }: { work: Work; onClose: () => void }) {
+  const router = useRouter();
+  const [date, setDate] = useState(work.workedOn);
+  const [hours, setHours] = useState(String(work.hours));
+  const [amount, setAmount] = useState(String(work.amountCents / 100));
+  const [note, setNote] = useState(work.note);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const locked = work.paymentId !== null;
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    const h = parseHours(hours);
+    const cents = locked ? work.amountCents : parseDollars(amount);
+    if (!h) return setError('Type the hours, like 3 or 2.5.');
+    if (cents === null) return setError('Type what’s owed, like 150 (0 for no charge).');
+    setSaving(true);
+    setError(null);
+    const res = await fetch(`/api/admin/producing/work/${work.id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ workedOn: date, hours: h, amountCents: cents, note }),
+    }).catch(() => null);
+    const d = await res?.json().catch(() => null);
+    setSaving(false);
+    if (!res?.ok) return setError(d?.error ?? 'Didn’t save. Try again.');
+    onClose();
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={save} className="space-y-3 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="date" aria-label="Day worked" required value={date} onChange={(e) => setDate(e.target.value)} className={FIELD_INLINE} />
+        <input inputMode="decimal" aria-label="Hours" placeholder="Hours" value={hours} onChange={(e) => setHours(e.target.value)} className={`${FIELD_INLINE} w-24`} />
+        {locked ? (
+          <span className="text-body-3">
+            <span className="font-bold">{money(work.amountCents)}</span>, paid. To change it, remove the payment first.
+          </span>
+        ) : (
+          <input inputMode="decimal" aria-label="Owed" placeholder="$ owed" value={amount} onChange={(e) => setAmount(e.target.value)} className={`${FIELD_INLINE} w-32`} />
+        )}
+      </div>
+      <input aria-label="Note" placeholder="Note (optional)" maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} className={`${FIELD_INLINE} w-full`} />
+      <div className="flex flex-wrap items-center gap-4">
+        <Button size="s" arrow={false} type="submit" disabled={saving}>
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+        <button type="button" onClick={onClose} className={`${ADMIN_TYPE.link} text-data-caption-13`}>
+          Cancel
+        </button>
+        {error && (
+          <span role="alert" className={FORM.error}>
+            {error}
+          </span>
+        )}
+      </div>
+    </form>
+  );
+}
+
 export default function WorkLog({ stream, projectId, work, today }: { stream: Stream; projectId: number; work: Work[]; today: string }) {
   const router = useRouter();
   const [date, setDate] = useState(today);
@@ -26,6 +89,7 @@ export default function WorkLog({ stream, projectId, work, today }: { stream: St
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [editing, setEditing] = useState<number | null>(null);
   const [picked, setPicked] = useState<number[]>([]);
   const [paidOn, setPaidOn] = useState(today);
   const [method, setMethod] = useState<Method>('venmo');
@@ -127,12 +191,18 @@ export default function WorkLog({ stream, projectId, work, today }: { stream: St
                 <th className={ADMIN_TABLE.th}>Status</th>
                 <th className={ADMIN_TABLE.th}>Note</th>
                 <th className={ADMIN_TABLE.th}>
-                  <span className="sr-only">Remove</span>
+                  <span className="sr-only">Edit or remove</span>
                 </th>
               </tr>
             </thead>
             <tbody>
-              {work.map((w) => (
+              {work.map((w) => editing === w.id ? (
+                <tr key={w.id} className={ADMIN_TABLE.row}>
+                  <td colSpan={7} className={ADMIN_TABLE.td}>
+                    <EditWork work={w} onClose={() => setEditing(null)} />
+                  </td>
+                </tr>
+              ) : (
                 <tr key={w.id} className={ADMIN_TABLE.row}>
                   <td className={ADMIN_TABLE.td}>
                     {isOpen(w) && (
@@ -156,9 +226,12 @@ export default function WorkLog({ stream, projectId, work, today }: { stream: St
                     )}
                   </td>
                   <td className={`${ADMIN_TABLE.td} text-surface-ink/70`}>{w.note}</td>
-                  <td className={`${ADMIN_TABLE.td} text-right`}>
+                  <td className={`${ADMIN_TABLE.td} text-right whitespace-nowrap`}>
+                    <button type="button" onClick={() => setEditing(w.id)} className={`${ADMIN_TYPE.link} text-data-caption-13`}>
+                      Edit
+                    </button>
                     {w.paymentId === null && (
-                      <button type="button" onClick={() => remove(w)} className={LINK_RED}>
+                      <button type="button" onClick={() => remove(w)} className={`${LINK_RED} ml-4`}>
                         Remove
                       </button>
                     )}

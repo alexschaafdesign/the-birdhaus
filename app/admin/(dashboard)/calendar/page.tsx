@@ -9,6 +9,8 @@ import { bookingsBetween, displayStatus } from '@/lib/rehearsal/decisions';
 import { timeRange } from '@/lib/rehearsal/format';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
 import { FORM } from '@/components/night/form';
+import { SessionActions } from '@/components/admin/producing/SessionForms';
+import { sessionFields, sessionWhen } from '@/lib/producing/session-times';
 import BlockEditor from '@/components/admin/calendar/BlockEditor';
 import TourBadge from '@/components/admin/rehearsal/TourBadge';
 import CalendarSubscribe from '@/components/admin/booking/CalendarSubscribe';
@@ -20,7 +22,8 @@ export const dynamic = 'force-dynamic';
 // The master calendar: one month grid with everything that claims a day —
 // shows (announced or draft), Booking's day plans and marked-available dates,
 // rehearsal bookings, and blocks. Blocks (Alex's own "not available"
-// time) are added and removed here and only here; everything else links to
+// time) are added and removed here and only here; producing and design
+// sessions can be edited here or on their own pages; everything else links to
 // the page that owns it (Shows, Booking, Rehearsal calendar).
 //
 // Each day gets one verdict at the top so "is this date free?" has a single
@@ -141,6 +144,8 @@ export default async function MasterCalendarPage({
         showsOnly: b.appliesTo === 'shows',
         allDay: allDay(c!),
         multiDay: b.start < from || b.end > to,
+        when: sessionWhen(b.start, b.end, now),
+        fields: sessionFields(b.start, b.end),
         label: allDay(c!) ? 'all day' : timeRange(c!.start, c!.end),
       }));
     const dayRehearsals = rehearsals
@@ -412,8 +417,9 @@ export default async function MasterCalendarPage({
                     {drawer.blocks
                       .filter((b) => b.stream === s)
                       .map((b) => (
-                        <li key={b.id}>
-                          {b.label}{' '}
+                        <li key={b.id} className="flex flex-wrap items-baseline gap-x-3">
+                          <span>
+                          {b.label}{b.multiDay && ' (several days)'}{' '}
                           {b.projectId ? (
                             <Link href={`${STREAM_INFO[s].href}/${b.projectId}`} className={ADMIN_TYPE.link}>
                               {b.projectLabel}
@@ -421,6 +427,13 @@ export default async function MasterCalendarPage({
                           ) : (
                             <span className="text-surface-ink/60">no project</span>
                           )}
+                          {b.showsOnly && <span className="font-bold"> · shows only</span>}
+                          {b.note && <span className="text-surface-ink/60"> · {b.note}</span>}
+                          </span>
+                          <SessionActions
+                            session={{ id: b.id, stream: s, when: b.when, fields: b.fields, note: b.note, projectId: b.projectId, projectLabel: b.projectLabel }}
+                            projects={projects}
+                          />
                         </li>
                       ))}
                   </ul>
@@ -442,14 +455,12 @@ export default async function MasterCalendarPage({
                 key={drawer.date}
                 date={drawer.date}
                 projects={projects}
-                blocks={drawer.blocks.map((b) => ({
+                blocks={drawer.blocks.filter((b) => !b.stream).map((b) => ({
                   id: b.id,
                   label: b.label,
                   note: b.note,
                   multiDay: b.multiDay,
                   showsOnly: b.showsOnly,
-                  stream: b.stream,
-                  projectLabel: b.projectLabel,
                 }))}
               />
             </section>

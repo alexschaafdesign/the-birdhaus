@@ -9,13 +9,15 @@ import { STREAMS, STREAM_INFO, type Stream } from '@/lib/producing/shared';
 
 // The master Calendar's day drawer: this day's blocks (remove) and "Block
 // time" (all day — optionally through a later date — or from/to, with a
-// private note), for everything or for shows only. The only place blocks are
-// added or removed. All day, either kind closes the date for shows; only an
+// private note), for everything or for shows only. The only place plain blocks
+// are added or removed. All day, either kind closes the date for shows; only an
 // "everything" block closes the time for rehearsals, and one over a confirmed
 // rehearsal flags it, never cancels it.
 //
 // A block can be a producing or design session (Studio → Producing / Design),
-// optionally on one of that work's active projects. It blocks time exactly like any other block.
+// optionally on one of that work's active projects. It blocks time exactly like
+// any other block, and is listed (with Edit and Remove) in the drawer's own
+// Producing / Design section, not here.
 
 const input = `${FIELD_INLINE} disabled:opacity-40`;
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -39,8 +41,6 @@ export interface DayBlock {
   note: string;
   multiDay: boolean;
   showsOnly: boolean;
-  stream: Stream | null; // a producing / design session, or a plain block
-  projectLabel: string | null;
 }
 
 export interface ProjectOption {
@@ -99,9 +99,8 @@ export default function BlockEditor({ date, blocks, projects }: { date: string; 
     }
   }
 
-  async function remove(id: number, multiDay: boolean, kind: Stream | null) {
-    const what = kind ? `this ${kind} session` : 'this block';
-    if (!confirm(multiDay ? `Remove ${what}? It covers more than this day — all of it goes.` : `Remove ${what}?`)) return;
+  async function remove(id: number, multiDay: boolean) {
+    if (!confirm(multiDay ? 'Remove this block? It covers more than this day — all of it goes.' : 'Remove this block?')) return;
     const res = await fetch(`/api/admin/rehearsal/blackouts/${id}`, { method: 'DELETE' }).catch(() => null);
     if (!res?.ok) setMsg({ ok: false, text: "Didn't remove it — try again." });
     router.refresh();
@@ -114,15 +113,14 @@ export default function BlockEditor({ date, blocks, projects }: { date: string; 
           {blocks.map((b) => (
             <li key={b.id} className="flex items-baseline justify-between gap-3">
               <span>
-                {b.stream ? '◆' : '■'} {b.label}
-                {b.stream && <span className="font-bold"> · {STREAM_INFO[b.stream].label}{b.projectLabel ? `: ${b.projectLabel}` : ''}</span>}
+                ■ {b.label}
                 {b.showsOnly && <span className="font-bold"> · shows only</span>}
                 {b.multiDay && <span className="text-surface-ink/60"> (several days)</span>}
                 {b.note && <span className="text-surface-ink/60"> · {b.note}</span>}
               </span>
               <button
                 type="button"
-                onClick={() => remove(b.id, b.multiDay, b.stream)}
+                onClick={() => remove(b.id, b.multiDay)}
                 className="text-data-caption-13 text-accent-red cursor-pointer underline underline-offset-4 hover:no-underline"
               >
                 Remove
