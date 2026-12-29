@@ -1,3 +1,4 @@
+import type { TransactionSql } from 'postgres';
 import { sql } from '../db';
 import { wallTimeToUtc } from '../local-time.ts';
 import { TIME_ZONE, addDays, startOfChicagoDay } from './availability.ts';
@@ -5,7 +6,8 @@ import { isStream, type Stream } from '../producing/shared.ts';
 import { bookingsByIds, type AdminBooking } from './decisions';
 
 // Blocks: Alex's own "I'm not available" time, added and removed on the
-// master admin Calendar (/admin/calendar) and nowhere else. The table keeps its
+// master admin Calendar (/admin/calendar). Producing and design sessions are
+// also added, edited and removed on Studio → Producing / Design. The table keeps its
 // original name, rehearsal_blackouts. A block that covers a whole day marks the
 // day Blocked for shows (Booking, the open-dates preview, the booking .ics
 // feed, the show form's warning). Booking's old per-day Not available was
@@ -93,6 +95,21 @@ export function parseBlackout(body: unknown): Result<BlackoutInput> {
   return { ok: true, value: { start, end, note, appliesTo, category, projectId } };
 }
 
+// Flags the confirmed upcoming bookings a time overlaps; returns their ids.
+async function flagOverlaps(tx: TransactionSql, start: Date, end: Date): Promise<number[]> {
+  const rows = await tx<{ id: number }[]>`
+    update rehearsal_bookings
+    set conflict = true,
+        conflict_reason = case when conflict_reason = '' then 'blackout' else conflict_reason end,
+        conflict_flagged_at = coalesce(conflict_flagged_at, now()),
+        conflict_notified_at = coalesce(conflict_notified_at, now()),
+        updated_at = now()
+    where status = 'confirmed' and ends_at > now() and starts_at < ${end} and ends_at > ${start}
+    returning id::int as id
+  `;
+  return rows.map((r) => r.id);
+}
+
 // Creates the blackout; returns confirmed bookings it now overlaps (flagged).
 // A shows-only block leaves rehearsals alone, so it flags nothing. A project
 // from the other stream (or one just deleted) is dropped.
@@ -104,19 +121,36 @@ export async function createBlackout(v: BlackoutInput): Promise<AdminBooking[]> 
               (select id from producing_projects where id = ${v.projectId} and stream = ${v.category}))
     `;
     if (v.appliesTo === 'shows') return [];
-    const rows = await tx<{ id: number }[]>`
-      update rehearsal_bookings
-      set conflict = true,
-          conflict_reason = case when conflict_reason = '' then 'blackout' else conflict_reason end,
-          conflict_flagged_at = coalesce(conflict_flagged_at, now()),
-          conflict_notified_at = coalesce(conflict_notified_at, now()),
-          updated_at = now()
-      where status = 'confirmed' and ends_at > now() and starts_at < ${v.end} and ends_at > ${v.start}
-      returning id::int as id
-    `;
-    return rows.map((r) => r.id);
+    return flagOverlaps(tx, v.start, v.end);
   });
   return bookingsByIds(ids);
+}
+
+// Edits a producing or design session in place: its time, note and project.
+// What it blocks and which stream it's in stay as they were. Returns the
+// confirmed bookings its new time overlaps (flagged, as when adding one), or
+// null when there's no such session. Flags at the old time clear with the
+// daily job, as when removing one.
+export async function updateSession(
+  id: number,
+  v: Pick<BlackoutInput, 'start' | 'end' | 'note' | 'projectId'>,
+): Promise<AdminBooking[] | null> {
+  const ids = await sql.begin(async (tx) => {
+    const [was] = await tx<{ start: Date; end: Date; appliesTo: BlockAppliesTo; category: BlockCategory }[]>`
+      select starts_at as start, ends_at as "end", applies_to as "appliesTo", category
+      from rehearsal_blackouts where id = ${id} and category <> 'block' for update
+    `;
+    if (!was) return null;
+    await tx`
+      update rehearsal_blackouts
+      set starts_at = ${v.start}, ends_at = ${v.end}, note = ${v.note},
+          producing_project_id = (select id from producing_projects where id = ${v.projectId} and stream = ${was.category})
+      where id = ${id}
+    `;
+    const moved = was.start.getTime() !== v.start.getTime() || was.end.getTime() !== v.end.getTime();
+    return moved && was.appliesTo === 'all' ? flagOverlaps(tx, v.start, v.end) : [];
+  });
+  return ids && bookingsByIds(ids);
 }
 
 // Removing a blackout doesn't clear flags by itself: the daily job re-checks

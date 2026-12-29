@@ -1,14 +1,15 @@
 import Link from 'next/link';
 import { chicagoDate } from '@/lib/rehearsal/availability';
 import { shortDay } from '@/lib/rehearsal/format';
-import { listProjects, paymentsByMonth } from '@/lib/producing/data';
+import { activeProjects, listProjects, listStreamSessions, paymentsByMonth } from '@/lib/producing/data';
 import { STREAM_INFO, kindsLabel, money, owedCents, projectLabel, type Stream } from '@/lib/producing/shared';
+import Schedule from '@/components/admin/producing/Schedule';
 import ProjectForm from '@/components/admin/producing/ProjectForm';
 import { ADMIN_TABLE, ADMIN_TYPE, PageHeader, StatusMark } from '@/components/admin/ui';
 
 // Studio → Producing and Studio → Design: work for other people, one page each.
 // Admin-only. A project holds the agreed fee and the payments received;
-// sessions are blocks on the master Calendar. Payments feed the
+// sessions are blocks on the master Calendar, scheduled here or there. Payments feed the
 // Budget's line for that work in the month they came in.
 
 function hours(minutes: number) {
@@ -21,7 +22,12 @@ export default async function ProjectsView({ stream }: { stream: Stream }) {
   const now = new Date();
   const today = chicagoDate(now);
   const year = Number(today.slice(0, 4));
-  const [projects, byMonth] = await Promise.all([listProjects(stream), paymentsByMonth(stream, year)]);
+  const [projects, byMonth, sessions, active] = await Promise.all([
+    listProjects(stream),
+    paymentsByMonth(stream, year),
+    listStreamSessions(stream),
+    activeProjects(),
+  ]);
   const received = byMonth.reduce((a, b) => a + b, 0);
   const owed = projects.filter((p) => p.status === 'active').reduce((t, p) => t + (owedCents(p) ?? 0), 0);
   const openSessions = projects.reduce((t, p) => t + p.openWork, 0);
@@ -34,11 +40,11 @@ export default async function ProjectsView({ stream }: { stream: Stream }) {
         title={info.label}
         description={
           <>
-            {info.about} Only you see this. Log sessions and what&apos;s owed on each project; book time on the{' '}
+            {info.about} Only you see this. Log hours and what&apos;s owed on each project. Booked time also shows on the{' '}
             <Link href="/admin/calendar" className={ADMIN_TYPE.link}>
               Calendar
-            </Link>{' '}
-            as a {info.label} session. Payments count toward the{' '}
+            </Link>
+            . Payments count toward the{' '}
             <Link href={`/admin/budget?year=${year}`} className={ADMIN_TYPE.link}>
               Budget
             </Link>{' '}
@@ -137,6 +143,11 @@ export default async function ProjectsView({ stream }: { stream: Stream }) {
             </table>
           </div>
         )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className={ADMIN_TYPE.heading}>Schedule</h2>
+        <Schedule stream={stream} sessions={sessions} projects={active} now={now} />
       </section>
 
       <section className="space-y-3 border border-surface-ink p-4">

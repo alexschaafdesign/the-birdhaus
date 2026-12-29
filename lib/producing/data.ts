@@ -5,8 +5,8 @@ import type { Stream, Kind, PayWorkInput, Payment, PaymentInput, Project, Projec
 
 // Producing and Design queries (migrations 138, 140, 142). They share these
 // tables; producing_projects.stream tells them apart. Calendar sessions are
-// blocks whose category is the stream (rehearsal_blackouts); they're added and removed on the
-// master Calendar, and only read here. Logged sessions (producing_work) are the
+// blocks whose category is the stream (rehearsal_blackouts); they're written through
+// lib/rehearsal/blackouts.ts, and only read here. Logged sessions (producing_work) are the
 // billing side: hours worked, what's owed, and the payment that covered it.
 
 interface ProjectRow {
@@ -248,6 +248,25 @@ export async function addWork(v: WorkInput): Promise<void> {
   await sql`update producing_projects set updated_at = now() where id = ${v.projectId}`;
 }
 
+// Fix a logged session's day, hours, amount or note. A paid one keeps its
+// amount: it's part of its payment's total.
+export async function updateWork(id: number, v: Omit<WorkInput, 'projectId'>): Promise<'saved' | 'amount-locked' | 'missing'> {
+  return sql.begin(async (tx) => {
+    const [row] = await tx<{ project_id: number; amount_cents: number; payment_id: number | null }[]>`
+      select project_id::int as project_id, amount_cents, payment_id::int as payment_id from producing_work where id = ${id} for update
+    `;
+    if (!row) return 'missing' as const;
+    if (row.payment_id !== null && row.amount_cents !== v.amountCents) return 'amount-locked' as const;
+    await tx`
+      update producing_work
+      set worked_on = ${v.workedOn}, hours = ${v.hours}, amount_cents = ${v.amountCents}, note = ${v.note}
+      where id = ${id}
+    `;
+    await tx`update producing_projects set updated_at = now() where id = ${row.project_id}`;
+    return 'saved' as const;
+  });
+}
+
 // A paid session stays (its payment would no longer add up); remove the
 // payment first, which sets it back to outstanding.
 export async function deleteWork(id: number): Promise<'deleted' | 'paid' | 'missing'> {
@@ -288,6 +307,18 @@ export async function listSessions(projectId: number): Promise<Session[]> {
     from rehearsal_blackouts
     where producing_project_id = ${projectId}
     order by starts_at desc
+  `;
+}
+
+// Every Calendar session in a stream, on a project or not, newest first.
+export async function listStreamSessions(stream: Stream): Promise<(Session & { projectId: number | null; projectLabel: string | null })[]> {
+  return sql<(Session & { projectId: number | null; projectLabel: string | null })[]>`
+    select b.id::int as id, b.starts_at as start, b.ends_at as "end", b.note, p.id::int as "projectId",
+           case when p.id is null then null when p.title = '' then p.artist else p.artist || ' · ' || p.title end as "projectLabel"
+    from rehearsal_blackouts b
+    left join producing_projects p on p.id = b.producing_project_id
+    where b.category = ${stream}
+    order by b.starts_at desc
   `;
 }
 

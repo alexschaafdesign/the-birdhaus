@@ -1,30 +1,33 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { chicagoDate } from '@/lib/rehearsal/availability';
-import { sessionLabel } from '@/lib/rehearsal/format';
-import { getProject, getShareToken, listPayments, listSessions, listWork, shareUrl } from '@/lib/producing/data';
+import { activeProjects, getProject, getShareToken, listPayments, listSessions, listWork, shareUrl } from '@/lib/producing/data';
 import { STREAM_INFO, kindsLabel, money, owedCents, projectLabel, type Stream } from '@/lib/producing/shared';
 import ProjectForm from '@/components/admin/producing/ProjectForm';
 import ClientLink from '@/components/admin/producing/ClientLink';
 import Payments from '@/components/admin/producing/Payments';
+import Schedule from '@/components/admin/producing/Schedule';
 import WorkLog from '@/components/admin/producing/WorkLog';
 import { ADMIN_TYPE, PageHeader } from '@/components/admin/ui';
 
 // Studio → Producing / Design → one project: money (billed, paid, owed), logged
-// sessions (hours + what's owed, marked paid), payments, the Calendar's
-// blocks for it (scheduling, added there), and details.
+// sessions (hours + what's owed, marked paid), payments, its schedule (the
+// booked time the Calendar shows), and details.
 
 export default async function ProjectView({ stream, id }: { stream: Stream; id: string }) {
   const info = STREAM_INFO[stream];
   const project = /^\d+$/.test(id) ? await getProject(Number(id)) : null;
   if (!project || project.stream !== stream) notFound();
   const now = new Date();
-  const [payments, sessions, work, shareToken] = await Promise.all([
+  const [payments, sessions, work, shareToken, active] = await Promise.all([
     listPayments(project.id),
     listSessions(project.id),
     listWork(project.id),
     getShareToken(project.id),
+    activeProjects(),
   ]);
+  // A finished project isn't in the active list, but its own page still offers it.
+  const projects = active.some((p) => p.id === project.id) ? active : [project, ...active];
   const paidCents = payments.reduce((t, p) => t + p.amountCents, 0);
   const billedCents = work.reduce((t, w) => t + w.amountCents, 0);
   const owed = owedCents({ feeCents: project.feeCents, paidCents, billedCents });
@@ -32,22 +35,8 @@ export default async function ProjectView({ stream, id }: { stream: Stream; id: 
     project.feeCents !== null ? `${money(project.feeCents)} fee` : null,
     work.length ? `${work.length} session${work.length === 1 ? '' : 's'}` : null,
   ];
-  const upcoming = sessions.filter((s) => s.start > now).reverse();
-  const past = sessions.filter((s) => s.start <= now);
   const minutes = (list: typeof sessions) => list.reduce((t, s) => t + (s.end.getTime() - s.start.getTime()) / 60_000, 0);
   const hrs = (m: number) => `${Number.isInteger(m / 60) ? m / 60 : (m / 60).toFixed(1)} hr`;
-
-  const sessionItem = (s: (typeof sessions)[number]) => {
-    const day = chicagoDate(s.start);
-    return (
-      <li key={s.id}>
-        <Link href={`/admin/calendar?month=${day.slice(0, 7)}&day=${day}`} className={ADMIN_TYPE.link}>
-          {sessionLabel(s.start, s.end)}
-        </Link>
-        {s.note && <span className="text-surface-ink/60"> · {s.note}</span>}
-      </li>
-    );
-  };
 
   return (
     <main className="mx-auto max-w-4xl space-y-8 px-4 pt-8 pb-16 sm:px-8">
@@ -89,39 +78,28 @@ export default async function ProjectView({ stream, id }: { stream: Stream; id: 
       )}
 
       <section className="space-y-3">
-        <h2 className={ADMIN_TYPE.heading}>Sessions</h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className={ADMIN_TYPE.heading}>Schedule</h2>
+          {sessions.length > 0 && <p className={ADMIN_TYPE.meta}>{`${sessions.length} booked · ${hrs(minutes(sessions))} in all`}</p>}
+        </div>
+        <Schedule
+          stream={stream}
+          projectId={project.id}
+          sessions={sessions.map((s) => ({ ...s, projectId: project.id, projectLabel: projectLabel(project) }))}
+          projects={projects}
+          now={now}
+        />
+      </section>
+
+      <section className="space-y-3">
+        <h2 className={ADMIN_TYPE.heading}>Logged sessions</h2>
+        <p className={ADMIN_TYPE.meta}>Hours worked and what&apos;s owed for them.</p>
         <WorkLog stream={stream} projectId={project.id} work={work} today={chicagoDate(now)} />
       </section>
 
       <section className="space-y-3">
         <h2 className={ADMIN_TYPE.heading}>Payments</h2>
         <Payments projectId={project.id} payments={payments} today={chicagoDate(now)} />
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className={ADMIN_TYPE.heading}>On the calendar</h2>
-          <p className={ADMIN_TYPE.meta}>{sessions.length ? `${sessions.length} · ${hrs(minutes(sessions))} in all` : 'None yet'}</p>
-        </div>
-        <p className="text-body-3 text-surface-ink/70">
-          Booking time? Add it on the{' '}
-          <Link href="/admin/calendar" className={ADMIN_TYPE.link}>
-            Calendar
-          </Link>
-          : open a day, choose {info.label} session, and pick this project.
-        </p>
-        {upcoming.length > 0 && (
-          <div className="space-y-1">
-            <h3 className={ADMIN_TYPE.overline}>Coming up</h3>
-            <ul className="text-body-3 space-y-1">{upcoming.map(sessionItem)}</ul>
-          </div>
-        )}
-        {past.length > 0 && (
-          <div className="space-y-1">
-            <h3 className={ADMIN_TYPE.overline}>Done</h3>
-            <ul className="text-body-3 space-y-1">{past.map(sessionItem)}</ul>
-          </div>
-        )}
       </section>
 
       <section className="space-y-3 border border-surface-ink p-4">
