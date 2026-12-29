@@ -76,6 +76,8 @@ export default function RsvpSummary({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [paidFilter, setPaidFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
+
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editForm, setEditForm] = useState<EditForm | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -125,6 +127,19 @@ export default function RsvpSummary({
 
   // Tickets a matched RSVP actually bought (0 if none), by lowercased email.
   const boughtFor = (r: Rsvp) => purchases[r.email.trim().toLowerCase()]?.quantity ?? 0;
+
+  // Paid = marked paid by hand or bought online, same as the door check-in's ✓.
+  const hasPaid = (r: Rsvp) => r.paid || boughtFor(r) > 0;
+  const hasPaidCount = rsvps.filter(hasPaid).length;
+  // The row being edited stays put whatever the filter, so its edits aren't hidden.
+  const visibleRsvps = rsvps.filter(
+    (r) => paidFilter === 'all' || r.id === editingId || hasPaid(r) === (paidFilter === 'paid'),
+  );
+  const paidFilters = [
+    { key: 'all', label: 'All', count: totalCount },
+    { key: 'paid', label: 'Paid', count: hasPaidCount },
+    { key: 'unpaid', label: 'Unpaid', count: totalCount - hasPaidCount },
+  ] as const;
 
   // Extra heads already granted via per-RSVP credits (what drives the cap on top
   // of ticket sales): for each credited RSVP, credit minus what they bought.
@@ -435,6 +450,8 @@ export default function RsvpSummary({
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || 'Failed to add RSVP');
       setRsvps((prev) => [body as Rsvp, ...prev]);
+      // A new RSVP starts unpaid; don't let the Paid filter hide it.
+      setPaidFilter((f) => (f === 'paid' ? 'all' : f));
       setName('');
       setEmail('');
       setGuests('1');
@@ -818,8 +835,24 @@ export default function RsvpSummary({
         </button>
       </form>
 
+      {rsvps.length > 0 && (
+        <div role="group" aria-label="Filter RSVPs by payment" className="mb-2 flex flex-wrap items-center gap-1">
+          {paidFilters.map((f) => (
+            <button
+              key={f.key}
+              type="button"
+              onClick={() => setPaidFilter(f.key)}
+              aria-pressed={paidFilter === f.key}
+              className={toggle(paidFilter === f.key)}
+            >
+              {f.label} ({f.count})
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="space-y-2">
-        {rsvps.map((rsvp) =>
+        {visibleRsvps.map((rsvp) =>
           editingId === rsvp.id && editForm ? (
             <div
               key={rsvp.id}
@@ -970,6 +1003,11 @@ export default function RsvpSummary({
         )}
         {rsvps.length === 0 && (
           <p className="text-surface-ink/60 text-body-3 py-8 text-center">No RSVPs yet.</p>
+        )}
+        {rsvps.length > 0 && visibleRsvps.length === 0 && (
+          <p className="text-surface-ink/60 text-body-3 py-8 text-center">
+            {paidFilter === 'paid' ? 'No one has paid yet.' : 'Everyone has paid.'}
+          </p>
         )}
       </div>
 
