@@ -19,13 +19,15 @@ export default async function ProjectView({ stream, id }: { stream: Stream; id: 
   const project = /^\d+$/.test(id) ? await getProject(Number(id)) : null;
   if (!project || project.stream !== stream) notFound();
   const now = new Date();
-  const [payments, sessions, work, shareToken, projects] = await Promise.all([
+  const [payments, sessions, work, shareToken, active] = await Promise.all([
     listPayments(project.id),
     listSessions(project.id),
     listWork(project.id),
     getShareToken(project.id),
     activeProjects(),
   ]);
+  // A finished project isn't in the active list, but its own page still offers it.
+  const projects = active.some((p) => p.id === project.id) ? active : [project, ...active];
   const paidCents = payments.reduce((t, p) => t + p.amountCents, 0);
   const billedCents = work.reduce((t, w) => t + w.amountCents, 0);
   const owed = owedCents({ feeCents: project.feeCents, paidCents, billedCents });
