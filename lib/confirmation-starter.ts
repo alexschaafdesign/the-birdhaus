@@ -79,7 +79,6 @@ export function standardBody(
       'A few things to know:',
       '- Parking is free on the street — just avoid blocking the median sidewalk across the street, and try keep it quiet coming and going - the backyard is available for hanging outside, rather than the front.',
       '- The shows are in the basement with stairs only, so it is unfortunately not fully accessible.',
-      "- My dog Bosco is usually around, somewhat blissed-out on sleepy pills, he might bark when you arrive but he's a real sweetheart.",
       '- I sometimes run a water-based haze machine — but let me know if you have any respiratory concerns and I can skip it!',
       "- There's one main bathroom for guests on the main floor (there's a sign on the door).",
       '- When you get here, just enter through the front door, and then walk straight back through the kitchen to get to the basement.',

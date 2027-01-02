@@ -80,11 +80,9 @@ I have a (water-based) haze machine that I love as if it were my own child — j
 
 There's a main bathroom for guests on the main floor, plus a 2nd bathroom on the top level you're all welcome to use.
 
-There's a blissed-out dog around (Bosco, on sleepy pills) who shouldn't cause trouble, but let me know any concerns.
-
 ## The cat
 
-So uh — I do not own a cat. lol. I never thought I'd have to include this, but there have been two different shows now where an orange neighborhood cat was outside and someone assumed it was mine and let it inside (it matters because my dog is a certified Cat Hater/Hunter — I'm looking out for the cat here). So if you see a cat outside… please don't let it in. That's all folks.
+So uh — I do not own a cat. lol. I never thought I'd have to include this, but there have been two different shows now where an orange neighborhood cat was outside and someone assumed it was mine and let it inside. So if you see a cat outside… please don't let it in. That's all folks.
 
 ## Parking & load-in
 
